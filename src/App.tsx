@@ -9,6 +9,7 @@ import { CreateMeetPage } from './pages/CreateMeetPage';
 import { HomePage } from './pages/HomePage';
 import { LeaderboardPage } from './pages/LeaderboardPage';
 import { MeetDetailPage } from './pages/MeetDetailPage';
+import { PlayersPage } from './pages/PlayersPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { VerifyEmailPage } from './pages/VerifyEmailPage';
 
@@ -50,6 +51,7 @@ function AppRoutes() {
         <Route path="/" element={<HomePage />} />
         <Route path="/create" element={<CreateMeetPage />} />
         <Route path="/meets/:meetId" element={<MeetDetailPage />} />
+        <Route path="/players" element={<PlayersPage />} />
         <Route path="/leaderboard" element={<LeaderboardPage />} />
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="*" element={<Navigate to="/" replace />} />

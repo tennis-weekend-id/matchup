@@ -13,6 +13,8 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db } from './firebase';
+import { buildGuestId, cleanDisplayName } from './guestIdentity';
+import { createOrGetGuest } from './playerService';
 import { buildStartsAtMs } from './sports';
 import type {
   Meet,
@@ -213,32 +215,39 @@ export async function leaveMeet(meetId: string, uid: string): Promise<void> {
   });
 }
 
-export async function addGuestParticipant(
+export interface ParticipantInput {
+  id: string;
+  displayName: string;
+  isGuestWalkIn: boolean;
+}
+
+export async function addParticipantToMeet(
   meetId: string,
-  guestName: string
-): Promise<void> {
+  participant: ParticipantInput
+): Promise<'joined' | 'waitlist' | 'already'> {
   if (!db) throw new Error('Firestore is not configured.');
-  const trimmed = guestName.trim();
-  if (!trimmed) throw new Error('Guest name is required.');
+  const cleanedName = cleanDisplayName(participant.displayName);
+  if (!cleanedName) throw new Error('Player name is required.');
 
   const firestore = db;
   const meetRef = doc(firestore, 'meets', meetId);
-  const guestId = `guest_${
-    typeof crypto !== 'undefined' && crypto.randomUUID
-      ? crypto.randomUUID().slice(0, 8)
-      : Math.random().toString(36).slice(2, 10)
-  }`;
 
-  await runTransaction(firestore, async (tx) => {
+  return runTransaction(firestore, async (tx) => {
     const snap = await tx.get(meetRef);
     if (!snap.exists()) throw new Error('Meet not found.');
     const meet = snap.data() as Omit<Meet, 'id'>;
+    const participants = [...(meet.participants ?? [])];
+
+    if (participants.some((p) => p.id === participant.id)) {
+      return 'already';
+    }
+
     const updated: Participant[] = [
-      ...(meet.participants ?? []),
+      ...participants,
       {
-        id: guestId,
-        displayName: trimmed,
-        isGuestWalkIn: true,
+        id: participant.id,
+        displayName: cleanedName,
+        isGuestWalkIn: participant.isGuestWalkIn,
         joinedAt: Date.now(),
       },
     ];
@@ -248,7 +257,104 @@ export async function addGuestParticipant(
       participantUids: updated.map((p) => p.id),
       updatedAt: Date.now(),
     });
+
+    return updated.length <= meet.maxPlayers ? 'joined' : 'waitlist';
   });
+}
+
+export async function addParticipantsToMeet(
+  meetId: string,
+  additions: ParticipantInput[]
+): Promise<{ addedCount: number; skippedCount: number }> {
+  if (!db) throw new Error('Firestore is not configured.');
+  if (additions.length === 0) {
+    return { addedCount: 0, skippedCount: 0 };
+  }
+
+  const firestore = db;
+  const meetRef = doc(firestore, 'meets', meetId);
+
+  return runTransaction(firestore, async (tx) => {
+    const snap = await tx.get(meetRef);
+    if (!snap.exists()) throw new Error('Meet not found.');
+    const meet = snap.data() as Omit<Meet, 'id'>;
+    const existing = [...(meet.participants ?? [])];
+    const seenIds = new Set(existing.map((p) => p.id));
+
+    const baseTime = Date.now();
+    const toAppend: Participant[] = [];
+    let skippedCount = 0;
+
+    for (const item of additions) {
+      const cleanedName = cleanDisplayName(item.displayName);
+      if (!item.id || !cleanedName || seenIds.has(item.id)) {
+        skippedCount += 1;
+        continue;
+      }
+      seenIds.add(item.id);
+      toAppend.push({
+        id: item.id,
+        displayName: cleanedName,
+        isGuestWalkIn: item.isGuestWalkIn,
+        joinedAt: baseTime + toAppend.length,
+      });
+    }
+
+    if (toAppend.length === 0) {
+      return { addedCount: 0, skippedCount };
+    }
+
+    const updated = [...existing, ...toAppend];
+    tx.update(meetRef, {
+      participants: updated,
+      participantUids: updated.map((p) => p.id),
+      updatedAt: Date.now(),
+    });
+
+    return { addedCount: toAppend.length, skippedCount };
+  });
+}
+
+export async function addGuestParticipant(
+  meetId: string,
+  guestName: string,
+  createdBy = 'host'
+): Promise<{
+  outcome: 'joined' | 'waitlist' | 'already';
+  resolvedName: string;
+  linkedToRegistered: boolean;
+}> {
+  if (!db) throw new Error('Firestore is not configured.');
+  const trimmed = cleanDisplayName(guestName);
+  if (!trimmed) throw new Error('Guest name is required.');
+
+  let participantId = buildGuestId(trimmed);
+  let resolvedName = trimmed;
+  let isGuestWalkIn = true;
+  let linkedToRegistered = false;
+
+  try {
+    const { guest } = await createOrGetGuest(trimmed, createdBy);
+    if (guest.linkedUserId) {
+      participantId = guest.linkedUserId;
+      resolvedName = guest.linkedUserName || guest.displayName;
+      isGuestWalkIn = false;
+      linkedToRegistered = true;
+    } else {
+      participantId = guest.id;
+      resolvedName = guest.displayName;
+    }
+  } catch {
+    // Fallback to deterministic guest ID if guests collection rules are not deployed yet.
+  }
+
+  const outcome = await addParticipantToMeet(meetId, {
+    id: participantId,
+    displayName: resolvedName,
+    isGuestWalkIn,
+  });
+
+  return { outcome, resolvedName, linkedToRegistered };
 }
 
 export async function removeParticipant(

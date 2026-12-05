@@ -21,6 +21,41 @@ export interface UserProfile {
   updatedAt: number;
 }
 
+export interface GuestPlayer {
+  id: string;
+  displayName: string;
+  normalizedName: string;
+  createdBy: string;
+  linkedUserId?: string | null;
+  linkedUserName?: string | null;
+  linkedAt?: number | null;
+  linkedBy?: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface GuestLinkTarget {
+  userId: string;
+  displayName: string;
+}
+
+export type PlayerKind = 'registered' | 'guest';
+
+export interface PlayerDirectoryEntry {
+  id: string;
+  displayName: string;
+  kind: PlayerKind;
+  isGuestWalkIn: boolean;
+  email?: string | null;
+  preferredSports?: Sport[];
+  isAnonymousAuth?: boolean;
+  createdBy?: string;
+  linkedUserId?: string | null;
+  linkedUserName?: string | null;
+  linkedGuestNames?: string[];
+  createdAt: number;
+}
+
 export interface Participant {
   id: string;
   displayName: string;

@@ -1,13 +1,28 @@
-import { useState, type FormEvent } from 'react';
-import { Check, LogOut, Save, Smartphone, User } from 'lucide-react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import {
+  Check,
+  Link2,
+  LogOut,
+  Save,
+  Smartphone,
+  Unlink,
+  User,
+} from 'lucide-react';
 import {
   InstallBanner,
   resetInstallBannerDismissal,
 } from '../components/InstallBanner';
 import { useAuth } from '../contexts/AuthContext';
 import { getAuthProviderLabel } from '../lib/authHelpers';
+import { normalizePlayerName } from '../lib/guestIdentity';
+import {
+  linkGuestNameToUser,
+  linkGuestToUser,
+  subscribeGuests,
+  unlinkGuest,
+} from '../lib/playerService';
 import { SPORTS, SPORT_META } from '../lib/sports';
-import type { Sport } from '../types';
+import type { GuestPlayer, Sport } from '../types';
 
 export function ProfilePage() {
   const { user, profile, updateUserProfile, signOut } = useAuth();
@@ -19,6 +34,100 @@ export function ProfilePage() {
   const [savedToast, setSavedToast] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showInstallGuide, setShowInstallGuide] = useState(false);
+  const [guests, setGuests] = useState<GuestPlayer[]>([]);
+  const [selectedGuestId, setSelectedGuestId] = useState('');
+  const [legacyGuestName, setLegacyGuestName] = useState('');
+  const [linkBusy, setLinkBusy] = useState(false);
+  const [linkFeedback, setLinkFeedback] = useState<string | null>(null);
+  const [linkError, setLinkError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!profile || profile.isAnonymous) return;
+    return subscribeGuests(setGuests, () => {});
+  }, [profile]);
+
+  const linkedToMe = useMemo(
+    () =>
+      profile ? guests.filter((g) => g.linkedUserId === profile.uid) : [],
+    [guests, profile]
+  );
+
+  const unlinkedGuests = useMemo(
+    () => guests.filter((g) => !g.linkedUserId),
+    [guests]
+  );
+
+  const suggestedGuest = useMemo(() => {
+    if (!profile) return null;
+    const myNorm = normalizePlayerName(profile.displayName);
+    if (!myNorm) return null;
+    return unlinkedGuests.find((g) => g.normalizedName === myNorm) ?? null;
+  }, [profile, unlinkedGuests]);
+
+  async function handleLinkSelectedGuest(guest: GuestPlayer) {
+    if (!user || !profile) return;
+    setLinkBusy(true);
+    setLinkError(null);
+    setLinkFeedback(null);
+    try {
+      await linkGuestToUser(
+        guest.id,
+        { uid: profile.uid, displayName: profile.displayName },
+        user.uid
+      );
+      setSelectedGuestId('');
+      setLinkFeedback(
+        `Linked guest "${guest.displayName}" to your account — all past & future stats are now combined.`
+      );
+    } catch (err) {
+      setLinkError(
+        err instanceof Error ? err.message : 'Failed to link guest account.'
+      );
+    } finally {
+      setLinkBusy(false);
+    }
+  }
+
+  async function handleLinkByName(e: FormEvent) {
+    e.preventDefault();
+    if (!user || !profile || !legacyGuestName.trim()) return;
+    setLinkBusy(true);
+    setLinkError(null);
+    setLinkFeedback(null);
+    try {
+      const linked = await linkGuestNameToUser(
+        legacyGuestName,
+        { uid: profile.uid, displayName: profile.displayName },
+        user.uid
+      );
+      setLegacyGuestName('');
+      setLinkFeedback(
+        `Linked guest "${linked.displayName}" to your account — all past & future stats are now combined.`
+      );
+    } catch (err) {
+      setLinkError(
+        err instanceof Error ? err.message : 'Failed to link guest name.'
+      );
+    } finally {
+      setLinkBusy(false);
+    }
+  }
+
+  async function handleUnlinkMyGuest(guest: GuestPlayer) {
+    setLinkBusy(true);
+    setLinkError(null);
+    setLinkFeedback(null);
+    try {
+      await unlinkGuest(guest.id);
+      setLinkFeedback(`Unlinked guest "${guest.displayName}".`);
+    } catch (err) {
+      setLinkError(
+        err instanceof Error ? err.message : 'Failed to unlink guest.'
+      );
+    } finally {
+      setLinkBusy(false);
+    }
+  }
 
   function toggleSport(sport: Sport) {
     setPreferredSports((prev) =>
@@ -153,6 +262,137 @@ export function ProfilePage() {
           )}
         </button>
       </form>
+
+      {/* Link Past Guest Account (Registered Users Only) */}
+      {profile && !profile.isAnonymous && (
+        <section className="space-y-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-xs">
+          <div className="flex items-center gap-2">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-100 text-indigo-700">
+              <Link2 className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900">
+                Link Past Guest Stats
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Played as a walk-in guest before registering? Link it to combine
+                your leaderboard stats.
+              </p>
+            </div>
+          </div>
+
+          {suggestedGuest && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2">
+              <div className="min-w-0 text-xs text-indigo-900">
+                Found matching guest{' '}
+                <strong>{suggestedGuest.displayName}</strong>
+              </div>
+              <button
+                type="button"
+                disabled={linkBusy}
+                onClick={() => handleLinkSelectedGuest(suggestedGuest)}
+                className="shrink-0 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+              >
+                Link Now
+              </button>
+            </div>
+          )}
+
+          {linkedToMe.length > 0 && (
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Linked Guest Profiles ({linkedToMe.length})
+              </div>
+              <ul className="space-y-1.5">
+                {linkedToMe.map((g) => (
+                  <li
+                    key={g.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-indigo-100 bg-indigo-50/40 px-3 py-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate text-xs font-bold text-slate-900">
+                        {g.displayName}
+                      </div>
+                      <div className="truncate font-mono text-[10px] text-slate-400">
+                        {g.id}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={linkBusy}
+                      onClick={() => handleUnlinkMyGuest(g)}
+                      className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                    >
+                      <Unlink className="h-3 w-3" />
+                      Unlink
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {unlinkedGuests.length > 0 && (
+            <div className="flex gap-2">
+              <select
+                aria-label="Select existing guest to link"
+                value={selectedGuestId}
+                onChange={(e) => setSelectedGuestId(e.target.value)}
+                className="h-10 min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800"
+              >
+                <option value="">Select an unlinked guest...</option>
+                {unlinkedGuests.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.displayName}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={linkBusy || !selectedGuestId}
+                onClick={() => {
+                  const g = unlinkedGuests.find(
+                    (item) => item.id === selectedGuestId
+                  );
+                  if (g) handleLinkSelectedGuest(g);
+                }}
+                className="inline-flex h-10 shrink-0 items-center gap-1 rounded-xl bg-indigo-600 px-3 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+              >
+                <Link2 className="h-3.5 w-3.5" />
+                Link
+              </button>
+            </div>
+          )}
+
+          <form onSubmit={handleLinkByName} className="flex gap-2">
+            <input
+              type="text"
+              value={legacyGuestName}
+              onChange={(e) => setLegacyGuestName(e.target.value)}
+              placeholder="Or type past guest name (e.g. Budi)..."
+              className="h-10 min-w-0 flex-1 rounded-xl border border-slate-300 px-3 text-xs font-medium text-slate-900 focus:border-indigo-500 focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={linkBusy || !legacyGuestName.trim()}
+              className="inline-flex h-10 shrink-0 items-center gap-1 rounded-xl bg-slate-900 px-3 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+            >
+              Link Name
+            </button>
+          </form>
+
+          {linkFeedback && (
+            <div className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+              {linkFeedback}
+            </div>
+          )}
+          {linkError && (
+            <div className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+              {linkError}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Install Guide Toggle */}
       <button

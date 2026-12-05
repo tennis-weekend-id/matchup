@@ -1,4 +1,8 @@
-import type { LeaderboardRow, Match, Sport } from '../types';
+import {
+  normalizePlayerName,
+  resolveLeaderboardIdentity,
+} from './guestIdentity';
+import type { GuestLinkTarget, LeaderboardRow, Match, Sport } from '../types';
 
 interface MutableStats {
   playerId: string;
@@ -16,24 +20,50 @@ interface MutableStats {
 export function computeLeaderboard(
   matches: Match[],
   sportFilter: Sport | 'all' = 'all',
-  options?: { includeWalkInGuests?: boolean }
+  options?: {
+    includeWalkInGuests?: boolean;
+    guestLinks?: ReadonlyMap<string, GuestLinkTarget>;
+  }
 ): LeaderboardRow[] {
   const includeGuests = options?.includeWalkInGuests ?? true;
+  const guestLinks = options?.guestLinks;
   const statsMap = new Map<string, MutableStats>();
 
-  function getOrCreate(playerId: string, displayName: string): MutableStats {
-    const existing = statsMap.get(playerId);
+  function getOrCreate(
+    canonicalId: string,
+    displayName: string,
+    isWalkInGuest: boolean,
+    preferIncomingName: boolean
+  ): MutableStats {
+    const existing = statsMap.get(canonicalId);
     if (existing) {
-      if (displayName && displayName !== existing.displayName) {
-        existing.displayName = displayName;
+      if (displayName) {
+        if (preferIncomingName) {
+          existing.displayName = displayName;
+        } else {
+          const sameNormalized =
+            normalizePlayerName(displayName) ===
+            normalizePlayerName(existing.displayName);
+          if (!sameNormalized) {
+            existing.displayName = displayName;
+          } else if (
+            existing.displayName === existing.displayName.toLowerCase() &&
+            displayName !== displayName.toLowerCase()
+          ) {
+            existing.displayName = displayName;
+          }
+        }
+      }
+      if (!isWalkInGuest) {
+        existing.isWalkInGuest = false;
       }
       return existing;
     }
 
     const created: MutableStats = {
-      playerId,
+      playerId: canonicalId,
       displayName,
-      isWalkInGuest: playerId.startsWith('guest_'),
+      isWalkInGuest,
       mp: 0,
       wins: 0,
       losses: 0,
@@ -42,7 +72,7 @@ export function computeLeaderboard(
       scoreAgainst: 0,
       sportCounts: {},
     };
-    statsMap.set(playerId, created);
+    statsMap.set(canonicalId, created);
     return created;
   }
 
@@ -52,6 +82,8 @@ export function computeLeaderboard(
 
     const { winner, teamATotal, teamBTotal } = match.score;
     if (!winner) continue;
+
+    const seenInMatch = new Set<string>();
 
     const recordSide = (
       playerIds: string[],
@@ -64,9 +96,18 @@ export function computeLeaderboard(
       const isDraw = winner === 'draw';
 
       playerIds.forEach((pid, idx) => {
-        if (!includeGuests && pid.startsWith('guest_')) return;
-        const name = playerNames[idx] || 'Player';
-        const entry = getOrCreate(pid, name);
+        const rawName = playerNames[idx] || 'Player';
+        const resolved = resolveLeaderboardIdentity(pid, rawName, guestLinks);
+        if (!includeGuests && resolved.isWalkInGuest) return;
+        if (seenInMatch.has(resolved.canonicalId)) return;
+        seenInMatch.add(resolved.canonicalId);
+
+        const entry = getOrCreate(
+          resolved.canonicalId,
+          resolved.displayName,
+          resolved.isWalkInGuest,
+          resolved.wasLinkedFromGuest
+        );
         entry.mp += 1;
         if (isWin) entry.wins += 1;
         else if (isDraw) entry.draws += 1;

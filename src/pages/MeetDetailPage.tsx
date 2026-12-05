@@ -12,11 +12,13 @@ import {
   Users,
 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { AddParticipantsModal } from '../components/AddParticipantsModal';
 import { LeaderboardTable } from '../components/LeaderboardTable';
 import { MatchCard } from '../components/MatchCard';
 import { MatchGeneratorModal } from '../components/MatchGeneratorModal';
 import { SportBadge } from '../components/SportBadge';
 import { useAuth } from '../contexts/AuthContext';
+import { buildGuestLinkMap } from '../lib/guestIdentity';
 import { computeLeaderboard } from '../lib/leaderboard';
 import { subscribeMeetMatches } from '../lib/matchService';
 import {
@@ -29,8 +31,12 @@ import {
   subscribeMeet,
   updateMeetStatus,
 } from '../lib/meetService';
+import {
+  subscribeGuests,
+  subscribeRegisteredUsers,
+} from '../lib/playerService';
 import { formatTimeRange, getScoringPreset } from '../lib/sports';
-import type { Match, Meet, MeetStatus } from '../types';
+import type { GuestPlayer, Match, Meet, MeetStatus, UserProfile } from '../types';
 
 export function MeetDetailPage() {
   const { meetId } = useParams<{ meetId: string }>();
@@ -39,14 +45,18 @@ export function MeetDetailPage() {
 
   const [meet, setMeet] = useState<Meet | null>(null);
   const [matches, setMatches] = useState<Match[]>([]);
+  const [guests, setGuests] = useState<GuestPlayer[]>([]);
+  const [users, setUsers] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'roster' | 'matches' | 'standings'>(
     'roster'
   );
   const [guestName, setGuestName] = useState('');
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showGenerator, setShowGenerator] = useState(false);
+  const [showPlayerPicker, setShowPlayerPicker] = useState(false);
 
   useEffect(() => {
     if (!meetId) return;
@@ -64,9 +74,13 @@ export function MeetDetailPage() {
     const unsubMatches = subscribeMeetMatches(meetId, setMatches, (err) =>
       setError(err.message)
     );
+    const unsubGuests = subscribeGuests(setGuests, () => {});
+    const unsubUsers = subscribeRegisteredUsers(setUsers, () => {});
     return () => {
       unsubMeet();
       unsubMatches();
+      unsubGuests();
+      unsubUsers();
     };
   }, [meetId]);
 
@@ -90,7 +104,15 @@ export function MeetDetailPage() {
     [matches]
   );
 
-  const standings = useMemo(() => computeLeaderboard(matches, 'all'), [matches]);
+  const guestLinks = useMemo(
+    () => buildGuestLinkMap(guests, users),
+    [guests, users]
+  );
+
+  const standings = useMemo(
+    () => computeLeaderboard(matches, 'all', { guestLinks }),
+    [matches, guestLinks]
+  );
 
   if (loading) {
     return (
@@ -145,8 +167,29 @@ export function MeetDetailPage() {
     if (!meet || !guestName.trim()) return;
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
-      await addGuestParticipant(meet.id, guestName);
+      const { outcome, resolvedName, linkedToRegistered } =
+        await addGuestParticipant(meet.id, guestName, user?.uid ?? 'host');
+      if (outcome === 'already') {
+        setNotice(
+          linkedToRegistered
+            ? `"${resolvedName}" (linked registered account) is already in this meet.`
+            : `"${resolvedName}" is already in this meet.`
+        );
+      } else if (linkedToRegistered) {
+        setNotice(
+          outcome === 'waitlist'
+            ? `Matched linked account "${resolvedName}" — added to waitlist.`
+            : `Matched linked account "${resolvedName}" — added to roster.`
+        );
+      } else {
+        setNotice(
+          outcome === 'waitlist'
+            ? `Added guest "${resolvedName}" to waitlist (persistent ID).`
+            : `Added guest "${resolvedName}" to roster (persistent ID).`
+        );
+      }
       setGuestName('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to add guest.');
@@ -308,6 +351,12 @@ export function MeetDetailPage() {
         </div>
       </section>
 
+      {notice && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+          {notice}
+        </div>
+      )}
+
       {error && (
         <div className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
           {error}
@@ -342,26 +391,38 @@ export function MeetDetailPage() {
       {activeTab === 'roster' && (
         <div className="space-y-4">
           {isHost && (
-            <form
-              onSubmit={handleAddGuest}
-              className="flex gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-2xs"
-            >
-              <input
-                type="text"
-                value={guestName}
-                onChange={(e) => setGuestName(e.target.value)}
-                placeholder="Add walk-in guest name..."
-                className="h-11 min-w-0 flex-1 rounded-xl border border-slate-300 px-3 text-sm font-medium focus:border-emerald-500 focus:outline-none"
-              />
+            <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-white p-3 shadow-2xs">
               <button
-                type="submit"
-                disabled={busy || !guestName.trim()}
-                className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-xs font-bold text-white disabled:opacity-50"
+                type="button"
+                onClick={() => {
+                  setNotice(null);
+                  setError(null);
+                  setShowPlayerPicker(true);
+                }}
+                className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white transition hover:bg-emerald-700"
               >
-                <UserPlus className="h-4 w-4" />
-                Add Guest
+                <Users className="h-4 w-4" />
+                Add from Player List (Registered &amp; Guests)
               </button>
-            </form>
+
+              <form onSubmit={handleAddGuest} className="flex gap-2">
+                <input
+                  type="text"
+                  value={guestName}
+                  onChange={(e) => setGuestName(e.target.value)}
+                  placeholder="Quick add guest name (reuses same ID)..."
+                  className="h-11 min-w-0 flex-1 rounded-xl border border-slate-300 px-3 text-sm font-medium focus:border-emerald-500 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={busy || !guestName.trim()}
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-xs font-bold text-white disabled:opacity-50"
+                >
+                  <UserPlus className="h-4 w-4" />
+                  Add Guest
+                </button>
+              </form>
+            </div>
           )}
 
           {/* Joined Roster */}
@@ -548,6 +609,14 @@ export function MeetDetailPage() {
           joinedPlayers={joined}
           existingRoundCount={maxRound}
           onClose={() => setShowGenerator(false)}
+        />
+      )}
+
+      {showPlayerPicker && user && (
+        <AddParticipantsModal
+          meet={meet}
+          currentUserId={user.uid}
+          onClose={() => setShowPlayerPicker(false)}
         />
       )}
     </div>

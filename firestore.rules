@@ -20,6 +20,16 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    match /guests/{guestId} {
+      allow read: if isVerifiedOrGuest();
+      allow create, update: if isVerifiedOrGuest()
+        && request.resource.data.id == guestId
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() > 0;
+      allow delete: if isVerifiedOrGuest()
+        && resource.data.createdBy == request.auth.uid;
+    }
+
     match /meets/{meetId} {
       allow read: if isVerifiedOrGuest();
 

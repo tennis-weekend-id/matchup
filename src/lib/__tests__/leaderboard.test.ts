@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { buildGuestId, buildGuestLinkMap } from '../guestIdentity';
 import { computeLeaderboard } from '../leaderboard';
-import type { Match } from '../../types';
+import type { GuestPlayer, Match, UserProfile } from '../../types';
 
 function makeMatch(
   id: string,
@@ -99,5 +100,114 @@ describe('computeLeaderboard', () => {
     });
     expect(ttOnly).toHaveLength(1);
     expect(ttOnly[0].playerId).toBe('u1');
+  });
+
+  it('combines walk-in guests with the same name across different guest IDs on the leaderboard', () => {
+    const m1 = makeMatch('m1', 'padel', ['guest_1111aaaa'], ['u1'], 6, 4, 'A');
+    m1.teamA.playerNames = ['budi'];
+    m1.teamB.playerNames = ['Alice'];
+
+    const m2 = makeMatch('m2', 'padel', ['guest_2222bbbb'], ['u2'], 4, 6, 'B');
+    m2.teamA.playerNames = ['  Budi  '];
+    m2.teamB.playerNames = ['Bob'];
+
+    const rows = computeLeaderboard([m1, m2], 'padel');
+    const budiRows = rows.filter(
+      (r) => r.displayName.toLowerCase() === 'budi'
+    );
+
+    expect(budiRows).toHaveLength(1);
+    expect(budiRows[0].displayName).toBe('Budi');
+    expect(budiRows[0].isWalkInGuest).toBe(true);
+    expect(budiRows[0].mp).toBe(2);
+    expect(budiRows[0].wins).toBe(1);
+    expect(budiRows[0].losses).toBe(1);
+    expect(budiRows[0].diff).toBe(0);
+    expect(budiRows[0].winRate).toBe(50);
+  });
+
+  it('keeps distinct registered users separate even if they share a display name', () => {
+    const m1 = makeMatch('m1', 'tennis', ['uid_1'], ['uid_3'], 6, 2, 'A');
+    m1.teamA.playerNames = ['Alex'];
+    const m2 = makeMatch('m2', 'tennis', ['uid_2'], ['uid_3'], 2, 6, 'B');
+    m2.teamA.playerNames = ['Alex'];
+
+    const rows = computeLeaderboard([m1, m2], 'tennis');
+    const alexRows = rows.filter((r) => r.displayName === 'Alex');
+
+    expect(alexRows).toHaveLength(2);
+    expect(alexRows.map((r) => r.playerId).sort()).toEqual(['uid_1', 'uid_2']);
+  });
+
+  it('merges linked guest stats (including legacy guest IDs and aliases) into the registered user and keeps them when walk-in guests are hidden', () => {
+    const users: UserProfile[] = [
+      {
+        uid: 'uid_budi',
+        displayName: 'Budi Santoso',
+        email: 'budi@example.com',
+        isAnonymous: false,
+        preferredSports: ['padel'],
+        createdAt: 100,
+        updatedAt: 100,
+      },
+    ];
+    const guests: GuestPlayer[] = [
+      {
+        id: buildGuestId('Budi'),
+        displayName: 'Budi',
+        normalizedName: 'budi',
+        createdBy: 'host1',
+        linkedUserId: 'uid_budi',
+        linkedUserName: 'Budi Santoso',
+        createdAt: 50,
+        updatedAt: 120,
+      },
+      {
+        id: buildGuestId('Budi TT'),
+        displayName: 'Budi TT',
+        normalizedName: 'budi tt',
+        createdBy: 'host1',
+        linkedUserId: 'uid_budi',
+        linkedUserName: 'Budi Santoso',
+        createdAt: 55,
+        updatedAt: 120,
+      },
+    ];
+    const guestLinks = buildGuestLinkMap(guests, users);
+
+    // Match 1: Legacy random guest ID as "budi" (Win 6-2, +4)
+    const m1 = makeMatch('m1', 'padel', ['guest_legacy99'], ['u2'], 6, 2, 'A');
+    m1.teamA.playerNames = ['budi'];
+    m1.teamB.playerNames = ['Opponent 1'];
+
+    // Match 2: Persistent guest alias "Budi TT" (Loss 4-6, -2)
+    const m2 = makeMatch('m2', 'padel', [buildGuestId('Budi TT')], ['u3'], 4, 6, 'B');
+    m2.teamA.playerNames = ['Budi TT'];
+    m2.teamB.playerNames = ['Opponent 2'];
+
+    // Match 3: Registered user match as uid_budi (Win 6-3, +3)
+    const m3 = makeMatch('m3', 'padel', ['uid_budi'], ['guest_unlinked'], 6, 3, 'A');
+    m3.teamA.playerNames = ['Budi Santoso'];
+    m3.teamB.playerNames = ['Random Guest'];
+
+    const rowsWithoutWalkIns = computeLeaderboard([m1, m2, m3], 'padel', {
+      includeWalkInGuests: false,
+      guestLinks,
+    });
+
+    const budiRow = rowsWithoutWalkIns.find((r) => r.playerId === 'uid_budi');
+    expect(budiRow).toBeDefined();
+    expect(budiRow?.displayName).toBe('Budi Santoso');
+    expect(budiRow?.isWalkInGuest).toBe(false);
+    expect(budiRow?.mp).toBe(3);
+    expect(budiRow?.wins).toBe(2);
+    expect(budiRow?.losses).toBe(1);
+    expect(budiRow?.diff).toBe(5);
+    expect(budiRow?.winRate).toBe(66.7);
+
+    // Unlinked walk-in guest is still excluded when includeWalkInGuests is false
+    expect(
+      rowsWithoutWalkIns.some((r) => r.displayName === 'Random Guest')
+    ).toBe(false);
   });
 });

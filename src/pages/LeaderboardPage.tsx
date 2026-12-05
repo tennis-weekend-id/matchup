@@ -1,15 +1,22 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Award, Filter } from 'lucide-react';
 import { LeaderboardTable } from '../components/LeaderboardTable';
+import { buildGuestLinkMap } from '../lib/guestIdentity';
 import { computeLeaderboard } from '../lib/leaderboard';
 import { subscribeCompletedMatches } from '../lib/matchService';
 import { subscribeMeets } from '../lib/meetService';
+import {
+  subscribeGuests,
+  subscribeRegisteredUsers,
+} from '../lib/playerService';
 import { SPORTS, SPORT_META } from '../lib/sports';
-import type { Match, Meet, Sport } from '../types';
+import type { GuestPlayer, Match, Meet, Sport, UserProfile } from '../types';
 
 export function LeaderboardPage() {
   const [matches, setMatches] = useState<Match[]>([]);
   const [meets, setMeets] = useState<Meet[]>([]);
+  const [guests, setGuests] = useState<GuestPlayer[]>([]);
+  const [users, setUsers] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [sportFilter, setSportFilter] = useState<Sport | 'all'>('all');
   const [scope, setScope] = useState<'overall' | 'meet'>('overall');
@@ -34,11 +41,20 @@ export function LeaderboardPage() {
         setSelectedMeetId((prev) => prev || list[0].id);
       }
     });
+    const unsubGuests = subscribeGuests(setGuests, () => {});
+    const unsubUsers = subscribeRegisteredUsers(setUsers, () => {});
     return () => {
       unsubMatches();
       unsubMeets();
+      unsubGuests();
+      unsubUsers();
     };
   }, []);
+
+  const guestLinks = useMemo(
+    () => buildGuestLinkMap(guests, users),
+    [guests, users]
+  );
 
   const scopedMatches = useMemo(() => {
     if (scope === 'meet' && selectedMeetId) {
@@ -51,8 +67,9 @@ export function LeaderboardPage() {
     () =>
       computeLeaderboard(scopedMatches, sportFilter, {
         includeWalkInGuests: includeGuests,
+        guestLinks,
       }),
-    [scopedMatches, sportFilter, includeGuests]
+    [scopedMatches, sportFilter, includeGuests, guestLinks]
   );
 
   const completedCount = useMemo(() => {
