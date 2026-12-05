@@ -1,0 +1,113 @@
+export type Sport = 'table_tennis' | 'tennis' | 'padel';
+
+export type ScoringPresetId =
+  | 'tt_bo3_11'
+  | 'tt_bo5_11'
+  | 'tt_total_games'
+  | 'ten_set_6'
+  | 'ten_pro_8'
+  | 'ten_bo3_6'
+  | 'pad_set_6'
+  | 'pad_bo3_6'
+  | 'pad_americano';
+
+export interface UserProfile {
+  uid: string;
+  displayName: string;
+  email?: string | null;
+  isAnonymous: boolean;
+  preferredSports: Sport[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Participant {
+  id: string;
+  displayName: string;
+  isGuestWalkIn: boolean;
+  joinedAt: number;
+}
+
+export type MeetStatus = 'upcoming' | 'live' | 'completed';
+
+export interface Meet {
+  id: string;
+  title: string;
+  clubName: string;
+  sport: Sport;
+  scoringPresetId: ScoringPresetId;
+  padelGoldenPoint?: boolean;
+  padelTiebreak?: boolean;
+  padelTargetPoints?: number;
+  date: string; // YYYY-MM-DD
+  startHour: number; // 0..23 integer only
+  durationHours: 1 | 2 | 3 | 4;
+  startsAtMs: number;
+  maxPlayers: number; // 2..32
+  hostId: string;
+  hostName: string;
+  status: MeetStatus;
+  participants: Participant[];
+  participantUids: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type MatchFormat = 'singles' | 'doubles';
+export type GenerationMode = 'manual' | 'round_robin' | 'fixed_partner';
+
+export interface TeamSlot {
+  playerIds: string[];
+  playerNames: string[];
+}
+
+export interface SetScore {
+  a: number;
+  b: number;
+}
+
+export interface MatchScore {
+  sets: SetScore[];
+  teamATotal: number;
+  teamBTotal: number;
+  teamASetsWon: number;
+  teamBSetsWon: number;
+  winner: 'A' | 'B' | 'draw' | null;
+}
+
+export type MatchStatus = 'scheduled' | 'completed';
+
+export interface Match {
+  id: string;
+  meetId: string;
+  sport: Sport;
+  scoringPresetId: ScoringPresetId;
+  round: number;
+  court: number;
+  format: MatchFormat;
+  generationMode: GenerationMode;
+  teamA: TeamSlot;
+  teamB: TeamSlot;
+  score: MatchScore | null;
+  status: MatchStatus;
+  completedAt?: number | null;
+  completedBy?: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface LeaderboardRow {
+  playerId: string;
+  displayName: string;
+  primarySport: Sport;
+  sportsPlayed: Sport[];
+  isWalkInGuest: boolean;
+  mp: number;
+  wins: number;
+  losses: number;
+  draws: number;
+  scoreFor: number;
+  scoreAgainst: number;
+  diff: number;
+  winRate: number;
+}

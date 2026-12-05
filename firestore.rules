@@ -1,0 +1,56 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedOrGuest() {
+      return isSignedIn() && (
+        request.auth.token.firebase.sign_in_provider == 'anonymous'
+        || request.auth.token.email_verified == true
+      );
+    }
+
+    match /users/{userId} {
+      allow read: if isVerifiedOrGuest();
+      allow create, update: if isVerifiedOrGuest() && request.auth.uid == userId;
+      allow delete: if false;
+    }
+
+    match /meets/{meetId} {
+      allow read: if isVerifiedOrGuest();
+
+      allow create: if isVerifiedOrGuest()
+        && request.resource.data.hostId == request.auth.uid
+        && request.resource.data.maxPlayers >= 2
+        && request.resource.data.maxPlayers <= 32
+        && request.resource.data.startHour is int
+        && request.resource.data.startHour >= 0
+        && request.resource.data.startHour <= 23
+        && request.resource.data.durationHours in [1, 2, 3, 4];
+
+      allow update: if isVerifiedOrGuest() && (
+        resource.data.hostId == request.auth.uid
+        || (
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['participants', 'participantUids', 'updatedAt'])
+          && request.resource.data.participants is list
+          && request.resource.data.participantUids is list
+        )
+      );
+
+      allow delete: if isVerifiedOrGuest() && resource.data.hostId == request.auth.uid;
+    }
+
+    match /matches/{matchId} {
+      allow read: if isVerifiedOrGuest();
+
+      allow create: if isVerifiedOrGuest()
+        && get(/databases/$(database)/documents/meets/$(request.resource.data.meetId)).data.hostId == request.auth.uid;
+
+      allow update, delete: if isVerifiedOrGuest()
+        && get(/databases/$(database)/documents/meets/$(resource.data.meetId)).data.hostId == request.auth.uid;
+    }
+  }
+}

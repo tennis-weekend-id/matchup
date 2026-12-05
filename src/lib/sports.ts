@@ -1,0 +1,332 @@
+import type { MatchScore, ScoringPresetId, SetScore, Sport } from '../types';
+
+export interface SportMeta {
+  id: Sport;
+  label: string;
+  shortLabel: string;
+  venueUnit: string;
+  venueUnitPlural: string;
+  badgeClass: string;
+  activePillClass: string;
+  dotClass: string;
+  borderAccentClass: string;
+}
+
+export const SPORTS: Sport[] = ['table_tennis', 'tennis', 'padel'];
+
+export const SPORT_META: Record<Sport, SportMeta> = {
+  table_tennis: {
+    id: 'table_tennis',
+    label: 'Table Tennis',
+    shortLabel: 'Table Tennis',
+    venueUnit: 'Table',
+    venueUnitPlural: 'Tables',
+    badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
+    activePillClass: 'bg-rose-600 text-white border-rose-600',
+    dotClass: 'bg-rose-500',
+    borderAccentClass: 'border-l-rose-500',
+  },
+  tennis: {
+    id: 'tennis',
+    label: 'Tennis',
+    shortLabel: 'Tennis',
+    venueUnit: 'Court',
+    venueUnitPlural: 'Courts',
+    badgeClass: 'bg-lime-50 text-lime-800 border-lime-300',
+    activePillClass: 'bg-lime-600 text-white border-lime-600',
+    dotClass: 'bg-lime-500',
+    borderAccentClass: 'border-l-lime-500',
+  },
+  padel: {
+    id: 'padel',
+    label: 'Padel',
+    shortLabel: 'Padel',
+    venueUnit: 'Court',
+    venueUnitPlural: 'Courts',
+    badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
+    activePillClass: 'bg-sky-600 text-white border-sky-600',
+    dotClass: 'bg-sky-500',
+    borderAccentClass: 'border-l-sky-500',
+  },
+};
+
+export interface ScoringPreset {
+  id: ScoringPresetId;
+  sport: Sport;
+  label: string;
+  description: string;
+  mode: 'sets' | 'total';
+  maxSets: number;
+  setsToWin: number;
+  defaultTarget: number;
+  unitLabel: string;
+  allowDraw: boolean;
+}
+
+export const SCORING_PRESETS: Record<ScoringPresetId, ScoringPreset> = {
+  tt_bo3_11: {
+    id: 'tt_bo3_11',
+    sport: 'table_tennis',
+    label: 'Best of 3 (to 11)',
+    description: 'First to 2 games, 11 points per game',
+    mode: 'sets',
+    maxSets: 3,
+    setsToWin: 2,
+    defaultTarget: 11,
+    unitLabel: 'Game',
+    allowDraw: false,
+  },
+  tt_bo5_11: {
+    id: 'tt_bo5_11',
+    sport: 'table_tennis',
+    label: 'Best of 5 (to 11)',
+    description: 'First to 3 games, 11 points per game',
+    mode: 'sets',
+    maxSets: 5,
+    setsToWin: 3,
+    defaultTarget: 11,
+    unitLabel: 'Game',
+    allowDraw: false,
+  },
+  tt_total_games: {
+    id: 'tt_total_games',
+    sport: 'table_tennis',
+    label: 'Total Games Won',
+    description: 'Simple total games score per side',
+    mode: 'total',
+    maxSets: 1,
+    setsToWin: 1,
+    defaultTarget: 3,
+    unitLabel: 'Games',
+    allowDraw: true,
+  },
+  ten_set_6: {
+    id: 'ten_set_6',
+    sport: 'tennis',
+    label: '1 Set (Race to 6)',
+    description: 'Single set to 6 games',
+    mode: 'sets',
+    maxSets: 1,
+    setsToWin: 1,
+    defaultTarget: 6,
+    unitLabel: 'Set',
+    allowDraw: false,
+  },
+  ten_pro_8: {
+    id: 'ten_pro_8',
+    sport: 'tennis',
+    label: 'Pro-Set (Race to 8)',
+    description: 'Single pro-set to 8 games',
+    mode: 'sets',
+    maxSets: 1,
+    setsToWin: 1,
+    defaultTarget: 8,
+    unitLabel: 'Pro-Set',
+    allowDraw: false,
+  },
+  ten_bo3_6: {
+    id: 'ten_bo3_6',
+    sport: 'tennis',
+    label: 'Best of 3 Sets',
+    description: 'First to 2 sets, 6 games per set',
+    mode: 'sets',
+    maxSets: 3,
+    setsToWin: 2,
+    defaultTarget: 6,
+    unitLabel: 'Set',
+    allowDraw: false,
+  },
+  pad_set_6: {
+    id: 'pad_set_6',
+    sport: 'padel',
+    label: '1 Set (Race to 6)',
+    description: 'Single set to 6 games (Golden Point / Tiebreak)',
+    mode: 'sets',
+    maxSets: 1,
+    setsToWin: 1,
+    defaultTarget: 6,
+    unitLabel: 'Set',
+    allowDraw: false,
+  },
+  pad_bo3_6: {
+    id: 'pad_bo3_6',
+    sport: 'padel',
+    label: 'Best of 3 Sets',
+    description: 'First to 2 sets, 6 games per set',
+    mode: 'sets',
+    maxSets: 3,
+    setsToWin: 2,
+    defaultTarget: 6,
+    unitLabel: 'Set',
+    allowDraw: false,
+  },
+  pad_americano: {
+    id: 'pad_americano',
+    sport: 'padel',
+    label: 'Americano / Mexicano',
+    description: 'Timed point total per match (16 / 21 / 24 / 32)',
+    mode: 'total',
+    maxSets: 1,
+    setsToWin: 1,
+    defaultTarget: 24,
+    unitLabel: 'Points',
+    allowDraw: true,
+  },
+};
+
+export function getPresetsForSport(sport: Sport): ScoringPreset[] {
+  return Object.values(SCORING_PRESETS).filter((p) => p.sport === sport);
+}
+
+export function getDefaultPresetForSport(sport: Sport): ScoringPresetId {
+  switch (sport) {
+    case 'table_tennis':
+      return 'tt_bo3_11';
+    case 'tennis':
+      return 'ten_set_6';
+    case 'padel':
+      return 'pad_set_6';
+  }
+}
+
+export const WHOLE_HOURS = Array.from({ length: 24 }, (_, hour) => ({
+  value: hour,
+  label: `${String(hour).padStart(2, '0')}:00`,
+}));
+
+export const DURATION_HOURS = [1, 2, 3, 4] as const;
+
+export function formatHour(hour: number): string {
+  const safeHour = Math.max(0, Math.min(23, Math.trunc(hour)));
+  return `${String(safeHour).padStart(2, '0')}:00`;
+}
+
+export function formatTimeRange(
+  startHour: number,
+  durationHours: number
+): string {
+  const start = formatHour(startHour);
+  const endHour = (Math.trunc(startHour) + Math.trunc(durationHours)) % 24;
+  const end = formatHour(endHour);
+  return `${start} – ${end} (${durationHours}h)`;
+}
+
+export function buildStartsAtMs(dateStr: string, startHour: number): number {
+  const [year, month, day] = dateStr.split('-').map(Number);
+  if (!year || !month || !day) return Date.now();
+  const dt = new Date(year, month - 1, day, Math.trunc(startHour), 0, 0, 0);
+  return dt.getTime();
+}
+
+export interface ScoreEvaluationResult {
+  valid: boolean;
+  error?: string;
+  score?: MatchScore;
+}
+
+export function evaluateMatchScore(
+  presetId: ScoringPresetId,
+  rawSets: SetScore[]
+): ScoreEvaluationResult {
+  const preset = SCORING_PRESETS[presetId];
+  if (!preset) {
+    return { valid: false, error: 'Unknown scoring preset.' };
+  }
+
+  const nonEmptySets = rawSets.filter(
+    (s) =>
+      Number.isFinite(s.a) &&
+      Number.isFinite(s.b) &&
+      (s.a > 0 || s.b > 0 || preset.mode === 'total')
+  );
+
+  if (nonEmptySets.length === 0) {
+    return { valid: false, error: 'Enter at least one score.' };
+  }
+
+  for (const s of nonEmptySets) {
+    if (!Number.isInteger(s.a) || !Number.isInteger(s.b) || s.a < 0 || s.b < 0) {
+      return { valid: false, error: 'Scores must be non-negative whole numbers.' };
+    }
+  }
+
+  if (preset.mode === 'total') {
+    const first = nonEmptySets[0];
+    if (first.a === 0 && first.b === 0) {
+      return { valid: false, error: 'Enter points or games scored.' };
+    }
+    const winner =
+      first.a > first.b ? 'A' : first.b > first.a ? 'B' : 'draw';
+    if (winner === 'draw' && !preset.allowDraw) {
+      return { valid: false, error: 'Match cannot end in a tie for this preset.' };
+    }
+    return {
+      valid: true,
+      score: {
+        sets: [{ a: first.a, b: first.b }],
+        teamATotal: first.a,
+        teamBTotal: first.b,
+        teamASetsWon: winner === 'A' ? 1 : 0,
+        teamBSetsWon: winner === 'B' ? 1 : 0,
+        winner,
+      },
+    };
+  }
+
+  if (nonEmptySets.length > preset.maxSets) {
+    return {
+      valid: false,
+      error: `At most ${preset.maxSets} ${preset.unitLabel.toLowerCase()}s allowed.`,
+    };
+  }
+
+  let teamASetsWon = 0;
+  let teamBSetsWon = 0;
+  let teamATotal = 0;
+  let teamBTotal = 0;
+
+  for (const s of nonEmptySets) {
+    if (s.a === s.b) {
+      return {
+        valid: false,
+        error: `Each ${preset.unitLabel.toLowerCase()} must have a winner (no tied ${preset.unitLabel.toLowerCase()}s).`,
+      };
+    }
+    if (s.a > s.b) teamASetsWon += 1;
+    else teamBSetsWon += 1;
+
+    teamATotal += s.a;
+    teamBTotal += s.b;
+  }
+
+  if (teamASetsWon === teamBSetsWon) {
+    return {
+      valid: false,
+      error: `Complete the deciding ${preset.unitLabel.toLowerCase()} to determine a match winner.`,
+    };
+  }
+
+  const maxWon = Math.max(teamASetsWon, teamBSetsWon);
+  if (maxWon < preset.setsToWin) {
+    return {
+      valid: false,
+      error: `Winner must win ${preset.setsToWin} ${preset.unitLabel.toLowerCase()}${preset.setsToWin > 1 ? 's' : ''}.`,
+    };
+  }
+
+  return {
+    valid: true,
+    score: {
+      sets: nonEmptySets,
+      teamATotal,
+      teamBTotal,
+      teamASetsWon,
+      teamBSetsWon,
+      winner: teamASetsWon > teamBSetsWon ? 'A' : 'B',
+    },
+  };
+}
+
+export function formatScoreSummary(score: MatchScore): string {
+  return score.sets.map((s) => `${s.a}-${s.b}`).join(', ');
+}
