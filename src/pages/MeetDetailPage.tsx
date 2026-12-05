@@ -29,7 +29,7 @@ import {
   subscribeMeet,
   updateMeetStatus,
 } from '../lib/meetService';
-import { SCORING_PRESETS, formatTimeRange } from '../lib/sports';
+import { formatTimeRange, getScoringPreset } from '../lib/sports';
 import type { Match, Meet, MeetStatus } from '../types';
 
 export function MeetDetailPage() {
@@ -115,7 +115,7 @@ export function MeetDetailPage() {
   }
 
   const isHost = user?.uid === meet.hostId;
-  const preset = SCORING_PRESETS[meet.scoringPresetId];
+  const preset = getScoringPreset(meet.scoringPresetId);
   const isJoined = joined.some((p) => p.id === user?.uid);
   const waitlistIdx = waitlist.findIndex((p) => p.id === user?.uid);
   const isWaitlisted = waitlistIdx !== -1;

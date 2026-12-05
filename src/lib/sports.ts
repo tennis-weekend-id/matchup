@@ -103,8 +103,8 @@ export const SCORING_PRESETS: Record<ScoringPresetId, ScoringPreset> = {
   ten_set_6: {
     id: 'ten_set_6',
     sport: 'tennis',
-    label: '1 Set (Race to 6)',
-    description: 'Single set to 6 games',
+    label: 'Standard ATP (1 Set to 6)',
+    description: '1 set to 6 games, standard ATP deuce & tiebreak at 6-6',
     mode: 'sets',
     maxSets: 1,
     setsToWin: 1,
@@ -112,23 +112,23 @@ export const SCORING_PRESETS: Record<ScoringPresetId, ScoringPreset> = {
     unitLabel: 'Set',
     allowDraw: false,
   },
-  ten_pro_8: {
-    id: 'ten_pro_8',
+  ten_club_4: {
+    id: 'ten_club_4',
     sport: 'tennis',
-    label: 'Pro-Set (Race to 8)',
-    description: 'Single pro-set to 8 games',
+    label: 'Amateur Club (1 Set to 4)',
+    description: '1 set to 4 games, 1x deuce then Golden Point',
     mode: 'sets',
     maxSets: 1,
     setsToWin: 1,
-    defaultTarget: 8,
-    unitLabel: 'Pro-Set',
+    defaultTarget: 4,
+    unitLabel: 'Set',
     allowDraw: false,
   },
   ten_bo3_6: {
     id: 'ten_bo3_6',
     sport: 'tennis',
-    label: 'Best of 3 Sets',
-    description: 'First to 2 sets, 6 games per set',
+    label: 'Best of 3 Sets (ATP / WTA)',
+    description: 'First to 2 sets, 6 games per set (standard ATP & WTA rules)',
     mode: 'sets',
     maxSets: 3,
     setsToWin: 2,
@@ -173,6 +173,30 @@ export const SCORING_PRESETS: Record<ScoringPresetId, ScoringPreset> = {
     allowDraw: true,
   },
 };
+
+const LEGACY_SCORING_PRESETS: Record<string, ScoringPreset> = {
+  ten_pro_8: {
+    id: 'ten_pro_8' as ScoringPresetId,
+    sport: 'tennis',
+    label: 'Pro-Set (Race to 8)',
+    description: 'Single pro-set to 8 games',
+    mode: 'sets',
+    maxSets: 1,
+    setsToWin: 1,
+    defaultTarget: 8,
+    unitLabel: 'Pro-Set',
+    allowDraw: false,
+  },
+};
+
+export function getScoringPreset(
+  presetId: ScoringPresetId | string
+): ScoringPreset | undefined {
+  return (
+    SCORING_PRESETS[presetId as ScoringPresetId] ??
+    LEGACY_SCORING_PRESETS[presetId]
+  );
+}
 
 export function getPresetsForSport(sport: Sport): ScoringPreset[] {
   return Object.values(SCORING_PRESETS).filter((p) => p.sport === sport);
@@ -228,7 +252,7 @@ export function evaluateMatchScore(
   presetId: ScoringPresetId,
   rawSets: SetScore[]
 ): ScoreEvaluationResult {
-  const preset = SCORING_PRESETS[presetId];
+  const preset = getScoringPreset(presetId);
   if (!preset) {
     return { valid: false, error: 'Unknown scoring preset.' };
   }

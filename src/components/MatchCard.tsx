@@ -6,10 +6,11 @@ import {
   unlockMatchScore,
 } from '../lib/matchService';
 import {
-  SCORING_PRESETS,
   SPORT_META,
   evaluateMatchScore,
   formatScoreSummary,
+  getDefaultPresetForSport,
+  getScoringPreset,
 } from '../lib/sports';
 import type { Match, SetScore } from '../types';
 
@@ -17,7 +18,9 @@ function createInitialSets(match: Match): SetScore[] {
   if (match.score?.sets && match.score.sets.length > 0) {
     return match.score.sets.map((s) => ({ ...s }));
   }
-  const preset = SCORING_PRESETS[match.scoringPresetId];
+  const preset =
+    getScoringPreset(match.scoringPresetId) ??
+    getScoringPreset(getDefaultPresetForSport(match.sport))!;
   const initialCount = preset.mode === 'total' ? 1 : preset.setsToWin;
   return Array.from({ length: initialCount }, () => ({ a: 0, b: 0 }));
 }
@@ -32,7 +35,9 @@ export function MatchCard({
   currentUserId: string;
 }) {
   const sportMeta = SPORT_META[match.sport];
-  const preset = SCORING_PRESETS[match.scoringPresetId];
+  const preset =
+    getScoringPreset(match.scoringPresetId) ??
+    getScoringPreset(getDefaultPresetForSport(match.sport))!;
   const [sets, setSets] = useState<SetScore[]>(() => createInitialSets(match));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);

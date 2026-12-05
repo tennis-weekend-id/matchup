@@ -4,6 +4,8 @@ import {
   evaluateMatchScore,
   formatHour,
   formatTimeRange,
+  getDefaultPresetForSport,
+  getPresetsForSport,
 } from '../sports';
 
 describe('whole-hour time utilities', () => {
@@ -53,12 +55,47 @@ describe('evaluateMatchScore', () => {
     expect(res.valid).toBe(false);
   });
 
-  it('evaluates Tennis 1-Set race to 6', () => {
+  it('evaluates Tennis Standard ATP 1-Set to 6', () => {
     const res = evaluateMatchScore('ten_set_6', [{ a: 4, b: 6 }]);
     expect(res.valid).toBe(true);
     expect(res.score?.winner).toBe('B');
     expect(res.score?.teamATotal).toBe(4);
     expect(res.score?.teamBTotal).toBe(6);
+  });
+
+  it('evaluates Tennis Amateur Club 1-Set to 4', () => {
+    const res = evaluateMatchScore('ten_club_4', [{ a: 4, b: 2 }]);
+    expect(res.valid).toBe(true);
+    expect(res.score?.winner).toBe('A');
+    expect(res.score?.teamATotal).toBe(4);
+    expect(res.score?.teamBTotal).toBe(2);
+  });
+
+  it('evaluates Tennis Best of 3 Sets (ATP / WTA)', () => {
+    const res = evaluateMatchScore('ten_bo3_6', [
+      { a: 6, b: 4 },
+      { a: 3, b: 6 },
+      { a: 7, b: 6 },
+    ]);
+    expect(res.valid).toBe(true);
+    expect(res.score?.winner).toBe('A');
+    expect(res.score?.teamASetsWon).toBe(2);
+    expect(res.score?.teamBSetsWon).toBe(1);
+  });
+
+  it('provides exactly 3 tennis scoring presets in order', () => {
+    const tennisPresets = getPresetsForSport('tennis');
+    expect(tennisPresets).toHaveLength(3);
+    expect(tennisPresets.map((p) => p.id)).toEqual([
+      'ten_set_6',
+      'ten_club_4',
+      'ten_bo3_6',
+    ]);
+    expect(tennisPresets.map((p) => p.defaultTarget)).toEqual([6, 4, 6]);
+    expect(tennisPresets.map((p) => p.maxSets)).toEqual([1, 1, 3]);
+    expect(tennisPresets[1].description).toContain('1x deuce');
+    expect(tennisPresets[1].description).toContain('Golden Point');
+    expect(getDefaultPresetForSport('tennis')).toBe('ten_set_6');
   });
 
   it('supports draws in Padel Americano point totals', () => {

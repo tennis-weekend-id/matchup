@@ -4,7 +4,7 @@ A mobile-first Progressive Web App (PWA) inspired by Reclub for organizing racke
 
 ## Key Features
 
-- **Multi-Sport Meets:** Table Tennis, Tennis, and Padel with sport badges, filter tabs, and sport-specific scoring presets (Best of 3/5 to 11, 1-set race to 6, Pro-Set to 8, Padel Golden Point / Americano point totals).
+- **Multi-Sport Meets:** Table Tennis, Tennis, and Padel with sport badges, filter tabs, and sport-specific scoring presets (Best of 3/5 to 11, Standard ATP 1 Set to 6, Amateur Club 1 Set to 4 with 1x deuce then Golden Point, Best of 3 Sets ATP/WTA, Padel Golden Point / Americano point totals).
 - **Strict Whole-Hour Scheduling:** Create meets with 24-hour whole-hour start times (`00:00`–`23:00`, no minutes) and `1h`–`4h` durations.
 - **Roster & Waitlist:** One-tap join/leave, host walk-in Guest additions, live capacity indicators, and automatic FIFO waitlist promotion.
 - **Match Generator Engine:** Singles (`1v1`) and Doubles (`2v2`) supporting Manual assignment, Rotating-Partner Round Robin with fair sit-out balancing, and Fixed-Partner Round Robin.

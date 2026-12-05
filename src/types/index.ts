@@ -5,7 +5,7 @@ export type ScoringPresetId =
   | 'tt_bo5_11'
   | 'tt_total_games'
   | 'ten_set_6'
-  | 'ten_pro_8'
+  | 'ten_club_4'
   | 'ten_bo3_6'
   | 'pad_set_6'
   | 'pad_bo3_6'

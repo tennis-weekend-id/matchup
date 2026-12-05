@@ -18,10 +18,10 @@ import {
   subscribeMeets,
 } from '../lib/meetService';
 import {
-  SCORING_PRESETS,
   SPORTS,
   SPORT_META,
   formatTimeRange,
+  getScoringPreset,
 } from '../lib/sports';
 import type { Meet, Sport } from '../types';
 
@@ -185,7 +185,7 @@ export function HomePage() {
         <div className="space-y-3">
           {filteredMeets.map((meet) => {
             const meta = SPORT_META[meet.sport];
-            const preset = SCORING_PRESETS[meet.scoringPresetId];
+            const preset = getScoringPreset(meet.scoringPresetId);
             const { joined, waitlist } = splitRoster(meet);
             const isJoined = joined.some((p) => p.id === user?.uid);
             const waitlistIndex = waitlist.findIndex(
