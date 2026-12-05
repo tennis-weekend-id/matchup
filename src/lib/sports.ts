@@ -103,7 +103,7 @@ export const SCORING_PRESETS: Record<ScoringPresetId, ScoringPreset> = {
   ten_set_6: {
     id: 'ten_set_6',
     sport: 'tennis',
-    label: 'Standard ATP (1 Set to 6)',
+    label: '1 Set to 6',
     description: '1 set to 6 games, standard ATP deuce & tiebreak at 6-6',
     mode: 'sets',
     maxSets: 1,
@@ -115,7 +115,7 @@ export const SCORING_PRESETS: Record<ScoringPresetId, ScoringPreset> = {
   ten_club_4: {
     id: 'ten_club_4',
     sport: 'tennis',
-    label: 'Amateur Club (1 Set to 4)',
+    label: '1 Set to 4',
     description: '1 set to 4 games, 1x deuce then Golden Point',
     mode: 'sets',
     maxSets: 1,
@@ -127,7 +127,7 @@ export const SCORING_PRESETS: Record<ScoringPresetId, ScoringPreset> = {
   ten_bo3_6: {
     id: 'ten_bo3_6',
     sport: 'tennis',
-    label: 'Best of 3 Sets (ATP / WTA)',
+    label: 'Best of 3 Sets',
     description: 'First to 2 sets, 6 games per set (standard ATP & WTA rules)',
     mode: 'sets',
     maxSets: 3,

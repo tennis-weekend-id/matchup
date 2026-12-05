@@ -55,7 +55,7 @@ describe('evaluateMatchScore', () => {
     expect(res.valid).toBe(false);
   });
 
-  it('evaluates Tennis Standard ATP 1-Set to 6', () => {
+  it('evaluates Tennis 1 Set to 6', () => {
     const res = evaluateMatchScore('ten_set_6', [{ a: 4, b: 6 }]);
     expect(res.valid).toBe(true);
     expect(res.score?.winner).toBe('B');
@@ -63,7 +63,7 @@ describe('evaluateMatchScore', () => {
     expect(res.score?.teamBTotal).toBe(6);
   });
 
-  it('evaluates Tennis Amateur Club 1-Set to 4', () => {
+  it('evaluates Tennis 1 Set to 4', () => {
     const res = evaluateMatchScore('ten_club_4', [{ a: 4, b: 2 }]);
     expect(res.valid).toBe(true);
     expect(res.score?.winner).toBe('A');
@@ -71,7 +71,7 @@ describe('evaluateMatchScore', () => {
     expect(res.score?.teamBTotal).toBe(2);
   });
 
-  it('evaluates Tennis Best of 3 Sets (ATP / WTA)', () => {
+  it('evaluates Tennis Best of 3 Sets', () => {
     const res = evaluateMatchScore('ten_bo3_6', [
       { a: 6, b: 4 },
       { a: 3, b: 6 },
@@ -90,6 +90,11 @@ describe('evaluateMatchScore', () => {
       'ten_set_6',
       'ten_club_4',
       'ten_bo3_6',
+    ]);
+    expect(tennisPresets.map((p) => p.label)).toEqual([
+      '1 Set to 6',
+      '1 Set to 4',
+      'Best of 3 Sets',
     ]);
     expect(tennisPresets.map((p) => p.defaultTarget)).toEqual([6, 4, 6]);
     expect(tennisPresets.map((p) => p.maxSets)).toEqual([1, 1, 3]);
