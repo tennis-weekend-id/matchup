@@ -53,7 +53,8 @@ export function FirebaseSetupScreen() {
             </li>
             <li>Fill in your Firebase Web App config values.</li>
             <li>
-              Enable <strong>Email/Password</strong> &amp; <strong>Anonymous</strong> auth
+              Enable <strong>Email/Password</strong>, <strong>Google</strong>,{' '}
+              <strong>Apple</strong> &amp; <strong>Anonymous</strong> auth
               and deploy <code className="rounded bg-slate-200 px-1">firestore.rules</code>.
             </li>
             <li>Restart the dev server or re-run the GitHub Pages build.</li>

@@ -8,6 +8,8 @@ service cloud.firestore {
     function isVerifiedOrGuest() {
       return isSignedIn() && (
         request.auth.token.firebase.sign_in_provider == 'anonymous'
+        || request.auth.token.firebase.sign_in_provider == 'google.com'
+        || request.auth.token.firebase.sign_in_provider == 'apple.com'
         || request.auth.token.email_verified == true
       );
     }

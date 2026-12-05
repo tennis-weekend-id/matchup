@@ -5,11 +5,12 @@ import {
   resetInstallBannerDismissal,
 } from '../components/InstallBanner';
 import { useAuth } from '../contexts/AuthContext';
+import { getAuthProviderLabel } from '../lib/authHelpers';
 import { SPORTS, SPORT_META } from '../lib/sports';
 import type { Sport } from '../types';
 
 export function ProfilePage() {
-  const { profile, updateUserProfile, signOut } = useAuth();
+  const { user, profile, updateUserProfile, signOut } = useAuth();
   const [displayName, setDisplayName] = useState(profile?.displayName ?? '');
   const [preferredSports, setPreferredSports] = useState<Sport[]>(
     profile?.preferredSports ?? ['table_tennis', 'tennis', 'padel']
@@ -77,7 +78,7 @@ export function ProfilePage() {
           </div>
           <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
             <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
-              {profile?.isAnonymous ? 'Guest Session' : 'Email Account'}
+              {getAuthProviderLabel(user)}
             </span>
             {profile?.email && <span className="truncate">{profile.email}</span>}
           </div>

@@ -2,20 +2,97 @@ import { useState, type FormEvent } from 'react';
 import { Flame, LogIn, UserPlus, Zap } from 'lucide-react';
 import { InstallBanner } from '../components/InstallBanner';
 import { useAuth } from '../contexts/AuthContext';
+import { formatAuthError, isPopupCancelledError } from '../lib/authHelpers';
+
+function GoogleIcon() {
+  return (
+    <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.64Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.44 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.96H1.29v3.09A12 12 0 0 0 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.28A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.28V6.63H1.29A12 12 0 0 0 0 12c0 1.94.46 3.77 1.29 5.37l3.99-3.09Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.63l3.99 3.09C6.23 6.87 8.88 4.76 12 4.76Z"
+      />
+    </svg>
+  );
+}
+
+function AppleIcon() {
+  return (
+    <svg
+      className="h-4 w-4 shrink-0 fill-current"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+    >
+      <path d="M16.36 12.76c.03 2.9 2.55 3.86 2.58 3.88-.02.07-.4 1.38-1.33 2.74-.8 1.18-1.64 2.35-2.95 2.37-1.29.02-1.7-.77-3.17-.77-1.48 0-1.94.75-3.16.8-1.27.04-2.23-1.27-3.04-2.44-1.66-2.4-2.93-6.77-1.23-9.73.85-1.47 2.37-2.4 4.02-2.42 1.25-.02 2.43.84 3.19.84.76 0 2.19-1.04 3.69-.89.63.03 2.4.25 3.53 1.91-.09.06-2.11 1.23-2.13 3.71Zm-2.43-7.03c.67-.81 1.12-1.94 1-3.07-.96.04-2.12.64-2.81 1.45-.62.71-1.16 1.86-1.01 2.96 1.07.08 2.15-.53 2.82-1.34Z" />
+    </svg>
+  );
+}
 
 export function AuthPage() {
-  const { signInWithEmail, signUpWithEmail, signInAsGuest } = useAuth();
+  const {
+    signInWithEmail,
+    signUpWithEmail,
+    signInWithGoogle,
+    signInWithApple,
+    signInAsGuest,
+    redirectError,
+    clearRedirectError,
+  } = useAuth();
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [guestName, setGuestName] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [oauthProviderLoading, setOauthProviderLoading] = useState<
+    'google' | 'apple' | null
+  >(null);
+  const [oauthError, setOauthError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const isBusy = submitting || oauthProviderLoading !== null;
+
+  async function handleOAuthLogin(provider: 'google' | 'apple') {
+    setError(null);
+    setOauthError(null);
+    clearRedirectError();
+    setOauthProviderLoading(provider);
+    try {
+      if (provider === 'google') {
+        await signInWithGoogle();
+      } else {
+        await signInWithApple();
+      }
+    } catch (err) {
+      if (!isPopupCancelledError(err)) {
+        setOauthError(
+          formatAuthError(
+            err,
+            `Failed to sign in with ${provider === 'google' ? 'Google' : 'Apple'}.`
+          )
+        );
+      }
+    } finally {
+      setOauthProviderLoading(null);
+    }
+  }
 
   async function handleEmailSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    setOauthError(null);
+    clearRedirectError();
     setSubmitting(true);
     try {
       if (mode === 'signin') {
@@ -24,9 +101,7 @@ export function AuthPage() {
         await signUpWithEmail(email, password, displayName);
       }
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Authentication failed. Try again.'
-      );
+      setError(formatAuthError(err));
     } finally {
       setSubmitting(false);
     }
@@ -35,14 +110,17 @@ export function AuthPage() {
   async function handleGuestLogin(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    setOauthError(null);
+    clearRedirectError();
     setSubmitting(true);
     try {
       await signInAsGuest(guestName || 'Guest Player');
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : 'Guest login failed. Check Firebase Anonymous Auth settings.'
+        formatAuthError(
+          err,
+          'Guest login failed. Check Firebase Anonymous Auth settings.'
+        )
       );
     } finally {
       setSubmitting(false);
@@ -70,8 +148,48 @@ export function AuthPage() {
         {/* PWA Install Instructions Banner */}
         <InstallBanner />
 
-        {/* Email / Password Card */}
+        {/* Social + Email / Password Card */}
         <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => handleOAuthLogin('google')}
+              className="flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-xl border border-slate-300 bg-white px-4 text-sm font-bold text-slate-800 transition hover:bg-slate-50 disabled:opacity-60"
+            >
+              <GoogleIcon />
+              {oauthProviderLoading === 'google'
+                ? 'Connecting to Google...'
+                : 'Continue with Google'}
+            </button>
+
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => handleOAuthLogin('apple')}
+              className="flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-xl bg-black px-4 text-sm font-bold text-white transition hover:bg-slate-900 disabled:opacity-60"
+            >
+              <AppleIcon />
+              {oauthProviderLoading === 'apple'
+                ? 'Connecting to Apple...'
+                : 'Continue with Apple'}
+            </button>
+          </div>
+
+          {(oauthError || redirectError) && (
+            <div className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+              {oauthError || redirectError}
+            </div>
+          )}
+
+          <div className="my-4 flex items-center gap-3">
+            <div className="h-px flex-1 bg-slate-200" />
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              or use email
+            </span>
+            <div className="h-px flex-1 bg-slate-200" />
+          </div>
+
           <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1">
             <button
               type="button"
@@ -157,7 +275,7 @@ export function AuthPage() {
 
             <button
               type="submit"
-              disabled={submitting}
+              disabled={isBusy}
               className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-bold text-white transition hover:bg-slate-800 disabled:opacity-60"
             >
               {mode === 'signin' ? (
@@ -197,7 +315,7 @@ export function AuthPage() {
             />
             <button
               type="submit"
-              disabled={submitting}
+              disabled={isBusy}
               className="min-h-[44px] shrink-0 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white transition hover:bg-emerald-700 disabled:opacity-60"
             >
               Continue

@@ -6,16 +6,23 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  GoogleAuthProvider,
+  OAuthProvider,
   createUserWithEmailAndPassword,
+  getRedirectResult,
   onAuthStateChanged,
   sendEmailVerification,
   signInAnonymously,
   signInWithEmailAndPassword,
+  signInWithPopup,
+  signInWithRedirect,
   signOut as firebaseSignOut,
   updateProfile,
+  type AuthProvider as FirebaseAuthProvider,
   type User,
 } from 'firebase/auth';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { formatAuthError, isPopupCancelledError, isTrustedAuthUser } from '../lib/authHelpers';
 import { auth, db, isFirebaseConfigured } from '../lib/firebase';
 import type { Sport, UserProfile } from '../types';
 
@@ -24,12 +31,16 @@ interface AuthContextValue {
   profile: UserProfile | null;
   emailVerified: boolean;
   loading: boolean;
+  redirectError: string | null;
+  clearRedirectError: () => void;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   signUpWithEmail: (
     email: string,
     password: string,
     displayName: string
   ) => Promise<void>;
+  signInWithGoogle: () => Promise<void>;
+  signInWithApple: () => Promise<void>;
   signInAsGuest: (displayName: string) => Promise<void>;
   resendVerificationEmail: () => Promise<void>;
   refreshVerificationStatus: () => Promise<boolean>;
@@ -101,6 +112,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [emailVerified, setEmailVerified] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(isFirebaseConfigured);
+  const [redirectError, setRedirectError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!auth || !isFirebaseConfigured) {
@@ -108,13 +120,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    getRedirectResult(auth).catch((err) => {
+      if (!isPopupCancelledError(err)) {
+        setRedirectError(formatAuthError(err));
+      }
+    });
+
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
       setEmailVerified(Boolean(firebaseUser?.emailVerified));
-      if (
-        firebaseUser &&
-        (firebaseUser.isAnonymous || firebaseUser.emailVerified)
-      ) {
+      if (firebaseUser && isTrustedAuthUser(firebaseUser)) {
         try {
           const prof = await ensureUserProfile(firebaseUser);
           setProfile(prof);
@@ -185,6 +200,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return verified;
   }
 
+  async function signInWithOAuthProvider(provider: FirebaseAuthProvider) {
+    if (!auth) throw new Error('Firebase Auth is not initialized.');
+    setRedirectError(null);
+    try {
+      const cred = await signInWithPopup(auth, provider);
+      const prof = await ensureUserProfile(cred.user);
+      setProfile(prof);
+    } catch (err) {
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? (err as { code?: unknown }).code
+          : undefined;
+      if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        await signInWithRedirect(auth, provider);
+        return;
+      }
+      throw err;
+    }
+  }
+
+  async function signInWithGoogle() {
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    await signInWithOAuthProvider(provider);
+  }
+
+  async function signInWithApple() {
+    const provider = new OAuthProvider('apple.com');
+    provider.addScope('email');
+    provider.addScope('name');
+    await signInWithOAuthProvider(provider);
+  }
+
   async function signInAsGuest(displayName: string) {
     if (!auth) throw new Error('Firebase Auth is not initialized.');
     const trimmedName = displayName.trim() || 'Guest Player';
@@ -239,8 +290,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         profile,
         emailVerified,
         loading,
+        redirectError,
+        clearRedirectError: () => setRedirectError(null),
         signInWithEmail,
         signUpWithEmail,
+        signInWithGoogle,
+        signInWithApple,
         signInAsGuest,
         resendVerificationEmail,
         refreshVerificationStatus,

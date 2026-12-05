@@ -2,6 +2,7 @@ import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { BottomNav } from './components/BottomNav';
 import { FirebaseSetupScreen } from './components/FirebaseSetupScreen';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { isTrustedAuthUser } from './lib/authHelpers';
 import { firebaseInitError, isFirebaseConfigured } from './lib/firebase';
 import { AuthPage } from './pages/AuthPage';
 import { CreateMeetPage } from './pages/CreateMeetPage';
@@ -12,7 +13,7 @@ import { ProfilePage } from './pages/ProfilePage';
 import { VerifyEmailPage } from './pages/VerifyEmailPage';
 
 function AppRoutes() {
-  const { user, emailVerified, loading } = useAuth();
+  const { user, loading } = useAuth();
 
   if (loading) {
     return (
@@ -35,7 +36,7 @@ function AppRoutes() {
     );
   }
 
-  if (!user.isAnonymous && !emailVerified) {
+  if (!isTrustedAuthUser(user)) {
     return (
       <Routes>
         <Route path="*" element={<VerifyEmailPage />} />
