@@ -42,6 +42,7 @@ function createInitialSets(match: Match): SetScore[] {
 export function MatchCard({
   match,
   isHost,
+  canStartAndScore,
   currentUserId,
   oopPosition,
   showRoundBadge = false,
@@ -60,6 +61,7 @@ export function MatchCard({
 }: {
   match: Match;
   isHost: boolean;
+  canStartAndScore?: boolean;
   currentUserId: string;
   oopPosition?: number;
   showRoundBadge?: boolean;
@@ -113,6 +115,7 @@ export function MatchCard({
   const isCompleted = match.status === 'completed';
   const isInProgress = match.status === 'in_progress';
   const isScheduled = match.status === 'scheduled';
+  const canOperate = canStartAndScore ?? isHost;
   const hasConflict = Boolean(conflicts?.hasConflict);
   const busyFlag = saving || actionBusy;
 
@@ -258,9 +261,9 @@ export function MatchCard({
           )}
         </div>
 
-        {isHost && !isCompleted && (
+        {!isCompleted && (isHost || (canOperate && isInProgress && Boolean(onReturnToQueue))) && (
           <div className="flex shrink-0 items-center gap-1">
-            {isInProgress && onReturnToQueue && (
+            {canOperate && isInProgress && onReturnToQueue && (
               <button
                 type="button"
                 onClick={() => onReturnToQueue(match)}
@@ -272,15 +275,17 @@ export function MatchCard({
                 <Undo2 className="h-4 w-4" />
               </button>
             )}
-            <button
-              type="button"
-              onClick={handleDelete}
-              disabled={busyFlag}
-              aria-label="Delete match"
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
-            >
-              <Trash2 className="h-4 w-4" />
-            </button>
+            {isHost && (
+              <button
+                type="button"
+                onClick={handleDelete}
+                disabled={busyFlag}
+                aria-label="Delete match"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -326,11 +331,13 @@ export function MatchCard({
         </div>
       </div>
 
-      {/* Host Live Queue Controls (Scheduled Matches Only) */}
-      {isHost && isScheduled && (onStartOnCourt || onSkip || onMoveUp || onMoveDown || compactScoreEntry) && (
+      {/* Live Queue Controls (Scheduled Matches Only) */}
+      {isScheduled &&
+        ((canOperate && (onStartOnCourt || compactScoreEntry)) ||
+          (isHost && (onSkip || onMoveUp || onMoveDown))) && (
         <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5">
           <div className="flex flex-wrap items-center gap-1.5">
-            {onStartOnCourt && (
+            {canOperate && onStartOnCourt && (
               <div className="inline-flex items-center">
                 {availableCourts && availableCourts.length > 1 && !hasConflict && (
                   <select
@@ -368,7 +375,7 @@ export function MatchCard({
               </div>
             )}
 
-            {onSkip && match.generationMode !== 'manual' && (
+            {isHost && onSkip && match.generationMode !== 'manual' && (
               <button
                 type="button"
                 disabled={busyFlag}
@@ -381,7 +388,7 @@ export function MatchCard({
               </button>
             )}
 
-            {compactScoreEntry && (
+            {canOperate && compactScoreEntry && (
               <button
                 type="button"
                 onClick={() => setScoreExpanded((prev) => !prev)}
@@ -397,7 +404,7 @@ export function MatchCard({
             )}
           </div>
 
-          {(onMoveUp || onMoveDown) && (
+          {isHost && (onMoveUp || onMoveDown) && (
             <div className="flex items-center gap-1">
               {onMoveUp && (
                 <button
@@ -456,9 +463,9 @@ export function MatchCard({
         </div>
       ) : (
         /* Editable Score Entry */
-        (isInProgress || !compactScoreEntry || scoreExpanded || !isHost) && (
+        (isInProgress || !compactScoreEntry || scoreExpanded || !canOperate) && (
           <div className="mt-3 space-y-2.5">
-            {isHost ? (
+            {canOperate ? (
               <>
                 <div className="space-y-1.5">
                   {sets.map((s, idx) => (
@@ -539,8 +546,8 @@ export function MatchCard({
             ) : (
               <p className="rounded-xl bg-slate-50 px-3 py-2 text-center text-xs text-slate-500">
                 {isInProgress
-                  ? `Match currently live on ${sportMeta.venueUnit} ${match.court} (${preset.label})`
-                  : `Waiting for host to submit match score (${preset.label})`}
+                  ? `Match currently live on ${sportMeta.venueUnit} ${match.court} (${preset.label}) · Join this meet to enter score`
+                  : `Join this meet to start matches or submit scores (${preset.label})`}
               </p>
             )}
           </div>

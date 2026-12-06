@@ -17,6 +17,12 @@ import {
   normalizePlayerName,
 } from '../lib/guestIdentity';
 import {
+  canDeleteGuest,
+  canLinkGuestToAnyUser,
+  canLinkGuestToSelf,
+  canUnlinkGuest,
+} from '../lib/permissions';
+import {
   createOrGetGuest,
   deleteGuest,
   subscribeGuests,
@@ -342,11 +348,15 @@ export function PlayersPage() {
                 ? guestById.get(player.id) ?? null
                 : null;
               const isLinkedGuest = Boolean(player.linkedUserId);
-              const canDelete =
-                player.isGuestWalkIn &&
-                !isLinkedGuest &&
-                Boolean(user?.uid) &&
-                player.createdBy === user?.uid;
+              const canDelete = canDeleteGuest(guestRecord, user?.uid);
+              const canUnlink = canUnlinkGuest(guestRecord, user?.uid);
+              const canLinkAny = canLinkGuestToAnyUser(guestRecord, user?.uid);
+              const canLinkSelf = canLinkGuestToSelf(
+                guestRecord,
+                user?.uid,
+                Boolean(user?.isAnonymous)
+              );
+              const canLink = canLinkAny || canLinkSelf;
 
               return (
                 <li
@@ -434,34 +444,38 @@ export function PlayersPage() {
                   </div>
 
                   {/* Guest Actions */}
-                  {guestRecord && (
+                  {guestRecord && (canUnlink || canLink || canDelete) && (
                     <div className="flex shrink-0 items-center gap-1">
                       {isLinkedGuest ? (
-                        <button
-                          type="button"
-                          disabled={busyActionId === player.id}
-                          onClick={() =>
-                            handleUnlinkGuest(player.id, player.displayName)
-                          }
-                          className="inline-flex h-9 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-bold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50"
-                        >
-                          <Unlink className="h-3.5 w-3.5" />
-                          Unlink
-                        </button>
+                        canUnlink && (
+                          <button
+                            type="button"
+                            disabled={busyActionId === player.id}
+                            onClick={() =>
+                              handleUnlinkGuest(player.id, player.displayName)
+                            }
+                            className="inline-flex h-9 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-bold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50"
+                          >
+                            <Unlink className="h-3.5 w-3.5" />
+                            Unlink
+                          </button>
+                        )
                       ) : (
-                        <button
-                          type="button"
-                          disabled={busyActionId === player.id}
-                          onClick={() => {
-                            setError(null);
-                            setFeedback(null);
-                            setLinkingGuest(guestRecord);
-                          }}
-                          className="inline-flex h-9 items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 text-[11px] font-bold text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50"
-                        >
-                          <Link2 className="h-3.5 w-3.5" />
-                          Link
-                        </button>
+                        canLink && (
+                          <button
+                            type="button"
+                            disabled={busyActionId === player.id}
+                            onClick={() => {
+                              setError(null);
+                              setFeedback(null);
+                              setLinkingGuest(guestRecord);
+                            }}
+                            className="inline-flex h-9 items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 text-[11px] font-bold text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50"
+                          >
+                            <Link2 className="h-3.5 w-3.5" />
+                            Link
+                          </button>
+                        )
                       )}
 
                       {canDelete && (
@@ -491,6 +505,9 @@ export function PlayersPage() {
           guest={linkingGuest}
           registeredUsers={users}
           currentUserId={user.uid}
+          restrictToUserId={
+            canLinkGuestToAnyUser(linkingGuest, user.uid) ? undefined : user.uid
+          }
           onLinked={(targetName) => {
             setFeedback(
               `Linked guest "${linkingGuest.displayName}" to "${targetName}" — all statistics are now combined.`

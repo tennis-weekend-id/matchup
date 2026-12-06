@@ -75,6 +75,7 @@ import {
   getFlagDisplay,
   hasParticipantFlag,
 } from '../lib/participantFlags';
+import { canStartAndScoreMatch, isMeetHost } from '../lib/permissions';
 import {
   subscribeGuests,
   subscribeRegisteredUsers,
@@ -335,7 +336,8 @@ export function MeetDetailPage() {
     );
   }
 
-  const isHost = user?.uid === meet.hostId;
+  const isHost = isMeetHost(meet, user?.uid);
+  const canStartAndScore = canStartAndScoreMatch(meet, user?.uid);
   const preset = getScoringPreset(meet.scoringPresetId);
   const padelMeta = SPORT_META.padel;
   const isJoined = joined.some((p) => p.id === user?.uid);
@@ -601,7 +603,7 @@ export function MeetDetailPage() {
           : m
       );
 
-      if (autoAdjustOop) {
+      if (isHost && autoAdjustOop) {
         const nextHistory = buildScheduleHistory(nextMatches, joined);
         const remainingAuto = nextMatches
           .filter(
@@ -700,7 +702,7 @@ export function MeetDetailPage() {
     setError(null);
     await submitMatchScore(match.id, score, user.uid);
 
-    if (!autoAdjustOop) return;
+    if (!isHost || !autoAdjustOop) return;
 
     const now = Date.now();
     const nextMatches = matches.map((m) =>
@@ -1341,7 +1343,7 @@ export function MeetDetailPage() {
                                   {liveMatch.teamA.playerNames.join(' & ')} vs{' '}
                                   {liveMatch.teamB.playerNames.join(' & ')}
                                 </p>
-                              ) : isHost && nextReadyMatch ? (
+                              ) : canStartAndScore && nextReadyMatch ? (
                                 <button
                                   type="button"
                                   disabled={oopBusy}
@@ -1384,6 +1386,7 @@ export function MeetDetailPage() {
                             key={m.id}
                             match={m}
                             isHost={isHost}
+                            canStartAndScore={canStartAndScore}
                             currentUserId={user?.uid ?? ''}
                             showRoundBadge
                             actionBusy={oopBusy}
@@ -1418,6 +1421,7 @@ export function MeetDetailPage() {
                             key={m.id}
                             match={m}
                             isHost={isHost}
+                            canStartAndScore={canStartAndScore}
                             currentUserId={user?.uid ?? ''}
                             oopPosition={idx + 1}
                             showRoundBadge
@@ -1456,6 +1460,7 @@ export function MeetDetailPage() {
                             key={m.id}
                             match={m}
                             isHost={isHost}
+                            canStartAndScore={canStartAndScore}
                             currentUserId={user?.uid ?? ''}
                             showRoundBadge
                             actionBusy={oopBusy}
@@ -1490,6 +1495,7 @@ export function MeetDetailPage() {
                               key={m.id}
                               match={m}
                               isHost={isHost}
+                              canStartAndScore={canStartAndScore}
                               currentUserId={user?.uid ?? ''}
                               oopPosition={
                                 schedIdx !== undefined ? schedIdx + 1 : undefined

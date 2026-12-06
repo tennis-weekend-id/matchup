@@ -14,9 +14,156 @@ service cloud.firestore {
       );
     }
 
+    function hasValidMeetCoreFields(data) {
+      return data.maxPlayers is int
+        && data.maxPlayers >= 2
+        && data.maxPlayers <= 32
+        && data.startHour is int
+        && data.startHour >= 0
+        && data.startHour <= 23
+        && data.durationHours in [1, 2, 3, 4]
+        && data.status in ['upcoming', 'live', 'completed'];
+    }
+
+    function isValidSelfJoinLists(oldUids, newUids, oldParticipants, newParticipants, uid) {
+      return !(uid in oldUids)
+        && newUids == oldUids.concat([uid])
+        && newParticipants.size() == oldParticipants.size() + 1
+        && newParticipants == oldParticipants.concat([newParticipants[oldParticipants.size()]])
+        && newParticipants[oldParticipants.size()] is map
+        && newParticipants[oldParticipants.size()].keys()
+          .hasOnly(['id', 'displayName', 'isGuestWalkIn', 'joinedAt'])
+        && newParticipants[oldParticipants.size()].id == uid
+        && newParticipants[oldParticipants.size()].displayName is string
+        && newParticipants[oldParticipants.size()].displayName.size() > 0
+        && newParticipants[oldParticipants.size()].isGuestWalkIn == false
+        && newParticipants[oldParticipants.size()].joinedAt is int;
+    }
+
+    function isSelfJoin() {
+      return request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['participants', 'participantUids', 'updatedAt'])
+        && resource.data.participantUids is list
+        && request.resource.data.participantUids is list
+        && resource.data.participants is list
+        && request.resource.data.participants is list
+        && isValidSelfJoinLists(
+          resource.data.participantUids,
+          request.resource.data.participantUids,
+          resource.data.participants,
+          request.resource.data.participants,
+          request.auth.uid
+        );
+    }
+
+    function isValidSelfLeaveLists(oldUids, newUids, oldParticipants, newParticipants, uid) {
+      let removed = oldParticipants.removeAll(newParticipants);
+      return uid in oldUids
+        && newUids == oldUids.removeAll([uid])
+        && newParticipants.size() == oldParticipants.size() - 1
+        && removed.size() == 1
+        && removed[0] is map
+        && removed[0].id == uid
+        && oldParticipants.removeAll([removed[0]]) == newParticipants;
+    }
+
+    function isSelfLeave() {
+      return request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['participants', 'participantUids', 'updatedAt'])
+        && resource.data.participantUids is list
+        && request.resource.data.participantUids is list
+        && resource.data.participants is list
+        && request.resource.data.participants is list
+        && isValidSelfLeaveLists(
+          resource.data.participantUids,
+          request.resource.data.participantUids,
+          resource.data.participants,
+          request.resource.data.participants,
+          request.auth.uid
+        );
+    }
+
+    function isChatPreviewUpdate() {
+      return request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly([
+            'lastMessageAt',
+            'lastMessageSenderId',
+            'lastMessageSenderName',
+            'lastMessagePreview',
+            'updatedAt'
+          ])
+        && request.resource.data.lastMessageSenderId == request.auth.uid;
+    }
+
+    function isGuestLinkUpdate() {
+      let existingLinkedUid = resource.data.get('linkedUserId', null);
+      let existingCreatedBy = resource.data.get('createdBy', '');
+      let existingLinkedBy = resource.data.get('linkedBy', null);
+      let linkKeysOnly = request.resource.data.diff(resource.data).affectedKeys()
+        .hasOnly(['linkedUserId', 'linkedUserName', 'linkedAt', 'linkedBy', 'updatedAt']);
+      let isLinking = existingLinkedUid == null
+        && request.resource.data.linkedUserId is string
+        && request.resource.data.linkedUserId.size() > 0
+        && request.resource.data.linkedBy == request.auth.uid
+        && (
+          existingCreatedBy == request.auth.uid
+          || request.resource.data.linkedUserId == request.auth.uid
+        );
+      let isUnlinking = existingLinkedUid != null
+        && request.resource.data.linkedUserId == null
+        && request.resource.data.linkedUserName == null
+        && request.resource.data.linkedAt == null
+        && request.resource.data.linkedBy == null
+        && (
+          existingCreatedBy == request.auth.uid
+          || existingLinkedUid == request.auth.uid
+          || existingLinkedBy == request.auth.uid
+        );
+      return linkKeysOnly && (isLinking || isUnlinking);
+    }
+
+    function isMeetHostById(meetId) {
+      return get(/databases/$(database)/documents/meets/$(meetId)).data.hostId == request.auth.uid;
+    }
+
+    function isMeetMemberById(meetId) {
+      let meetData = get(/databases/$(database)/documents/meets/$(meetId)).data;
+      return meetData.participantUids is list && request.auth.uid in meetData.participantUids;
+    }
+
+    function isMemberMatchStart() {
+      return resource.data.status == 'scheduled'
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status', 'court', 'startedAt', 'updatedAt'])
+        && request.resource.data.status == 'in_progress'
+        && request.resource.data.court is int
+        && request.resource.data.court >= 1
+        && request.resource.data.startedAt is int;
+    }
+
+    function isMemberMatchReturnToQueue() {
+      return resource.data.status == 'in_progress'
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status', 'startedAt', 'updatedAt'])
+        && request.resource.data.status == 'scheduled'
+        && request.resource.data.startedAt == null;
+    }
+
+    function isMemberMatchScoreSubmit() {
+      return resource.data.status in ['scheduled', 'in_progress']
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['score', 'status', 'completedAt', 'completedBy', 'updatedAt'])
+        && request.resource.data.status == 'completed'
+        && request.resource.data.score is map
+        && request.resource.data.completedAt is int
+        && request.resource.data.completedBy == request.auth.uid;
+    }
+
     match /users/{userId} {
       allow read: if isVerifiedOrGuest();
-      allow create, update: if isVerifiedOrGuest() && request.auth.uid == userId;
+      allow create, update: if isVerifiedOrGuest()
+        && request.auth.uid == userId
+        && request.resource.data.uid == userId;
       allow delete: if false;
 
       match /meta/{docId} {
@@ -26,10 +173,13 @@ service cloud.firestore {
 
     match /guests/{guestId} {
       allow read: if isVerifiedOrGuest();
-      allow create, update: if isVerifiedOrGuest()
+      allow create: if isVerifiedOrGuest()
         && request.resource.data.id == guestId
         && request.resource.data.displayName is string
-        && request.resource.data.displayName.size() > 0;
+        && request.resource.data.displayName.size() > 0
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.linkedUserId == null;
+      allow update: if isVerifiedOrGuest() && isGuestLinkUpdate();
       allow delete: if isVerifiedOrGuest()
         && resource.data.createdBy == request.auth.uid;
     }
@@ -39,32 +189,20 @@ service cloud.firestore {
 
       allow create: if isVerifiedOrGuest()
         && request.resource.data.hostId == request.auth.uid
-        && request.resource.data.maxPlayers >= 2
-        && request.resource.data.maxPlayers <= 32
-        && request.resource.data.startHour is int
-        && request.resource.data.startHour >= 0
-        && request.resource.data.startHour <= 23
-        && request.resource.data.durationHours in [1, 2, 3, 4];
+        && hasValidMeetCoreFields(request.resource.data)
+        && request.resource.data.status == 'upcoming'
+        && request.resource.data.participants is list
+        && request.resource.data.participantUids is list;
 
       allow update: if isVerifiedOrGuest() && (
-        resource.data.hostId == request.auth.uid
-        || (
-          request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['participants', 'participantUids', 'updatedAt'])
-          && request.resource.data.participants is list
-          && request.resource.data.participantUids is list
+        (
+          resource.data.hostId == request.auth.uid
+          && request.resource.data.hostId == resource.data.hostId
+          && hasValidMeetCoreFields(request.resource.data)
         )
-        || (
-          request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly([
-              'lastMessageAt',
-              'lastMessageSenderId',
-              'lastMessageSenderName',
-              'lastMessagePreview',
-              'updatedAt'
-            ])
-          && request.resource.data.lastMessageSenderId == request.auth.uid
-        )
+        || isSelfJoin()
+        || isSelfLeave()
+        || isChatPreviewUpdate()
       );
 
       allow delete: if isVerifiedOrGuest() && resource.data.hostId == request.auth.uid;
@@ -90,7 +228,7 @@ service cloud.firestore {
 
         allow delete: if isVerifiedOrGuest() && (
           resource.data.senderId == request.auth.uid
-          || get(/databases/$(database)/documents/meets/$(meetId)).data.hostId == request.auth.uid
+          || isMeetHostById(meetId)
         );
       }
     }
@@ -99,10 +237,24 @@ service cloud.firestore {
       allow read: if isVerifiedOrGuest();
 
       allow create: if isVerifiedOrGuest()
-        && get(/databases/$(database)/documents/meets/$(request.resource.data.meetId)).data.hostId == request.auth.uid;
+        && isMeetHostById(request.resource.data.meetId);
 
-      allow update, delete: if isVerifiedOrGuest()
-        && get(/databases/$(database)/documents/meets/$(resource.data.meetId)).data.hostId == request.auth.uid;
+      allow update: if isVerifiedOrGuest()
+        && request.resource.data.meetId == resource.data.meetId
+        && (
+          isMeetHostById(resource.data.meetId)
+          || (
+            isMeetMemberById(resource.data.meetId)
+            && (
+              isMemberMatchStart()
+              || isMemberMatchReturnToQueue()
+              || isMemberMatchScoreSubmit()
+            )
+          )
+        );
+
+      allow delete: if isVerifiedOrGuest()
+        && isMeetHostById(resource.data.meetId);
     }
   }
 }

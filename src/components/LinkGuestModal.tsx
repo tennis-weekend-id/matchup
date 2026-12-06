@@ -7,31 +7,35 @@ export function LinkGuestModal({
   guest,
   registeredUsers,
   currentUserId,
+  restrictToUserId,
   onLinked,
   onClose,
 }: {
   guest: GuestPlayer;
   registeredUsers: UserProfile[];
   currentUserId: string;
+  restrictToUserId?: string;
   onLinked: (targetUserName: string) => void;
   onClose: () => void;
 }) {
   const [search, setSearch] = useState('');
   const [selectedUid, setSelectedUid] = useState<string>(
-    guest.linkedUserId ?? ''
+    guest.linkedUserId ?? restrictToUserId ?? ''
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const filteredUsers = useMemo(() => {
     const term = search.trim().toLowerCase();
-    const list = registeredUsers.filter((u) => !u.isAnonymous);
+    const list = registeredUsers.filter(
+      (u) => !u.isAnonymous && (!restrictToUserId || u.uid === restrictToUserId)
+    );
     if (!term) return list;
     return list.filter((u) => {
       const hay = `${u.displayName} ${u.email ?? ''}`.toLowerCase();
       return hay.includes(term);
     });
-  }, [registeredUsers, search]);
+  }, [registeredUsers, search, restrictToUserId]);
 
   const selectedUser = useMemo(
     () => registeredUsers.find((u) => u.uid === selectedUid) ?? null,

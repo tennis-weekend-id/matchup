@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest';
+import {
+  canDeleteGuest,
+  canLinkGuestToAnyUser,
+  canLinkGuestToSelf,
+  canManageMeetMatches,
+  canStartAndScoreMatch,
+  canUnlinkGuest,
+  isMeetHost,
+  isMeetMember,
+} from '../permissions';
+
+describe('meet match permissions', () => {
+  const meet = {
+    hostId: 'andy-uid',
+    participantUids: ['andy-uid', 'budi-uid', 'citra-uid'],
+  };
+
+  it('grants host full meet and match management rights', () => {
+    expect(isMeetHost(meet, 'andy-uid')).toBe(true);
+    expect(isMeetMember(meet, 'andy-uid')).toBe(true);
+    expect(canStartAndScoreMatch(meet, 'andy-uid')).toBe(true);
+    expect(canManageMeetMatches(meet, 'andy-uid')).toBe(true);
+  });
+
+  it('allows joined members to start matches and enter scores, but not generate or delete', () => {
+    expect(isMeetHost(meet, 'budi-uid')).toBe(false);
+    expect(isMeetMember(meet, 'budi-uid')).toBe(true);
+    expect(canStartAndScoreMatch(meet, 'budi-uid')).toBe(true);
+    expect(canManageMeetMatches(meet, 'budi-uid')).toBe(false);
+  });
+
+  it('allows host to start/score even if host is not on participantUids', () => {
+    const spectatorHostMeet = {
+      hostId: 'andy-uid',
+      participantUids: ['budi-uid'],
+    };
+    expect(isMeetHost(spectatorHostMeet, 'andy-uid')).toBe(true);
+    expect(isMeetMember(spectatorHostMeet, 'andy-uid')).toBe(false);
+    expect(canStartAndScoreMatch(spectatorHostMeet, 'andy-uid')).toBe(true);
+    expect(canManageMeetMatches(spectatorHostMeet, 'andy-uid')).toBe(true);
+  });
+
+  it('denies non-members from starting matches, entering scores, or managing matches', () => {
+    expect(isMeetHost(meet, 'stranger-uid')).toBe(false);
+    expect(isMeetMember(meet, 'stranger-uid')).toBe(false);
+    expect(canStartAndScoreMatch(meet, 'stranger-uid')).toBe(false);
+    expect(canManageMeetMatches(meet, 'stranger-uid')).toBe(false);
+    expect(canStartAndScoreMatch(meet, null)).toBe(false);
+    expect(canStartAndScoreMatch(null, 'andy-uid')).toBe(false);
+  });
+});
+
+describe('guest directory permissions', () => {
+  const unlinkedGuest = {
+    createdBy: 'andy-uid',
+    linkedUserId: null,
+    linkedBy: null,
+  };
+
+  const linkedGuest = {
+    createdBy: 'andy-uid',
+    linkedUserId: 'budi-uid',
+    linkedBy: 'citra-uid',
+  };
+
+  it('allows only creator to link unlinked guest to any user or delete it', () => {
+    expect(canLinkGuestToAnyUser(unlinkedGuest, 'andy-uid')).toBe(true);
+    expect(canLinkGuestToAnyUser(unlinkedGuest, 'budi-uid')).toBe(false);
+    expect(canDeleteGuest(unlinkedGuest, 'andy-uid')).toBe(true);
+    expect(canDeleteGuest(unlinkedGuest, 'budi-uid')).toBe(false);
+  });
+
+  it('allows registered non-creators to link an unlinked guest to themselves', () => {
+    expect(canLinkGuestToSelf(unlinkedGuest, 'budi-uid', false)).toBe(true);
+    expect(canLinkGuestToSelf(unlinkedGuest, 'budi-uid', true)).toBe(false);
+    expect(canLinkGuestToSelf(linkedGuest, 'budi-uid', false)).toBe(false);
+  });
+
+  it('allows creator, linked user, or linker to unlink a linked guest, and blocks deletion while linked', () => {
+    expect(canUnlinkGuest(linkedGuest, 'andy-uid')).toBe(true);
+    expect(canUnlinkGuest(linkedGuest, 'budi-uid')).toBe(true);
+    expect(canUnlinkGuest(linkedGuest, 'citra-uid')).toBe(true);
+    expect(canUnlinkGuest(linkedGuest, 'stranger-uid')).toBe(false);
+    expect(canUnlinkGuest(unlinkedGuest, 'andy-uid')).toBe(false);
+    expect(canDeleteGuest(linkedGuest, 'andy-uid')).toBe(false);
+  });
+});
