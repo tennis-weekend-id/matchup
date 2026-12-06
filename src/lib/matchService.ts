@@ -14,18 +14,24 @@ import {
 import { db } from './firebase';
 import type { GeneratedMatchDraft } from './matchGenerator';
 import { getMatchOrder } from './scheduleEngine';
+import { clampGenerationCourts } from './sports';
 import type {
   Match,
   MatchScore,
   Meet,
   MeetScheduleConfig,
+  Sport,
 } from '../types';
 
 function sanitizeScheduleConfig(
-  config: MeetScheduleConfig
+  config: MeetScheduleConfig,
+  sport?: Sport
 ): MeetScheduleConfig {
+  const courtsCount = sport
+    ? clampGenerationCourts(sport, config.courtsCount)
+    : Math.max(1, Math.trunc(config.courtsCount));
   const clean: MeetScheduleConfig = {
-    courtsCount: Math.max(1, Math.trunc(config.courtsCount)),
+    courtsCount,
     format: config.format,
     generationMode: config.generationMode,
     autoAdjustOop: Boolean(config.autoAdjustOop),
@@ -148,7 +154,7 @@ export async function saveGeneratedMatches(
 
   if (options?.scheduleConfig) {
     batch.update(doc(firestore, 'meets', meet.id), {
-      scheduleConfig: sanitizeScheduleConfig(options.scheduleConfig),
+      scheduleConfig: sanitizeScheduleConfig(options.scheduleConfig, meet.sport),
       updatedAt: now,
     });
   }

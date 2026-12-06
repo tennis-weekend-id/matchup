@@ -5,11 +5,13 @@ import {
   type GeneratedMatchDraft,
   type MatchHistorySeed,
 } from './matchGenerator';
+import { getMaxGenerationCourts } from './sports';
 import type {
   GenerationMode,
   Match,
   MatchFormat,
   Participant,
+  Sport,
 } from '../types';
 
 export interface ScheduleHistory extends MatchHistorySeed {
@@ -206,16 +208,20 @@ export function inferCourtsCount(
   matches: readonly Match[],
   configuredCourts?: number,
   playersCount?: number,
-  format?: MatchFormat
+  format?: MatchFormat,
+  sport?: Sport
 ): number {
+  const sportCap = sport ? getMaxGenerationCourts(sport) : undefined;
   if (configuredCourts && configuredCourts >= 1) {
-    return Math.trunc(configuredCourts);
+    const count = Math.trunc(configuredCourts);
+    return sportCap ? Math.min(count, sportCap) : count;
   }
   const maxCourtInMatches = matches.reduce((max, m) => Math.max(max, m.court), 0);
   if (maxCourtInMatches >= 1) return maxCourtInMatches;
   if (playersCount && playersCount >= 2) {
     const perCourt = format === 'singles' ? 2 : 4;
-    return Math.max(1, Math.floor(playersCount / perCourt));
+    const byPlayers = Math.max(1, Math.floor(playersCount / perCourt));
+    return sportCap ? Math.min(byPlayers, sportCap) : byPlayers;
   }
   return 1;
 }

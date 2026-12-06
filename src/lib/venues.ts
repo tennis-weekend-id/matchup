@@ -16,34 +16,22 @@ export interface VenueOption {
  */
 export const MEDAN_TENNIS_VENUES: VenueOption[] = [
   {
+    id: 'ten-black-padel-cemara',
+    name: 'Black Padel — Cemara (Quantum)',
+    address: 'Jl. Cemara No. 51–53, Pulo Brayan Bengkel Baru, Medan Timur',
+    area: 'Medan Timur',
+  },
+  {
     id: 'ten-bumi-asri',
     name: 'Bumi Asri Tennis Court',
     address: 'Komplek Bumi Asri, Cinta Damai, Medan Helvetia',
     area: 'Medan Helvetia',
   },
   {
-    id: 'ten-cemara-fitness',
-    name: 'Cemara Fitness Club Tennis Court',
-    address: 'Komplek Cemara Asri, Percut Sei Tuan / Medan',
-    area: 'Cemara Asri',
-  },
-  {
     id: 'ten-emerald-garden',
     name: 'Emerald Garden International Hotel Tennis Court',
     address: 'Jl. K.L. Yos Sudarso No. 1, Medan',
     area: 'Medan Barat',
-  },
-  {
-    id: 'ten-gelanggang-remaja',
-    name: 'Gelanggang Remaja Tennis Court',
-    address: 'Jl. Sutomo Ujung, Medan',
-    area: 'Medan Timur',
-  },
-  {
-    id: 'ten-hotel-soechi',
-    name: 'Hotel Soechi International Tennis Court',
-    address: 'Jl. Cirebon No. 76A, Medan',
-    area: 'Medan Kota',
   },
   {
     id: 'ten-kebun-bunga',
@@ -56,30 +44,6 @@ export const MEDAN_TENNIS_VENUES: VenueOption[] = [
     name: 'Kin Urban Ground Tennis Kemuning',
     address: 'Jl. Kemuning No. 1, Perintis, Medan Timur',
     area: 'Medan Timur',
-  },
-  {
-    id: 'ten-garuda',
-    name: 'Lapangan Tenis Garuda',
-    address: 'Jl. Garuda, Medan',
-    area: 'Medan Sunggal',
-  },
-  {
-    id: 'ten-makodam',
-    name: 'Lapangan Tenis Makodam I/BB',
-    address: 'Jl. Gatot Subroto KM 7.5, Medan',
-    area: 'Medan Helvetia',
-  },
-  {
-    id: 'ten-polda-sumut',
-    name: 'Lapangan Tenis Polda Sumut',
-    address: 'Jl. Candi Borobudur / Polda Sumut, Medan',
-    area: 'Medan Petisah',
-  },
-  {
-    id: 'ten-telkom-monginsidi',
-    name: 'Lapangan Tenis Telkom Monginsidi',
-    address: 'Jl. Monginsidi, Anggrung, Medan Polonia',
-    area: 'Medan Polonia',
   },
   {
     id: 'ten-unimed',
@@ -100,28 +64,16 @@ export const MEDAN_TENNIS_VENUES: VenueOption[] = [
     area: 'Medan Helvetia',
   },
   {
-    id: 'ten-plush-premier',
-    name: 'Plush Premier Tennis & Padel',
-    address: 'Jl. Williem Iskandar No. 29A, Medan',
-    area: 'Pancing / Medan Estate',
-  },
-  {
     id: 'ten-sempurna',
     name: 'Sempurna Tennis Center',
     address: 'Jl. Sempurna No. 192A, Medan',
     area: 'Medan Kota',
   },
   {
-    id: 'ten-malibu',
-    name: 'Taman Malibu Indah Tennis Court',
-    address: 'Komplek Taman Malibu Indah, Polonia, Medan',
-    area: 'Medan Polonia',
-  },
-  {
-    id: 'ten-tasbi',
-    name: 'TASBI Tennis Court',
-    address: 'Komplek Taman Setia Budi Indah, Setia Budi, Medan',
-    area: 'Setia Budi',
+    id: 'ten-sonics',
+    name: 'Sonics Tennis Court (Plush Premier)',
+    address: 'Jl. Williem Iskandar / Jl. Pancing No. 29A, Indra Kasih, Medan Tembung',
+    area: 'Medan Tembung',
   },
   {
     id: 'ten-terminal-sport',
@@ -130,22 +82,16 @@ export const MEDAN_TENNIS_VENUES: VenueOption[] = [
     area: 'Medan Selayang',
   },
   {
+    id: 'ten-orange-court',
+    name: 'The Orange Court',
+    address: 'Komplek Villa Jatimas',
+    area: 'Medan Perjuangan',
+  },
+  {
     id: 'ten-trc',
     name: 'The Racket Club (TRC)',
     address: 'Jl. SMTK Medan Dalam, Padang Bulan Selayang I, Medan Selayang',
     area: 'Medan Selayang',
-  },
-  {
-    id: 'ten-volta-karya',
-    name: 'Volta Tennis Club — Indoor Karya',
-    address: 'Jl. Karya Dalam No. 50, Helvetia Timur, Medan Helvetia',
-    area: 'Medan Helvetia',
-  },
-  {
-    id: 'ten-volta-kosek',
-    name: 'Volta Tennis Club — Outdoor Kosek',
-    address: 'Komplek CBD Polonia, Medan',
-    area: 'Medan Polonia',
   },
 ];
 

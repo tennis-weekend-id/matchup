@@ -10,7 +10,11 @@ import {
 } from '../lib/matchGenerator';
 import { createManualMatch, saveGeneratedMatches } from '../lib/matchService';
 import { buildScheduleHistory, getMatchOrder } from '../lib/scheduleEngine';
-import { SPORT_META } from '../lib/sports';
+import {
+  SPORT_META,
+  clampGenerationCourts,
+  getMaxGenerationCourts,
+} from '../lib/sports';
 import type {
   GenerationMode,
   Match,
@@ -43,12 +47,14 @@ export function MatchGeneratorModal({
     return 'round_robin';
   });
   const [courtsCount, setCourtsCount] = useState<number>(() => {
-    if (meet.scheduleConfig?.courtsCount) {
-      return meet.scheduleConfig.courtsCount;
-    }
-    return Math.max(
+    const byPlayers = Math.max(
       1,
       Math.floor(joinedPlayers.length / (initialFormat === 'doubles' ? 4 : 2))
+    );
+    return clampGenerationCourts(
+      meet.sport,
+      meet.scheduleConfig?.courtsCount ?? byPlayers,
+      byPlayers
     );
   });
   const [roundsCount, setRoundsCount] = useState<number>(
@@ -96,12 +102,22 @@ export function MatchGeneratorModal({
   const [manualTeamP2, setManualTeamP2] = useState<string>('');
 
   const minPlayersNeeded = format === 'singles' ? 2 : 4;
-  const maxCourtsPossible = Math.max(
+  const maxCourtsByPlayers = Math.max(
     1,
     Math.floor(joinedPlayers.length / minPlayersNeeded)
   );
+  const maxCourtsPossible = clampGenerationCourts(
+    meet.sport,
+    maxCourtsByPlayers,
+    maxCourtsByPlayers
+  );
+  const maxManualCourt = getMaxGenerationCourts(meet.sport) ?? 16;
 
-  const effectiveCourts = Math.max(1, Math.min(courtsCount, maxCourtsPossible));
+  const effectiveCourts = clampGenerationCourts(
+    meet.sport,
+    courtsCount,
+    maxCourtsPossible
+  );
 
   const seedHistory = useMemo(
     () =>
@@ -174,11 +190,11 @@ export function MatchGeneratorModal({
     if (nextFormat === 'singles' && mode === 'fixed_partner') {
       setMode('round_robin');
     }
-    const maxC = Math.max(
+    const maxByPlayers = Math.max(
       1,
       Math.floor(joinedPlayers.length / (nextFormat === 'singles' ? 2 : 4))
     );
-    setCourtsCount(maxC);
+    setCourtsCount(clampGenerationCourts(meet.sport, maxByPlayers, maxByPlayers));
   }
 
   function handleRandomizeFixedTeams() {
@@ -289,7 +305,7 @@ export function MatchGeneratorModal({
     try {
       await createManualMatch(meet, {
         round: Math.max(1, manualRound),
-        court: Math.max(1, manualCourt),
+        court: Math.max(1, Math.min(maxManualCourt, manualCourt)),
         order: maxOrder + 1,
         format,
         generationMode: 'manual',
@@ -439,9 +455,16 @@ export function MatchGeneratorModal({
                 <input
                   type="number"
                   min={1}
-                  max={16}
+                  max={maxManualCourt}
                   value={manualCourt}
-                  onChange={(e) => setManualCourt(Math.max(1, Number(e.target.value)))}
+                  onChange={(e) =>
+                    setManualCourt(
+                      Math.max(
+                        1,
+                        Math.min(maxManualCourt, Number(e.target.value) || 1)
+                      )
+                    )
+                  }
                   className="mt-1 h-11 w-full rounded-xl border border-slate-300 px-3 text-sm font-semibold"
                 />
               </div>

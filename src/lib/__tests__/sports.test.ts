@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   SPORT_META,
   WHOLE_HOURS,
+  clampGenerationCourts,
   evaluateMatchScore,
   formatHour,
   formatTimeRange,
   getDefaultPresetForSport,
+  getMaxGenerationCourts,
   getPresetsForSport,
 } from '../sports';
 
@@ -134,5 +136,17 @@ describe('SPORT_META Pro Tournament Trio color scheme', () => {
     expect(SPORT_META.padel.activePillClass).toContain('cyan-');
     expect(SPORT_META.padel.badgeClass).toContain('cyan-');
     expect(SPORT_META.padel.softBadgeClass).toContain('cyan-');
+  });
+
+  it('caps max match generation courts at 6 for Tennis and Padel while leaving Table Tennis uncapped', () => {
+    expect(getMaxGenerationCourts('tennis')).toBe(6);
+    expect(getMaxGenerationCourts('padel')).toBe(6);
+    expect(getMaxGenerationCourts('table_tennis')).toBeUndefined();
+
+    expect(clampGenerationCourts('tennis', 8, 8)).toBe(6);
+    expect(clampGenerationCourts('padel', 12, 16)).toBe(6);
+    expect(clampGenerationCourts('tennis', 4, 8)).toBe(4);
+    expect(clampGenerationCourts('padel', 5, 3)).toBe(3);
+    expect(clampGenerationCourts('table_tennis', 10, 12)).toBe(10);
   });
 });

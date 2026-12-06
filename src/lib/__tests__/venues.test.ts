@@ -18,7 +18,7 @@ describe('Medan venue catalog', () => {
 
   it('has curated, alphabetically sorted, unique Medan Tennis and Padel lists as of 6 Dec 2026', () => {
     expect(VENUES_AS_OF).toBe('2026-12-06');
-    expect(MEDAN_TENNIS_VENUES.length).toBe(22);
+    expect(MEDAN_TENNIS_VENUES.length).toBe(13);
     expect(MEDAN_PADEL_VENUES.length).toBe(28);
 
     for (const list of [MEDAN_TENNIS_VENUES, MEDAN_PADEL_VENUES]) {
@@ -48,6 +48,18 @@ describe('Medan venue catalog', () => {
 
     const tennisMatch = findVenueByName('tennis', 'The Racket Club (TRC)');
     expect(tennisMatch?.id).toBe('ten-trc');
+
+    const sonicsMatch = findVenueByName(
+      'tennis',
+      'Sonics Tennis Court (Plush Premier)'
+    );
+    expect(sonicsMatch?.id).toBe('ten-sonics');
+
+    const quantumMatch = findVenueByName(
+      'tennis',
+      'Black Padel — Cemara (Quantum)'
+    );
+    expect(quantumMatch?.id).toBe('ten-black-padel-cemara');
 
     expect(findVenueByName('padel', 'Brand New Custom Court')).toBeUndefined();
     expect(findVenueByName('table_tennis', 'FlowPadel Medan')).toBeUndefined();

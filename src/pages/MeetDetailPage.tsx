@@ -254,9 +254,16 @@ export function MeetDetailPage() {
         matches,
         meet?.scheduleConfig?.courtsCount,
         joined.length,
-        activeFormat
+        activeFormat,
+        meet?.sport
       ),
-    [matches, meet?.scheduleConfig?.courtsCount, joined.length, activeFormat]
+    [
+      matches,
+      meet?.scheduleConfig?.courtsCount,
+      joined.length,
+      activeFormat,
+      meet?.sport,
+    ]
   );
 
   const autoAdjustOop = meet?.scheduleConfig?.autoAdjustOop ?? true;

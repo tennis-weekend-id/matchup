@@ -6,6 +6,7 @@ export interface SportMeta {
   shortLabel: string;
   venueUnit: string;
   venueUnitPlural: string;
+  maxGenerationCourts?: number;
   badgeClass: string;
   activePillClass: string;
   dotClass: string;
@@ -40,6 +41,7 @@ export const SPORT_META: Record<Sport, SportMeta> = {
     shortLabel: 'Tennis',
     venueUnit: 'Court',
     venueUnitPlural: 'Courts',
+    maxGenerationCourts: 6,
     badgeClass: 'bg-orange-50 text-orange-800 border-orange-200',
     activePillClass: 'bg-orange-600 text-white border-orange-600',
     dotClass: 'bg-orange-500',
@@ -55,6 +57,7 @@ export const SPORT_META: Record<Sport, SportMeta> = {
     shortLabel: 'Padel',
     venueUnit: 'Court',
     venueUnitPlural: 'Courts',
+    maxGenerationCourts: 6,
     badgeClass: 'bg-cyan-50 text-cyan-800 border-cyan-200',
     activePillClass: 'bg-cyan-700 text-white border-cyan-700',
     dotClass: 'bg-cyan-500',
@@ -65,6 +68,26 @@ export const SPORT_META: Record<Sport, SportMeta> = {
     checkboxClass: 'text-cyan-700',
   },
 };
+
+export function getMaxGenerationCourts(sport: Sport): number | undefined {
+  return SPORT_META[sport].maxGenerationCourts;
+}
+
+export function clampGenerationCourts(
+  sport: Sport,
+  courts: number,
+  maxByPlayers?: number
+): number {
+  let result = Math.max(1, Math.trunc(courts) || 1);
+  if (maxByPlayers !== undefined && Number.isFinite(maxByPlayers)) {
+    result = Math.min(result, Math.max(1, Math.trunc(maxByPlayers)));
+  }
+  const sportCap = getMaxGenerationCourts(sport);
+  if (sportCap !== undefined) {
+    result = Math.min(result, sportCap);
+  }
+  return Math.max(1, result);
+}
 
 export interface ScoringPreset {
   id: ScoringPresetId;

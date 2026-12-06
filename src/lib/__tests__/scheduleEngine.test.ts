@@ -6,6 +6,7 @@ import {
   getMatchConflicts,
   getMatchPlayerIds,
   getMatchSignature,
+  inferCourtsCount,
   recalculateRemainingOop,
 } from '../scheduleEngine';
 import { pairKey } from '../matchGenerator';
@@ -507,5 +508,14 @@ describe('scheduleEngine', () => {
       'p7',
       'p8',
     ]);
+  });
+
+  it('caps inferred courts count at 6 for tennis and padel, but not table tennis', () => {
+    expect(inferCourtsCount([], undefined, 32, 'doubles', 'tennis')).toBe(6);
+    expect(inferCourtsCount([], undefined, 20, 'singles', 'padel')).toBe(6);
+    expect(inferCourtsCount([], 10, 32, 'doubles', 'tennis')).toBe(6);
+    expect(inferCourtsCount([], 10, 32, 'doubles', 'padel')).toBe(6);
+    expect(inferCourtsCount([], undefined, 32, 'doubles', 'table_tennis')).toBe(8);
+    expect(inferCourtsCount([], 10, 32, 'doubles', 'table_tennis')).toBe(10);
   });
 });
