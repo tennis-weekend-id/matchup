@@ -1,5 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { Calendar, Clock, Save, Users, X } from 'lucide-react';
+import { Calendar, Clock, Save, X } from 'lucide-react';
+import { MaxPlayersSlider } from './MaxPlayersSlider';
 import { RegisteredUserPicker } from './RegisteredUserPicker';
 import { VenueField } from './VenueField';
 import {
@@ -380,29 +381,11 @@ export function EditMeetModal({
 
           {/* Max Players */}
           <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/50 p-3.5">
-            <div className="flex items-center justify-between">
-              <label className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500">
-                <Users className="h-3.5 w-3.5" />
-                Max Players
-              </label>
-              <span className="rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-bold text-white">
-                {maxPlayers} Players
-              </span>
-            </div>
-            <input
-              type="range"
-              min={2}
-              max={32}
+            <MaxPlayersSlider
+              id="edit-max-players"
               value={maxPlayers}
-              onChange={(e) => setMaxPlayers(Number(e.target.value))}
-              className="h-2 w-full cursor-pointer accent-emerald-600"
+              onChange={setMaxPlayers}
             />
-            <div className="flex justify-between text-[11px] text-slate-400">
-              <span>2</span>
-              <span>8</span>
-              <span>16</span>
-              <span>32</span>
-            </div>
             {projectedWaitlist > 0 ? (
               <p className="text-[11px] font-semibold text-amber-700">
                 {projectedTotalParticipants} total participants → {projectedWaitlist} on waitlist.

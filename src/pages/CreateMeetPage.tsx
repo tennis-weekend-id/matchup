@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Calendar, Clock, Sparkles, Users } from 'lucide-react';
+import { Calendar, Clock, Sparkles } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { MaxPlayersSlider } from '../components/MaxPlayersSlider';
 import { RegisteredUserPicker } from '../components/RegisteredUserPicker';
 import { VenueField } from '../components/VenueField';
 import { useAuth } from '../contexts/AuthContext';
@@ -320,29 +321,11 @@ export function CreateMeetPage() {
 
         {/* Capacity */}
         <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <label className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500">
-              <Users className="h-3.5 w-3.5" />
-              Max Players
-            </label>
-            <span className="rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-bold text-white">
-              {maxPlayers} Players
-            </span>
-          </div>
-          <input
-            type="range"
-            min={2}
-            max={32}
+          <MaxPlayersSlider
+            id="create-max-players"
             value={maxPlayers}
-            onChange={(e) => setMaxPlayers(Number(e.target.value))}
-            className="h-2 w-full cursor-pointer accent-emerald-600"
+            onChange={setMaxPlayers}
           />
-          <div className="flex justify-between text-[11px] text-slate-400">
-            <span>2 (1v1)</span>
-            <span>8</span>
-            <span>16</span>
-            <span>32</span>
-          </div>
 
           <label className="flex items-center gap-2.5 pt-1 text-xs font-semibold text-slate-700">
             <input
