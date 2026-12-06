@@ -8,6 +8,7 @@ import {
   Unlink,
   User,
 } from 'lucide-react';
+import { BrandLogo } from '../components/BrandLogo';
 import {
   InstallBanner,
   resetInstallBannerDismissal,
@@ -422,6 +423,12 @@ export function ProfilePage() {
         <LogOut className="h-4 w-4" />
         Sign Out
       </button>
+
+      {/* Club Brand Footer */}
+      <div className="flex items-center justify-center gap-2 pt-2 pb-1 text-xs font-semibold text-slate-400">
+        <BrandLogo size="xs" />
+        <span>MatchUp · by Tennis Weekend</span>
+      </div>
     </div>
   );
 }

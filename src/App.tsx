@@ -1,5 +1,6 @@
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { BottomNav } from './components/BottomNav';
+import { BrandLogo } from './components/BrandLogo';
 import { FirebaseSetupScreen } from './components/FirebaseSetupScreen';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ChatReadsProvider } from './contexts/ChatReadsContext';
@@ -22,10 +23,16 @@ function AppRoutes() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50">
         <div className="flex flex-col items-center gap-3">
-          <div className="h-10 w-10 animate-spin rounded-full border-4 border-emerald-200 border-t-emerald-600" />
-          <p className="text-xs font-semibold text-slate-500">
-            Loading MatchUp...
-          </p>
+          <BrandLogo size="lg" />
+          <div className="h-7 w-7 animate-spin rounded-full border-3 border-emerald-200 border-t-emerald-600" />
+          <div className="text-center">
+            <p className="text-sm font-extrabold tracking-tight text-slate-900">
+              MatchUp
+            </p>
+            <p className="text-[11px] font-semibold text-slate-500">
+              by Tennis Weekend
+            </p>
+          </div>
         </div>
       </div>
     );

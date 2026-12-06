@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Shuffle, Sparkles, Users, X } from 'lucide-react';
 import {
+  computeSingleCycleRounds,
   generateDoublesRotatingPartners,
   generateFixedPartnerSchedule,
   generateSinglesRoundRobin,
@@ -8,9 +9,11 @@ import {
   type FixedTeam,
 } from '../lib/matchGenerator';
 import { createManualMatch, saveGeneratedMatches } from '../lib/matchService';
+import { buildScheduleHistory, getMatchOrder } from '../lib/scheduleEngine';
 import { SPORT_META } from '../lib/sports';
 import type {
   GenerationMode,
+  Match,
   MatchFormat,
   Meet,
   Participant,
@@ -19,26 +22,65 @@ import type {
 export function MatchGeneratorModal({
   meet,
   joinedPlayers,
-  existingRoundCount,
+  matches,
   onClose,
 }: {
   meet: Meet;
   joinedPlayers: Participant[];
-  existingRoundCount: number;
+  matches: Match[];
   onClose: () => void;
 }) {
   const sportMeta = SPORT_META[meet.sport];
-  const [format, setFormat] = useState<MatchFormat>(
-    joinedPlayers.length >= 4 ? 'doubles' : 'singles'
+  const initialFormat: MatchFormat =
+    meet.scheduleConfig?.format ??
+    (joinedPlayers.length >= 4 ? 'doubles' : 'singles');
+  const [format, setFormat] = useState<MatchFormat>(initialFormat);
+  const [mode, setMode] = useState<GenerationMode>(() => {
+    const saved = meet.scheduleConfig?.generationMode;
+    if (saved === 'fixed_partner' && initialFormat === 'doubles') {
+      return 'fixed_partner';
+    }
+    return 'round_robin';
+  });
+  const [courtsCount, setCourtsCount] = useState<number>(() => {
+    if (meet.scheduleConfig?.courtsCount) {
+      return meet.scheduleConfig.courtsCount;
+    }
+    return Math.max(
+      1,
+      Math.floor(joinedPlayers.length / (initialFormat === 'doubles' ? 4 : 2))
+    );
+  });
+  const [roundsCount, setRoundsCount] = useState<number>(
+    joinedPlayers.length === 2 ? 3 : 4
   );
-  const [mode, setMode] = useState<GenerationMode>('round_robin');
-  const [courtsCount, setCourtsCount] = useState<number>(() =>
-    Math.max(1, Math.floor(joinedPlayers.length / (joinedPlayers.length >= 4 ? 4 : 2)))
+  const [fixedRoundsOption, setFixedRoundsOption] = useState<'full' | number>(
+    'full'
   );
-  const [roundsCount, setRoundsCount] = useState<number>(4);
   const [replaceScheduled, setReplaceScheduled] = useState<boolean>(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const existingRoundCount = useMemo(
+    () => matches.reduce((max, m) => Math.max(max, m.round), 0),
+    [matches]
+  );
+  const lockedMatches = useMemo(
+    () => matches.filter((m) => m.status !== 'scheduled'),
+    [matches]
+  );
+  const lockedMaxRound = useMemo(
+    () => lockedMatches.reduce((max, m) => Math.max(max, m.round), 0),
+    [lockedMatches]
+  );
+  const lockedMaxOrder = useMemo(
+    () => lockedMatches.reduce((max, m) => Math.max(max, getMatchOrder(m)), 0),
+    [lockedMatches]
+  );
+  const maxOrder = useMemo(
+    () => matches.reduce((max, m) => Math.max(max, getMatchOrder(m)), 0),
+    [matches]
+  );
 
   // Manual mode state
   const [manualRound, setManualRound] = useState<number>(existingRoundCount + 1);
@@ -59,7 +101,21 @@ export function MatchGeneratorModal({
     Math.floor(joinedPlayers.length / minPlayersNeeded)
   );
 
-  const effectiveCourts = Math.min(courtsCount, maxCourtsPossible);
+  const effectiveCourts = Math.max(1, Math.min(courtsCount, maxCourtsPossible));
+
+  const seedHistory = useMemo(
+    () =>
+      buildScheduleHistory(
+        replaceScheduled ? lockedMatches : matches,
+        joinedPlayers
+      ),
+    [replaceScheduled, lockedMatches, matches, joinedPlayers]
+  );
+
+  const singleCycleFixedRounds = useMemo(
+    () => computeSingleCycleRounds(fixedTeams.length, effectiveCourts),
+    [fixedTeams.length, effectiveCourts]
+  );
 
   const previewResult = useMemo(() => {
     if (joinedPlayers.length < minPlayersNeeded) return null;
@@ -68,17 +124,23 @@ export function MatchGeneratorModal({
         if (format === 'singles') {
           return generateSinglesRoundRobin(joinedPlayers, effectiveCourts, {
             maxRounds: roundsCount,
+            history: seedHistory,
           });
         }
         return generateDoublesRotatingPartners(
           joinedPlayers,
           effectiveCourts,
-          roundsCount
+          roundsCount,
+          { history: seedHistory }
         );
       }
       if (mode === 'fixed_partner' && format === 'doubles') {
         if (fixedTeams.length < 2) return null;
-        return generateFixedPartnerSchedule(fixedTeams, effectiveCourts);
+        return generateFixedPartnerSchedule(fixedTeams, effectiveCourts, {
+          maxRounds:
+            fixedRoundsOption === 'full' ? undefined : fixedRoundsOption,
+          history: seedHistory,
+        });
       }
     } catch {
       return null;
@@ -92,6 +154,8 @@ export function MatchGeneratorModal({
     effectiveCourts,
     roundsCount,
     fixedTeams,
+    fixedRoundsOption,
+    seedHistory,
   ]);
 
   const assignedInFixedTeams = useMemo(
@@ -139,7 +203,7 @@ export function MatchGeneratorModal({
     setFixedTeams((prev) => [
       ...prev,
       {
-        id: `${p1.id}__${p2.id}`,
+        id: [p1.id, p2.id].sort().join('__'),
         players: [p1, p2],
         slot: {
           playerIds: [p1.id, p2.id],
@@ -165,13 +229,28 @@ export function MatchGeneratorModal({
     setSaving(true);
     setError(null);
     try {
-      const roundOffset = replaceScheduled ? 0 : existingRoundCount;
-      const drafts = previewResult.matches.map((m) => ({
+      const roundOffset = replaceScheduled ? lockedMaxRound : existingRoundCount;
+      const orderOffset = replaceScheduled ? lockedMaxOrder : maxOrder;
+      const drafts = previewResult.matches.map((m, idx) => ({
         ...m,
         round: m.round + roundOffset,
+        order: orderOffset + idx + 1,
       }));
       await saveGeneratedMatches(meet, drafts, {
         replaceScheduled,
+        orderOffset,
+        scheduleConfig: {
+          courtsCount: effectiveCourts,
+          format,
+          generationMode: mode,
+          autoAdjustOop: meet.scheduleConfig?.autoAdjustOop ?? true,
+          fixedTeamPlayerIds:
+            mode === 'fixed_partner'
+              ? fixedTeams.map(
+                  (t) => [t.players[0].id, t.players[1].id] as [string, string]
+                )
+              : undefined,
+        },
       });
       onClose();
     } catch (err) {
@@ -211,6 +290,7 @@ export function MatchGeneratorModal({
       await createManualMatch(meet, {
         round: Math.max(1, manualRound),
         court: Math.max(1, manualCourt),
+        order: maxOrder + 1,
         format,
         generationMode: 'manual',
         teamA: { playerIds: selectedA, playerNames: getNames(selectedA) },
@@ -455,7 +535,7 @@ export function MatchGeneratorModal({
                 </select>
               </div>
 
-              {mode === 'round_robin' && (
+              {mode === 'round_robin' ? (
                 <div>
                   <label className="text-xs font-semibold text-slate-600">
                     Rounds
@@ -467,6 +547,32 @@ export function MatchGeneratorModal({
                   >
                     {[1, 2, 3, 4, 5, 6, 7, 8, 10, 12].map((r) => (
                       <option key={r} value={r}>
+                        {r} {r === 1 ? 'Round' : 'Rounds'}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <div>
+                  <label className="text-xs font-semibold text-slate-600">
+                    Rounds
+                  </label>
+                  <select
+                    value={String(fixedRoundsOption)}
+                    onChange={(e) =>
+                      setFixedRoundsOption(
+                        e.target.value === 'full'
+                          ? 'full'
+                          : Number(e.target.value)
+                      )
+                    }
+                    className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold"
+                  >
+                    <option value="full">
+                      Full Cycle ({singleCycleFixedRounds || 1} rd)
+                    </option>
+                    {[1, 2, 3, 4, 5, 6, 8, 10, 12].map((r) => (
+                      <option key={r} value={String(r)}>
                         {r} {r === 1 ? 'Round' : 'Rounds'}
                       </option>
                     ))}
@@ -586,21 +692,34 @@ export function MatchGeneratorModal({
                   onChange={(e) => setReplaceScheduled(e.target.checked)}
                   className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
                 />
-                Replace unplayed scheduled matches (keeps completed scores)
+                Replace unplayed scheduled matches (keeps ongoing &amp; completed)
               </label>
             )}
 
-            {previewResult && (
-              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-900">
+            {previewResult && previewResult.matches.length > 0 && (
+              <div className="space-y-1 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-900">
                 <div className="font-bold">
                   Preview: {previewResult.matches.length} matches across{' '}
-                  {Math.max(...previewResult.matches.map((m) => m.round))} rounds
+                  {Math.max(...previewResult.matches.map((m) => m.round))}{' '}
+                  {Math.max(...previewResult.matches.map((m) => m.round)) === 1
+                    ? 'round'
+                    : 'rounds'}
                 </div>
-                <p className="mt-0.5 text-emerald-700">
+                <p className="text-emerald-700">
                   {format === 'doubles' && mode === 'round_robin'
-                    ? 'Rotating partners & opponents with balanced sit-out rotation.'
+                    ? 'Rotating partners & opponents with balanced sit-out rotation and live OOP support.'
+                    : previewResult.cyclesCompleted &&
+                      previewResult.cyclesCompleted > 1
+                    ? `Multi-cycle round robin: pairings repeat across ${previewResult.cyclesCompleted} cycles so all requested rounds are filled.`
                     : 'All-play-all round robin with balanced sit-outs.'}
                 </p>
+                {seedHistory.committedMatchCount > 0 && (
+                  <p className="font-semibold text-emerald-800">
+                    Remembers {seedHistory.committedMatchCount} played/ongoing{' '}
+                    {seedHistory.committedMatchCount === 1 ? 'match' : 'matches'}{' '}
+                    to avoid repeating combinations.
+                  </p>
+                )}
               </div>
             )}
 

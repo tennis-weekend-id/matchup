@@ -62,6 +62,44 @@ describe('generateSinglesRoundRobin', () => {
       expect(count).toBe(1);
     }
   });
+
+  it('generates 3 rounds across 3 cycles for 2 players when maxRounds = 3', () => {
+    const players = makePlayers(2);
+    const { matches, cyclesCompleted } = generateSinglesRoundRobin(players, 1, {
+      maxRounds: 3,
+      rng: seededRng(10),
+    });
+
+    expect(matches).toHaveLength(3);
+    expect(cyclesCompleted).toBe(3);
+    expect(matches.map((m) => m.round)).toEqual([1, 2, 3]);
+    // Alternates Team A / Team B across cycles
+    expect(matches[0].teamA.playerIds[0]).not.toBe(
+      matches[1].teamA.playerIds[0]
+    );
+    expect(matches[0].teamA.playerIds[0]).toBe(matches[2].teamA.playerIds[0]);
+  });
+
+  it('repeats cycles fairly for 3 players over 6 rounds on 1 court', () => {
+    const players = makePlayers(3);
+    const { matches, cyclesCompleted } = generateSinglesRoundRobin(players, 1, {
+      maxRounds: 6,
+      rng: seededRng(11),
+    });
+
+    expect(matches).toHaveLength(6);
+    expect(cyclesCompleted).toBe(2);
+
+    const pairCounts = new Map<string, number>();
+    for (const m of matches) {
+      const key = [m.teamA.playerIds[0], m.teamB.playerIds[0]].sort().join('-');
+      pairCounts.set(key, (pairCounts.get(key) ?? 0) + 1);
+    }
+    expect(pairCounts.size).toBe(3);
+    for (const c of pairCounts.values()) {
+      expect(c).toBe(2);
+    }
+  });
 });
 
 describe('generateDoublesRotatingPartners', () => {
@@ -119,6 +157,36 @@ describe('generateDoublesRotatingPartners', () => {
     const counts = Array.from(playCounts.values());
     expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(1);
   });
+
+  it('handles 26 players across 4 courts for 8 rounds with balanced play counts and no round duplicates', () => {
+    const players = makePlayers(26);
+    const { matches, sitOutsByRound } = generateDoublesRotatingPartners(
+      players,
+      4,
+      8,
+      { rng: seededRng(26) }
+    );
+
+    expect(matches).toHaveLength(32); // 8 rounds * 4 courts
+    const playCounts = new Map<string, number>();
+    players.forEach((p) => playCounts.set(p.id, 0));
+
+    for (let r = 1; r <= 8; r++) {
+      const roundMatches = matches.filter((m) => m.round === r);
+      const activeIds = roundMatches.flatMap((m) => [
+        ...m.teamA.playerIds,
+        ...m.teamB.playerIds,
+      ]);
+      expect(new Set(activeIds).size).toBe(16);
+      expect(sitOutsByRound[r]).toHaveLength(10);
+      activeIds.forEach((id) =>
+        playCounts.set(id, (playCounts.get(id) ?? 0) + 1)
+      );
+    }
+
+    const counts = Array.from(playCounts.values());
+    expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(1);
+  });
 });
 
 describe('fixed partner doubles', () => {
@@ -140,5 +208,19 @@ describe('fixed partner doubles', () => {
     expect(matches.every((m) => m.generationMode === 'fixed_partner')).toBe(
       true
     );
+  });
+
+  it('supports multi-cycle fixed partner rounds for 2 teams over 3 rounds', () => {
+    const players = makePlayers(4);
+    const { teams } = pairPlayersIntoFixedTeams(players);
+    const { matches, cyclesCompleted } = generateFixedPartnerSchedule(
+      teams,
+      1,
+      { maxRounds: 3, rng: seededRng(15) }
+    );
+
+    expect(matches).toHaveLength(3);
+    expect(cyclesCompleted).toBe(3);
+    expect(matches.map((m) => m.round)).toEqual([1, 2, 3]);
   });
 });

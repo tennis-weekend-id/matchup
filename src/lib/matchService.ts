@@ -13,7 +13,28 @@ import {
 } from 'firebase/firestore';
 import { db } from './firebase';
 import type { GeneratedMatchDraft } from './matchGenerator';
-import type { Match, MatchScore, Meet } from '../types';
+import { getMatchOrder } from './scheduleEngine';
+import type {
+  Match,
+  MatchScore,
+  Meet,
+  MeetScheduleConfig,
+} from '../types';
+
+function sanitizeScheduleConfig(
+  config: MeetScheduleConfig
+): MeetScheduleConfig {
+  const clean: MeetScheduleConfig = {
+    courtsCount: Math.max(1, Math.trunc(config.courtsCount)),
+    format: config.format,
+    generationMode: config.generationMode,
+    autoAdjustOop: Boolean(config.autoAdjustOop),
+  };
+  if (config.fixedTeamPlayerIds && config.fixedTeamPlayerIds.length > 0) {
+    clean.fixedTeamPlayerIds = config.fixedTeamPlayerIds;
+  }
+  return clean;
+}
 
 export function subscribeMeetMatches(
   meetId: string,
@@ -33,7 +54,12 @@ export function subscribeMeetMatches(
         ...(d.data() as Omit<Match, 'id'>),
         id: d.id,
       }));
-      list.sort((a, b) => a.round - b.round || a.court - b.court);
+      list.sort(
+        (a, b) =>
+          getMatchOrder(a) - getMatchOrder(b) ||
+          a.round - b.round ||
+          a.court - b.court
+      );
       onData(list);
     },
     (err) => onError?.(err)
@@ -69,7 +95,11 @@ export function subscribeCompletedMatches(
 export async function saveGeneratedMatches(
   meet: Meet,
   drafts: GeneratedMatchDraft[],
-  options?: { replaceScheduled?: boolean }
+  options?: {
+    replaceScheduled?: boolean;
+    orderOffset?: number;
+    scheduleConfig?: MeetScheduleConfig;
+  }
 ): Promise<void> {
   if (!db) throw new Error('Firestore is not configured.');
   if (drafts.length === 0) return;
@@ -77,6 +107,7 @@ export async function saveGeneratedMatches(
   const firestore = db;
   const batch = writeBatch(firestore);
   const now = Date.now();
+  const baseOrder = options?.orderOffset ?? 0;
 
   if (options?.replaceScheduled) {
     const existingSnap = await getDocs(
@@ -84,13 +115,14 @@ export async function saveGeneratedMatches(
     );
     existingSnap.docs.forEach((d) => {
       const data = d.data() as Match;
+      // Preserve both completed AND currently in_progress matches
       if (data.status === 'scheduled') {
         batch.delete(d.ref);
       }
     });
   }
 
-  for (const draft of drafts) {
+  drafts.forEach((draft, idx) => {
     const newRef = doc(collection(firestore, 'matches'));
     const payload: Omit<Match, 'id'> = {
       meetId: meet.id,
@@ -98,18 +130,27 @@ export async function saveGeneratedMatches(
       scoringPresetId: meet.scoringPresetId,
       round: draft.round,
       court: draft.court,
+      order: draft.order ?? baseOrder + idx + 1,
       format: draft.format,
       generationMode: draft.generationMode,
       teamA: draft.teamA,
       teamB: draft.teamB,
       score: null,
       status: 'scheduled',
+      startedAt: null,
       completedAt: null,
       completedBy: null,
       createdAt: now,
       updatedAt: now,
     };
     batch.set(newRef, payload);
+  });
+
+  if (options?.scheduleConfig) {
+    batch.update(doc(firestore, 'meets', meet.id), {
+      scheduleConfig: sanitizeScheduleConfig(options.scheduleConfig),
+      updatedAt: now,
+    });
   }
 
   await batch.commit();
@@ -127,12 +168,14 @@ export async function createManualMatch(
     scoringPresetId: meet.scoringPresetId,
     round: draft.round,
     court: draft.court,
+    order: draft.order ?? draft.round * 100 + draft.court,
     format: draft.format,
     generationMode: 'manual',
     teamA: draft.teamA,
     teamB: draft.teamB,
     score: null,
     status: 'scheduled',
+    startedAt: null,
     completedAt: null,
     completedBy: null,
     createdAt: now,
@@ -140,6 +183,145 @@ export async function createManualMatch(
   };
   const ref = await addDoc(collection(db, 'matches'), payload);
   return ref.id;
+}
+
+export async function startMatchOnCourt(
+  matchId: string,
+  court: number
+): Promise<void> {
+  if (!db) throw new Error('Firestore is not configured.');
+  const now = Date.now();
+  await updateDoc(doc(db, 'matches', matchId), {
+    status: 'in_progress',
+    court: Math.max(1, Math.trunc(court)),
+    startedAt: now,
+    updatedAt: now,
+  });
+}
+
+export async function returnMatchToQueue(matchId: string): Promise<void> {
+  if (!db) throw new Error('Firestore is not configured.');
+  await updateDoc(doc(db, 'matches', matchId), {
+    status: 'scheduled',
+    startedAt: null,
+    updatedAt: Date.now(),
+  });
+}
+
+export async function reassignMatchCourt(
+  matchId: string,
+  court: number
+): Promise<void> {
+  if (!db) throw new Error('Firestore is not configured.');
+  await updateDoc(doc(db, 'matches', matchId), {
+    court: Math.max(1, Math.trunc(court)),
+    updatedAt: Date.now(),
+  });
+}
+
+export async function swapMatchOrder(
+  matchA: Match,
+  matchB: Match
+): Promise<void> {
+  if (!db) throw new Error('Firestore is not configured.');
+  const firestore = db;
+  const batch = writeBatch(firestore);
+  const now = Date.now();
+  const orderA = getMatchOrder(matchA);
+  const orderB = getMatchOrder(matchB);
+
+  // If legacy matches had identical order fallback, disambiguate cleanly
+  const nextOrderA = orderB === orderA ? orderA + 1 : orderB;
+  const nextOrderB = orderB === orderA ? orderA : orderA;
+
+  batch.update(doc(firestore, 'matches', matchA.id), {
+    order: nextOrderA,
+    updatedAt: now,
+  });
+  batch.update(doc(firestore, 'matches', matchB.id), {
+    order: nextOrderB,
+    updatedAt: now,
+  });
+
+  await batch.commit();
+}
+
+/**
+ * Atomically updates automated `'scheduled'` matches in-place to match a newly
+ * recalculated Order of Play (preserving doc IDs when count stays equal and
+ * never touching `completed`, `in_progress`, or `manual` matches).
+ */
+export async function applyRecalculatedOop(
+  meet: Meet,
+  existingAutoScheduled: readonly Match[],
+  drafts: readonly GeneratedMatchDraft[]
+): Promise<void> {
+  if (!db) throw new Error('Firestore is not configured.');
+  const firestore = db;
+  const batch = writeBatch(firestore);
+  const now = Date.now();
+
+  const sortedExisting = [...existingAutoScheduled].sort(
+    (a, b) => getMatchOrder(a) - getMatchOrder(b)
+  );
+  const overlap = Math.min(sortedExisting.length, drafts.length);
+
+  for (let i = 0; i < overlap; i++) {
+    const existing = sortedExisting[i];
+    const draft = drafts[i];
+    batch.update(doc(firestore, 'matches', existing.id), {
+      round: draft.round,
+      court: draft.court,
+      order: draft.order ?? getMatchOrder(existing),
+      format: draft.format,
+      generationMode: draft.generationMode,
+      teamA: draft.teamA,
+      teamB: draft.teamB,
+      updatedAt: now,
+    });
+  }
+
+  for (let i = overlap; i < drafts.length; i++) {
+    const draft = drafts[i];
+    const newRef = doc(collection(firestore, 'matches'));
+    const payload: Omit<Match, 'id'> = {
+      meetId: meet.id,
+      sport: meet.sport,
+      scoringPresetId: meet.scoringPresetId,
+      round: draft.round,
+      court: draft.court,
+      order: draft.order ?? i + 1,
+      format: draft.format,
+      generationMode: draft.generationMode,
+      teamA: draft.teamA,
+      teamB: draft.teamB,
+      score: null,
+      status: 'scheduled',
+      startedAt: null,
+      completedAt: null,
+      completedBy: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    batch.set(newRef, payload);
+  }
+
+  for (let i = overlap; i < sortedExisting.length; i++) {
+    batch.delete(doc(firestore, 'matches', sortedExisting[i].id));
+  }
+
+  await batch.commit();
+}
+
+export async function updateMeetScheduleConfig(
+  meetId: string,
+  config: MeetScheduleConfig
+): Promise<void> {
+  if (!db) throw new Error('Firestore is not configured.');
+  await updateDoc(doc(db, 'meets', meetId), {
+    scheduleConfig: sanitizeScheduleConfig(config),
+    updatedAt: Date.now(),
+  });
 }
 
 export async function submitMatchScore(
@@ -162,6 +344,7 @@ export async function unlockMatchScore(matchId: string): Promise<void> {
   if (!db) throw new Error('Firestore is not configured.');
   await updateDoc(doc(db, 'matches', matchId), {
     status: 'scheduled',
+    startedAt: null,
     updatedAt: Date.now(),
   });
 }

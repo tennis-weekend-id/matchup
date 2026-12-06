@@ -11,17 +11,18 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: [
-        'icons/favicon.svg',
+        'icons/club-logo.png',
+        'icons/favicon.png',
         'icons/apple-touch-icon.png',
         'icons/icon-192.png',
         'icons/icon-512.png',
         'icons/icon-512-maskable.png',
       ],
       manifest: {
-        name: 'MatchUp — Racket Sports Meets',
+        name: 'MatchUp by Tennis Weekend',
         short_name: 'MatchUp',
         description:
-          'Organize Table Tennis, Tennis, and Padel meets with smart match generation, live scoring, and win-rate leaderboards.',
+          'MatchUp by Tennis Weekend — Organize Table Tennis, Tennis, and Padel meets with smart match generation, live scoring, and win-rate leaderboards.',
         start_url: './',
         scope: './',
         display: 'standalone',

@@ -8,6 +8,7 @@ import type {
 export interface GeneratedMatchDraft {
   round: number;
   court: number;
+  order?: number;
   format: MatchFormat;
   generationMode: GenerationMode;
   teamA: TeamSlot;
@@ -17,12 +18,21 @@ export interface GeneratedMatchDraft {
 export interface GenerationResult {
   matches: GeneratedMatchDraft[];
   sitOutsByRound: Record<number, Participant[]>;
+  cyclesCompleted?: number;
 }
 
 export interface FixedTeam {
   id: string;
   players: [Participant, Participant];
   slot: TeamSlot;
+}
+
+export interface MatchHistorySeed {
+  gamesPlayed: ReadonlyMap<string, number>;
+  lastPlayedStep: ReadonlyMap<string, number>;
+  partnerCounts: ReadonlyMap<string, number>;
+  opponentCounts: ReadonlyMap<string, number>;
+  fixedTeamPairCounts: ReadonlyMap<string, number>;
 }
 
 function shuffleArray<T>(items: T[], rng: () => number = Math.random): T[] {
@@ -34,19 +44,43 @@ function shuffleArray<T>(items: T[], rng: () => number = Math.random): T[] {
   return copy;
 }
 
-function pairKey(a: string, b: string): string {
+export function pairKey(a: string, b: string): string {
   return a < b ? `${a}::${b}` : `${b}::${a}`;
+}
+
+export function teamCanonicalKey(playerIds: readonly string[]): string {
+  return [...playerIds].sort().join('__');
+}
+
+export function computeSingleCycleRounds(
+  entityCount: number,
+  courtsCount: number
+): number {
+  if (entityCount < 2) return 0;
+  const effectiveCourts = Math.max(
+    1,
+    Math.min(Math.trunc(courtsCount), Math.floor(entityCount / 2))
+  );
+  const totalPairs = (entityCount * (entityCount - 1)) / 2;
+  return Math.max(1, Math.ceil(totalPairs / effectiveCourts));
 }
 
 /**
  * Generates a balanced Singles (1v1) Round Robin schedule across `courtsCount`
- * courts/tables. Every unique pair meets once; when players cannot all play in
- * the same round, sit-outs rotate evenly so maxGames - minGames <= 1.
+ * courts/tables.
+ * - When `maxRounds` is omitted, schedules 1 complete cycle (every unique pair once).
+ * - When `maxRounds` is specified (e.g. 2 players requesting 3 rounds), repeats
+ *   cycles cleanly until `maxRounds` is reached, alternating sides and minimizing
+ *   repeat pairings using optional `history`.
  */
 export function generateSinglesRoundRobin(
   players: Participant[],
   courtsCount: number,
-  options?: { maxRounds?: number; rng?: () => number }
+  options?: {
+    maxRounds?: number;
+    rng?: () => number;
+    history?: MatchHistorySeed;
+  }
 ): GenerationResult {
   if (players.length < 2) {
     throw new Error('At least 2 players are required for Singles matches.');
@@ -57,36 +91,67 @@ export function generateSinglesRoundRobin(
   );
   const rng = options?.rng ?? Math.random;
   const shuffled = shuffleArray(players, rng);
+  const history = options?.history;
 
-  // Build all unique pairings
+  const hasExplicitMaxRounds =
+    options?.maxRounds !== undefined && Number.isFinite(options.maxRounds);
+  const maxRounds = hasExplicitMaxRounds
+    ? Math.max(1, Math.min(30, Math.trunc(options!.maxRounds!)))
+    : Number.POSITIVE_INFINITY;
+
   interface PendingPair {
     a: Participant;
     b: Participant;
   }
-  const pending: PendingPair[] = [];
-  for (let i = 0; i < shuffled.length; i++) {
-    for (let j = i + 1; j < shuffled.length; j++) {
-      pending.push({ a: shuffled[i], b: shuffled[j] });
+
+  const buildCyclePairs = (cycleNum: number): PendingPair[] => {
+    const flip = cycleNum % 2 === 0;
+    const list: PendingPair[] = [];
+    for (let i = 0; i < shuffled.length; i++) {
+      for (let j = i + 1; j < shuffled.length; j++) {
+        list.push(
+          flip
+            ? { a: shuffled[j], b: shuffled[i] }
+            : { a: shuffled[i], b: shuffled[j] }
+        );
+      }
+    }
+    return list;
+  };
+
+  let cycle = 1;
+  let pending: PendingPair[] = buildCyclePairs(cycle);
+
+  const playedCount = new Map<string, number>();
+  const lastPlayedStep = new Map<string, number>();
+  const pairPlayedCount = new Map<string, number>();
+
+  for (const p of shuffled) {
+    playedCount.set(p.id, history?.gamesPlayed.get(p.id) ?? 0);
+    lastPlayedStep.set(p.id, history?.lastPlayedStep.get(p.id) ?? 0);
+  }
+  if (history) {
+    for (const [k, v] of history.opponentCounts.entries()) {
+      pairPlayedCount.set(k, v);
     }
   }
 
-  const playedCount = new Map<string, number>();
-  const lastPlayedRound = new Map<string, number>();
-  for (const p of shuffled) {
-    playedCount.set(p.id, 0);
-    lastPlayedRound.set(p.id, 0);
-  }
-
+  let stepCounter = Math.max(0, ...Array.from(lastPlayedStep.values()));
   const matches: GeneratedMatchDraft[] = [];
   const sitOutsByRound: Record<number, Participant[]> = {};
-  const maxRounds = options?.maxRounds ?? Number.POSITIVE_INFINITY;
 
   let round = 1;
-  while (pending.length > 0 && round <= maxRounds) {
+  while (round <= maxRounds) {
+    if (pending.length === 0) {
+      if (!hasExplicitMaxRounds) break;
+      cycle += 1;
+      pending = buildCyclePairs(cycle);
+    }
+
     const busyIds = new Set<string>();
     const roundMatches: PendingPair[] = [];
 
-    // Greedy round packing prioritizing players with fewest games / longest wait
+    // Greedy round packing prioritizing least-repeated pairs, fewest games, longest wait
     for (let c = 0; c < effectiveCourts; c++) {
       let bestIdx = -1;
       let bestScore = Number.POSITIVE_INFINITY;
@@ -97,11 +162,13 @@ export function generateSinglesRoundRobin(
 
         const gamesA = playedCount.get(pair.a.id) ?? 0;
         const gamesB = playedCount.get(pair.b.id) ?? 0;
-        const lastA = lastPlayedRound.get(pair.a.id) ?? 0;
-        const lastB = lastPlayedRound.get(pair.b.id) ?? 0;
+        const lastA = lastPlayedStep.get(pair.a.id) ?? 0;
+        const lastB = lastPlayedStep.get(pair.b.id) ?? 0;
+        const repeatCount = pairPlayedCount.get(pairKey(pair.a.id, pair.b.id)) ?? 0;
 
         // Lower score = higher priority to play this round
         const priorityScore =
+          repeatCount * 10000 +
           (gamesA + gamesB) * 100 +
           Math.max(gamesA, gamesB) * 20 +
           (lastA + lastB);
@@ -121,11 +188,14 @@ export function generateSinglesRoundRobin(
 
     if (roundMatches.length === 0) break;
 
+    stepCounter += 1;
     roundMatches.forEach((m, idx) => {
       playedCount.set(m.a.id, (playedCount.get(m.a.id) ?? 0) + 1);
       playedCount.set(m.b.id, (playedCount.get(m.b.id) ?? 0) + 1);
-      lastPlayedRound.set(m.a.id, round);
-      lastPlayedRound.set(m.b.id, round);
+      lastPlayedStep.set(m.a.id, stepCounter);
+      lastPlayedStep.set(m.b.id, stepCounter);
+      const pk = pairKey(m.a.id, m.b.id);
+      pairPlayedCount.set(pk, (pairPlayedCount.get(pk) ?? 0) + 1);
 
       matches.push({
         round,
@@ -141,19 +211,20 @@ export function generateSinglesRoundRobin(
     round += 1;
   }
 
-  return { matches, sitOutsByRound };
+  return { matches, sitOutsByRound, cyclesCompleted: cycle };
 }
 
 /**
  * Generates a Rotating-Partner Doubles (2v2) schedule across `roundsCount` rounds.
- * Guarantees fair sit-out rotation (maxSitOuts - minSitOuts <= 1) and optimizes
- * partner & opponent diversity across every round.
+ * Guarantees fair sit-out rotation (maxGames - minGames <= 1) and optimizes
+ * partner & opponent diversity across every round, optionally seeded from prior
+ * played/ongoing `history`.
  */
 export function generateDoublesRotatingPartners(
   players: Participant[],
   courtsCount: number,
   roundsCount: number,
-  options?: { rng?: () => number }
+  options?: { rng?: () => number; history?: MatchHistorySeed }
 ): GenerationResult {
   if (players.length < 4) {
     throw new Error('At least 4 players are required for Doubles matches.');
@@ -165,17 +236,28 @@ export function generateDoublesRotatingPartners(
   );
   const totalRounds = Math.max(1, Math.min(20, Math.trunc(roundsCount)));
   const rng = options?.rng ?? Math.random;
+  const history = options?.history;
   const pool = shuffleArray(players, rng);
 
   const gamesPlayed = new Map<string, number>();
-  const lastSatOutRound = new Map<string, number>();
+  const lastPlayedStep = new Map<string, number>();
   const partnerCounts = new Map<string, number>();
   const opponentCounts = new Map<string, number>();
 
   for (const p of pool) {
-    gamesPlayed.set(p.id, 0);
-    lastSatOutRound.set(p.id, 0);
+    gamesPlayed.set(p.id, history?.gamesPlayed.get(p.id) ?? 0);
+    lastPlayedStep.set(p.id, history?.lastPlayedStep.get(p.id) ?? 0);
   }
+  if (history) {
+    for (const [k, v] of history.partnerCounts.entries()) {
+      partnerCounts.set(k, v);
+    }
+    for (const [k, v] of history.opponentCounts.entries()) {
+      opponentCounts.set(k, v);
+    }
+  }
+
+  let stepCounter = Math.max(0, ...Array.from(lastPlayedStep.values()));
 
   const getPartnerCount = (a: string, b: string) =>
     partnerCounts.get(pairKey(a, b)) ?? 0;
@@ -241,27 +323,27 @@ export function generateDoublesRotatingPartners(
   const activeNeeded = effectiveCourts * 4;
 
   for (let round = 1; round <= totalRounds; round++) {
-    // Select players with fewest games played; break ties with most recent sit-out
+    // Select players with fewest games played; break ties by longest wait (smallest lastPlayedStep)
+    const tieNoise = new Map<string, number>();
+    for (const p of pool) {
+      tieNoise.set(p.id, rng());
+    }
     const sorted = [...pool].sort((a, b) => {
       const ga = gamesPlayed.get(a.id) ?? 0;
       const gb = gamesPlayed.get(b.id) ?? 0;
       if (ga !== gb) return ga - gb;
-      const sa = lastSatOutRound.get(a.id) ?? 0;
-      const sb = lastSatOutRound.get(b.id) ?? 0;
-      if (sa !== sb) return sb - sa;
-      return rng() - 0.5;
+      const la = lastPlayedStep.get(a.id) ?? 0;
+      const lb = lastPlayedStep.get(b.id) ?? 0;
+      if (la !== lb) return la - lb;
+      return (tieNoise.get(a.id) ?? 0) - (tieNoise.get(b.id) ?? 0);
     });
 
     const activePlayers = sorted.slice(0, activeNeeded);
     const sitOuts = sorted.slice(activeNeeded);
     sitOutsByRound[round] = sitOuts;
 
-    for (const s of sitOuts) {
-      lastSatOutRound.set(s.id, round);
-    }
-
     // Try multiple shuffles to minimize partner/opponent repetition across courts
-    const trials = effectiveCourts === 1 ? 1 : 48;
+    const trials = effectiveCourts === 1 ? 1 : 80;
     let bestLayout: Array<{
       teamA: [Participant, Participant];
       teamB: [Participant, Participant];
@@ -290,12 +372,14 @@ export function generateDoublesRotatingPartners(
       }
     }
 
+    stepCounter += 1;
     bestLayout.forEach((courtMatch, idx) => {
       const [a1, a2] = courtMatch.teamA;
       const [b1, b2] = courtMatch.teamB;
 
       [a1, a2, b1, b2].forEach((p) => {
         gamesPlayed.set(p.id, (gamesPlayed.get(p.id) ?? 0) + 1);
+        lastPlayedStep.set(p.id, stepCounter);
       });
 
       incPartner(a1.id, a2.id);
@@ -342,7 +426,7 @@ export function pairPlayersIntoFixedTeams(
     const p1 = ordered[i];
     const p2 = ordered[i + 1];
     teams.push({
-      id: `${p1.id}__${p2.id}`,
+      id: teamCanonicalKey([p1.id, p2.id]),
       players: [p1, p2],
       slot: {
         playerIds: [p1.id, p2.id],
@@ -357,11 +441,17 @@ export function pairPlayersIntoFixedTeams(
 
 /**
  * Generates a Round Robin schedule among fixed 2-player teams.
+ * - When `maxRounds` is omitted, schedules 1 complete cycle.
+ * - When `maxRounds` is provided, repeats cycles cleanly up to `maxRounds`.
  */
 export function generateFixedPartnerSchedule(
   teams: FixedTeam[],
   courtsCount: number,
-  options?: { maxRounds?: number; rng?: () => number }
+  options?: {
+    maxRounds?: number;
+    rng?: () => number;
+    history?: MatchHistorySeed;
+  }
 ): GenerationResult {
   if (teams.length < 2) {
     throw new Error('At least 2 fixed teams (4 players) are required.');
@@ -372,32 +462,72 @@ export function generateFixedPartnerSchedule(
     Math.min(Math.trunc(courtsCount), Math.floor(teams.length / 2))
   );
   const rng = options?.rng ?? Math.random;
+  const history = options?.history;
   const shuffledTeams = shuffleArray(teams, rng);
+
+  const hasExplicitMaxRounds =
+    options?.maxRounds !== undefined && Number.isFinite(options.maxRounds);
+  const maxRounds = hasExplicitMaxRounds
+    ? Math.max(1, Math.min(30, Math.trunc(options!.maxRounds!)))
+    : Number.POSITIVE_INFINITY;
 
   interface PendingTeamMatch {
     a: FixedTeam;
     b: FixedTeam;
   }
-  const pending: PendingTeamMatch[] = [];
-  for (let i = 0; i < shuffledTeams.length; i++) {
-    for (let j = i + 1; j < shuffledTeams.length; j++) {
-      pending.push({ a: shuffledTeams[i], b: shuffledTeams[j] });
+
+  const buildCycleTeamPairs = (cycleNum: number): PendingTeamMatch[] => {
+    const flip = cycleNum % 2 === 0;
+    const list: PendingTeamMatch[] = [];
+    for (let i = 0; i < shuffledTeams.length; i++) {
+      for (let j = i + 1; j < shuffledTeams.length; j++) {
+        list.push(
+          flip
+            ? { a: shuffledTeams[j], b: shuffledTeams[i] }
+            : { a: shuffledTeams[i], b: shuffledTeams[j] }
+        );
+      }
+    }
+    return list;
+  };
+
+  let cycle = 1;
+  let pending: PendingTeamMatch[] = buildCycleTeamPairs(cycle);
+
+  const canonicalIdForTeam = (t: FixedTeam) =>
+    teamCanonicalKey(t.slot.playerIds);
+
+  const playedCount = new Map<string, number>();
+  const lastPlayedStep = new Map<string, number>();
+  const teamPairCount = new Map<string, number>();
+
+  for (const t of shuffledTeams) {
+    const cid = canonicalIdForTeam(t);
+    const p1Games = history?.gamesPlayed.get(t.players[0].id) ?? 0;
+    const p2Games = history?.gamesPlayed.get(t.players[1].id) ?? 0;
+    const p1Last = history?.lastPlayedStep.get(t.players[0].id) ?? 0;
+    const p2Last = history?.lastPlayedStep.get(t.players[1].id) ?? 0;
+    playedCount.set(cid, Math.max(p1Games, p2Games));
+    lastPlayedStep.set(cid, Math.max(p1Last, p2Last));
+  }
+  if (history) {
+    for (const [k, v] of history.fixedTeamPairCounts.entries()) {
+      teamPairCount.set(k, v);
     }
   }
 
-  const playedCount = new Map<string, number>();
-  const lastPlayedRound = new Map<string, number>();
-  for (const t of shuffledTeams) {
-    playedCount.set(t.id, 0);
-    lastPlayedRound.set(t.id, 0);
-  }
-
+  let stepCounter = Math.max(0, ...Array.from(lastPlayedStep.values()));
   const matches: GeneratedMatchDraft[] = [];
   const sitOutsByRound: Record<number, Participant[]> = {};
-  const maxRounds = options?.maxRounds ?? Number.POSITIVE_INFINITY;
 
   let round = 1;
-  while (pending.length > 0 && round <= maxRounds) {
+  while (round <= maxRounds) {
+    if (pending.length === 0) {
+      if (!hasExplicitMaxRounds) break;
+      cycle += 1;
+      pending = buildCycleTeamPairs(cycle);
+    }
+
     const busyTeamIds = new Set<string>();
     const roundMatches: PendingTeamMatch[] = [];
 
@@ -407,14 +537,18 @@ export function generateFixedPartnerSchedule(
 
       for (let i = 0; i < pending.length; i++) {
         const pair = pending[i];
-        if (busyTeamIds.has(pair.a.id) || busyTeamIds.has(pair.b.id)) continue;
+        const cidA = canonicalIdForTeam(pair.a);
+        const cidB = canonicalIdForTeam(pair.b);
+        if (busyTeamIds.has(cidA) || busyTeamIds.has(cidB)) continue;
 
-        const gamesA = playedCount.get(pair.a.id) ?? 0;
-        const gamesB = playedCount.get(pair.b.id) ?? 0;
-        const lastA = lastPlayedRound.get(pair.a.id) ?? 0;
-        const lastB = lastPlayedRound.get(pair.b.id) ?? 0;
+        const gamesA = playedCount.get(cidA) ?? 0;
+        const gamesB = playedCount.get(cidB) ?? 0;
+        const lastA = lastPlayedStep.get(cidA) ?? 0;
+        const lastB = lastPlayedStep.get(cidB) ?? 0;
+        const repeatCount = teamPairCount.get(pairKey(cidA, cidB)) ?? 0;
 
         const priority =
+          repeatCount * 10000 +
           (gamesA + gamesB) * 100 +
           Math.max(gamesA, gamesB) * 20 +
           (lastA + lastB);
@@ -427,18 +561,23 @@ export function generateFixedPartnerSchedule(
 
       if (bestIdx === -1) break;
       const chosen = pending.splice(bestIdx, 1)[0];
-      busyTeamIds.add(chosen.a.id);
-      busyTeamIds.add(chosen.b.id);
+      busyTeamIds.add(canonicalIdForTeam(chosen.a));
+      busyTeamIds.add(canonicalIdForTeam(chosen.b));
       roundMatches.push(chosen);
     }
 
     if (roundMatches.length === 0) break;
 
+    stepCounter += 1;
     roundMatches.forEach((m, idx) => {
-      playedCount.set(m.a.id, (playedCount.get(m.a.id) ?? 0) + 1);
-      playedCount.set(m.b.id, (playedCount.get(m.b.id) ?? 0) + 1);
-      lastPlayedRound.set(m.a.id, round);
-      lastPlayedRound.set(m.b.id, round);
+      const cidA = canonicalIdForTeam(m.a);
+      const cidB = canonicalIdForTeam(m.b);
+      playedCount.set(cidA, (playedCount.get(cidA) ?? 0) + 1);
+      playedCount.set(cidB, (playedCount.get(cidB) ?? 0) + 1);
+      lastPlayedStep.set(cidA, stepCounter);
+      lastPlayedStep.set(cidB, stepCounter);
+      const tk = pairKey(cidA, cidB);
+      teamPairCount.set(tk, (teamPairCount.get(tk) ?? 0) + 1);
 
       matches.push({
         round,
@@ -451,11 +590,11 @@ export function generateFixedPartnerSchedule(
     });
 
     sitOutsByRound[round] = shuffledTeams
-      .filter((t) => !busyTeamIds.has(t.id))
+      .filter((t) => !busyTeamIds.has(canonicalIdForTeam(t)))
       .flatMap((t) => t.players);
 
     round += 1;
   }
 
-  return { matches, sitOutsByRound };
+  return { matches, sitOutsByRound, cyclesCompleted: cycle };
 }

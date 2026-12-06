@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { Flame, LogIn, UserPlus, Zap } from 'lucide-react';
+import { LogIn, UserPlus, Zap } from 'lucide-react';
+import { BrandLogo } from '../components/BrandLogo';
 import { InstallBanner } from '../components/InstallBanner';
 import { useAuth } from '../contexts/AuthContext';
 import { formatAuthError, isPopupCancelledError } from '../lib/authHelpers';
@@ -131,14 +132,17 @@ export function AuthPage() {
     <div className="min-h-screen bg-slate-50 px-4 py-6">
       <div className="mx-auto max-w-md space-y-5">
         {/* Brand Header */}
-        <div className="flex items-center gap-3 pt-2">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-900 text-emerald-400 shadow-sm">
-            <Flame className="h-6 w-6" />
-          </div>
+        <div className="flex items-center gap-3.5 pt-2">
+          <BrandLogo size="lg" />
           <div>
-            <h1 className="text-2xl font-black tracking-tight text-slate-900">
-              MatchUp
-            </h1>
+            <div className="flex flex-wrap items-baseline gap-1.5">
+              <h1 className="text-2xl font-black tracking-tight text-slate-900">
+                MatchUp
+              </h1>
+              <span className="text-xs font-bold text-emerald-700">
+                by Tennis Weekend
+              </span>
+            </div>
             <p className="text-xs font-medium text-slate-500">
               Table Tennis · Tennis · Padel Meet Organizer
             </p>

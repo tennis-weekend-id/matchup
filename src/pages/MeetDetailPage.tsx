@@ -9,13 +9,16 @@ import {
   MapPin,
   MessageCircle,
   Pencil,
+  Play,
   Plus,
+  RefreshCw,
   Sparkles,
   Trash2,
   UserCheck,
   UserMinus,
   UserPlus,
   Users,
+  Zap,
 } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AddParticipantsModal } from '../components/AddParticipantsModal';
@@ -30,7 +33,27 @@ import { useAuth } from '../contexts/AuthContext';
 import { useChatReads } from '../contexts/ChatReadsContext';
 import { buildGuestLinkMap } from '../lib/guestIdentity';
 import { computeLeaderboard } from '../lib/leaderboard';
-import { subscribeMeetMatches } from '../lib/matchService';
+import {
+  applyRecalculatedOop,
+  reassignMatchCourt,
+  returnMatchToQueue,
+  startMatchOnCourt,
+  submitMatchScore,
+  subscribeMeetMatches,
+  swapMatchOrder,
+  updateMeetScheduleConfig,
+} from '../lib/matchService';
+import {
+  buildScheduleHistory,
+  evaluateOopAfterComplete,
+  getAvailableCourts,
+  getMatchConflicts,
+  getMatchOrder,
+  getMatchPlayerIds,
+  getMatchSignature,
+  inferCourtsCount,
+  recalculateRemainingOop,
+} from '../lib/scheduleEngine';
 import {
   addGuestParticipant,
   addParticipantToMeet,
@@ -60,6 +83,7 @@ import { SPORT_META, formatTimeRange, getScoringPreset } from '../lib/sports';
 import type {
   GuestPlayer,
   Match,
+  MatchScore,
   Meet,
   MeetStatus,
   Participant,
@@ -102,6 +126,8 @@ export function MeetDetailPage() {
   const [showGenerator, setShowGenerator] = useState(false);
   const [showPlayerPicker, setShowPlayerPicker] = useState(false);
   const [showEditMeet, setShowEditMeet] = useState(false);
+  const [matchesView, setMatchesView] = useState<'oop' | 'rounds'>('oop');
+  const [oopBusy, setOopBusy] = useState(false);
 
   useEffect(() => {
     const param = searchParams.get('tab');
@@ -170,15 +196,96 @@ export function MeetDetailPage() {
     return Array.from(grouped.entries()).sort((a, b) => a[0] - b[0]);
   }, [matches]);
 
-  const maxRound = useMemo(
-    () => matches.reduce((max, m) => Math.max(max, m.round), 0),
+  const scheduledMatches = useMemo(
+    () =>
+      matches
+        .filter((m) => m.status === 'scheduled')
+        .sort((a, b) => getMatchOrder(a) - getMatchOrder(b)),
     [matches]
   );
 
-  const scheduledMatchCount = useMemo(
-    () => matches.filter((m) => m.status === 'scheduled').length,
+  const inProgressMatches = useMemo(
+    () =>
+      matches
+        .filter((m) => m.status === 'in_progress')
+        .sort((a, b) => a.court - b.court || getMatchOrder(a) - getMatchOrder(b)),
     [matches]
   );
+
+  const completedMatches = useMemo(
+    () =>
+      matches
+        .filter((m) => m.status === 'completed')
+        .sort(
+          (a, b) =>
+            (b.completedAt ?? getMatchOrder(b)) -
+            (a.completedAt ?? getMatchOrder(a))
+        ),
+    [matches]
+  );
+
+  const autoScheduledMatches = useMemo(
+    () => scheduledMatches.filter((m) => m.generationMode !== 'manual'),
+    [scheduledMatches]
+  );
+
+  const scheduledMatchCount = scheduledMatches.length;
+
+  const activeFormat = useMemo(() => {
+    if (meet?.scheduleConfig?.format) return meet.scheduleConfig.format;
+    const firstAuto = autoScheduledMatches[0] ?? matches[0];
+    if (firstAuto) return firstAuto.format;
+    return joined.length >= 4 ? 'doubles' : 'singles';
+  }, [meet?.scheduleConfig?.format, autoScheduledMatches, matches, joined.length]);
+
+  const activeGenerationMode = useMemo(() => {
+    const saved = meet?.scheduleConfig?.generationMode;
+    if (saved && saved !== 'manual') return saved;
+    const firstAuto = autoScheduledMatches[0];
+    if (firstAuto && firstAuto.generationMode !== 'manual') {
+      return firstAuto.generationMode;
+    }
+    return 'round_robin' as const;
+  }, [meet?.scheduleConfig?.generationMode, autoScheduledMatches]);
+
+  const activeCourtsCount = useMemo(
+    () =>
+      inferCourtsCount(
+        matches,
+        meet?.scheduleConfig?.courtsCount,
+        joined.length,
+        activeFormat
+      ),
+    [matches, meet?.scheduleConfig?.courtsCount, joined.length, activeFormat]
+  );
+
+  const autoAdjustOop = meet?.scheduleConfig?.autoAdjustOop ?? true;
+
+  const scheduleHistory = useMemo(
+    () => buildScheduleHistory(matches, joined),
+    [matches, joined]
+  );
+
+  const availableCourts = useMemo(
+    () => getAvailableCourts(activeCourtsCount, scheduleHistory.occupiedCourts),
+    [activeCourtsCount, scheduleHistory.occupiedCourts]
+  );
+
+  const nextReadyMatch = useMemo(
+    () =>
+      scheduledMatches.find(
+        (m) => !getMatchConflicts(m, scheduleHistory).hasConflict
+      ) ?? null,
+    [scheduledMatches, scheduleHistory]
+  );
+
+  const scheduledIndexMap = useMemo(() => {
+    const map = new Map<string, number>();
+    scheduledMatches.forEach((m, idx) => map.set(m.id, idx));
+    return map;
+  }, [scheduledMatches]);
+
+  const compactScheduledScores = scheduledMatches.length > 4;
 
   const guestLinks = useMemo(
     () => buildGuestLinkMap(guests, users),
@@ -364,6 +471,251 @@ export function MeetDetailPage() {
       navigate('/');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete meet.');
+    }
+  }
+
+  async function runOopRecalculation(
+    snapshotMatches: Match[],
+    options?: {
+      deferPlayerIds?: ReadonlySet<string>;
+      deferMatchSignature?: string;
+      noticeText?: string;
+    }
+  ) {
+    if (!meet) return;
+    const targetAuto = snapshotMatches
+      .filter((m) => m.status === 'scheduled' && m.generationMode !== 'manual')
+      .sort((a, b) => getMatchOrder(a) - getMatchOrder(b));
+    if (targetAuto.length === 0) return;
+
+    const genMode =
+      meet.scheduleConfig?.generationMode &&
+      meet.scheduleConfig.generationMode !== 'manual'
+        ? meet.scheduleConfig.generationMode
+        : targetAuto[0].generationMode !== 'manual'
+        ? targetAuto[0].generationMode
+        : 'round_robin';
+    const fmt = meet.scheduleConfig?.format ?? targetAuto[0].format;
+
+    const drafts = recalculateRemainingOop({
+      players: joined,
+      allMatches: snapshotMatches,
+      courtsCount: activeCourtsCount,
+      format: fmt,
+      generationMode: genMode,
+      targetScheduledCount: targetAuto.length,
+      fixedTeamPlayerIds: meet.scheduleConfig?.fixedTeamPlayerIds,
+      deferPlayerIds: options?.deferPlayerIds,
+      deferMatchSignature: options?.deferMatchSignature,
+    });
+
+    if (drafts.length === 0) return;
+    await applyRecalculatedOop(meet, targetAuto, drafts);
+    if (options?.noticeText) {
+      setNotice(options.noticeText);
+    }
+  }
+
+  async function handleToggleAutoOop() {
+    if (!meet) return;
+    setOopBusy(true);
+    setError(null);
+    try {
+      await updateMeetScheduleConfig(meet.id, {
+        courtsCount: activeCourtsCount,
+        format: activeFormat,
+        generationMode: activeGenerationMode,
+        autoAdjustOop: !autoAdjustOop,
+        fixedTeamPlayerIds: meet.scheduleConfig?.fixedTeamPlayerIds,
+      });
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to update OOP setting.'
+      );
+    } finally {
+      setOopBusy(false);
+    }
+  }
+
+  async function handleManualRecalculateOop() {
+    if (!meet) return;
+    setOopBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await runOopRecalculation(matches, {
+        noticeText:
+          'Recalculated upcoming Order of Play while preserving played & ongoing combinations.',
+      });
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to recalculate OOP.'
+      );
+    } finally {
+      setOopBusy(false);
+    }
+  }
+
+  async function handleStartMatch(match: Match, court: number) {
+    if (!meet) return;
+    const conflict = getMatchConflicts(match, scheduleHistory);
+    if (conflict.hasConflict) {
+      setError(
+        `Cannot start: ${conflict.busyPlayers
+          .map((p) => `${p.playerName} is still on ${SPORT_META[meet.sport].venueUnit} ${p.court}`)
+          .join(', ')}.`
+      );
+      return;
+    }
+    if (scheduleHistory.occupiedCourts.has(court)) {
+      setError(
+        `${SPORT_META[meet.sport].venueUnit} ${court} already has an ongoing match.`
+      );
+      return;
+    }
+
+    setOopBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const startedOutOfOrder = scheduledMatches[0]?.id !== match.id;
+      await startMatchOnCourt(match.id, court);
+
+      const now = Date.now();
+      const nextMatches = matches.map((m) =>
+        m.id === match.id
+          ? {
+              ...m,
+              status: 'in_progress' as const,
+              court,
+              startedAt: now,
+              updatedAt: now,
+            }
+          : m
+      );
+
+      if (autoAdjustOop) {
+        const nextHistory = buildScheduleHistory(nextMatches, joined);
+        const remainingAuto = nextMatches
+          .filter(
+            (m) => m.status === 'scheduled' && m.generationMode !== 'manual'
+          )
+          .sort((a, b) => getMatchOrder(a) - getMatchOrder(b));
+        const nextOpenCount = Math.max(
+          1,
+          getAvailableCourts(activeCourtsCount, nextHistory.occupiedCourts).length
+        );
+        const frontHasConflict = remainingAuto
+          .slice(0, nextOpenCount)
+          .some((m) => getMatchConflicts(m, nextHistory).hasConflict);
+
+        if (remainingAuto.length > 0 && (startedOutOfOrder || frontHasConflict)) {
+          await runOopRecalculation(nextMatches, {
+            noticeText: startedOutOfOrder
+              ? `Started on ${SPORT_META[meet.sport].venueUnit} ${court} & auto-updated next OOP.`
+              : `Started on ${SPORT_META[meet.sport].venueUnit} ${court} & cleared busy-player conflict in next OOP.`,
+          });
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to start match.');
+    } finally {
+      setOopBusy(false);
+    }
+  }
+
+  async function handleReturnToQueue(match: Match) {
+    setOopBusy(true);
+    setError(null);
+    try {
+      await returnMatchToQueue(match.id);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to return match to queue.'
+      );
+    } finally {
+      setOopBusy(false);
+    }
+  }
+
+  async function handleSkipMatch(match: Match) {
+    if (!meet) return;
+    setOopBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const conflict = getMatchConflicts(match, scheduleHistory);
+      const deferSignature = getMatchSignature(
+        match.teamA.playerIds,
+        match.teamB.playerIds
+      );
+      // If blocked by busy players, only busy players stay excluded so waiting
+      // players can immediately play; if all players are free, defer all 4 for slot #1.
+      const deferPlayerIds = conflict.hasConflict
+        ? new Set(conflict.busyPlayers.map((bp) => bp.playerId))
+        : new Set(getMatchPlayerIds(match));
+
+      await runOopRecalculation(matches, {
+        deferPlayerIds,
+        deferMatchSignature: deferSignature,
+        noticeText:
+          'Skipped match & recalculated next OOP (played combinations preserved).',
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to skip match.');
+    } finally {
+      setOopBusy(false);
+    }
+  }
+
+  async function handleMoveScheduledMatch(
+    match: Match,
+    direction: 'up' | 'down'
+  ) {
+    const idx = scheduledMatches.findIndex((m) => m.id === match.id);
+    if (idx === -1) return;
+    const neighborIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (neighborIdx < 0 || neighborIdx >= scheduledMatches.length) return;
+
+    setOopBusy(true);
+    setError(null);
+    try {
+      await swapMatchOrder(match, scheduledMatches[neighborIdx]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to reorder match.');
+    } finally {
+      setOopBusy(false);
+    }
+  }
+
+  async function handleCompleteMatch(match: Match, score: MatchScore) {
+    if (!meet || !user) return;
+    setError(null);
+    await submitMatchScore(match.id, score, user.uid);
+
+    if (!autoAdjustOop) return;
+
+    const now = Date.now();
+    const nextMatches = matches.map((m) =>
+      m.id === match.id
+        ? {
+            ...m,
+            score,
+            status: 'completed' as const,
+            completedAt: now,
+            completedBy: user.uid,
+            updatedAt: now,
+          }
+        : m
+    );
+
+    const action = evaluateOopAfterComplete(nextMatches, activeCourtsCount);
+    if (action.type === 'recalculate') {
+      await runOopRecalculation(nextMatches, {
+        noticeText: `${SPORT_META[meet.sport].venueUnit} ${match.court} opened — next OOP auto-adjusted around busy players.`,
+      });
+    } else if (action.type === 'reassign_court') {
+      await reassignMatchCourt(action.matchId, action.court);
     }
   }
 
@@ -855,7 +1207,7 @@ export function MeetDetailPage() {
             </button>
           )}
 
-          {matchesByRound.length === 0 ? (
+          {matches.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-10 text-center">
               <p className="text-sm font-bold text-slate-700">
                 No matches generated yet
@@ -867,30 +1219,311 @@ export function MeetDetailPage() {
               </p>
             </div>
           ) : (
-            <div className="space-y-5">
-              {matchesByRound.map(([roundNum, roundMatches]) => (
-                <div key={roundNum} className="space-y-2.5">
-                  <div className="flex items-center justify-between px-1">
-                    <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-                      Round {roundNum}
-                    </h2>
-                    <span className="text-[11px] font-semibold text-slate-400">
-                      {roundMatches.filter((m) => m.status === 'completed').length} /{' '}
-                      {roundMatches.length} completed
-                    </span>
-                  </div>
-                  <div className="space-y-2.5">
-                    {roundMatches.map((m) => (
-                      <MatchCard
-                        key={m.id}
-                        match={m}
-                        isHost={isHost}
-                        currentUserId={user?.uid ?? ''}
-                      />
-                    ))}
-                  </div>
+            <div className="space-y-4">
+              {/* View & Live OOP Controls Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-2xs">
+                <div className="inline-flex rounded-xl bg-slate-100 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setMatchesView('oop')}
+                    className={`min-h-[34px] rounded-lg px-2.5 text-xs font-bold transition ${
+                      matchesView === 'oop'
+                        ? 'bg-white text-slate-900 shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Order of Play
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMatchesView('rounds')}
+                    className={`min-h-[34px] rounded-lg px-2.5 text-xs font-bold transition ${
+                      matchesView === 'rounds'
+                        ? 'bg-white text-slate-900 shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    By Round
+                  </button>
                 </div>
-              ))}
+
+                {isHost && autoScheduledMatches.length > 0 && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={oopBusy}
+                      onClick={handleToggleAutoOop}
+                      title="Automatically adjust next Order of Play when skipping, starting out-of-order, or completing a court with conflicts"
+                      className={`inline-flex h-8 items-center gap-1 rounded-xl border px-2.5 text-[11px] font-bold transition disabled:opacity-50 ${
+                        autoAdjustOop
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                          : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100'
+                      }`}
+                    >
+                      <Zap className="h-3 w-3" />
+                      Auto-OOP {autoAdjustOop ? 'ON' : 'OFF'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={oopBusy}
+                      onClick={handleManualRecalculateOop}
+                      title="Recalculate upcoming scheduled matches using played & ongoing history"
+                      className="inline-flex h-8 items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 text-[11px] font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+                    >
+                      <RefreshCw
+                        className={`h-3 w-3 ${oopBusy ? 'animate-spin' : ''}`}
+                      />
+                      Recalc
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {matchesView === 'oop' ? (
+                <div className="space-y-5">
+                  {/* Live Courts Strip */}
+                  {(activeCourtsCount > 1 || inProgressMatches.length > 0) && (
+                    <section className="space-y-2">
+                      <div className="flex items-center justify-between px-1">
+                        <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                          Live {SPORT_META[meet.sport].venueUnitPlural} ({inProgressMatches.length}/{activeCourtsCount} active)
+                        </h2>
+                        <span className="text-[11px] font-semibold text-slate-400">
+                          {scheduleHistory.busyPlayerIds.size} on court ·{' '}
+                          {Math.max(
+                            0,
+                            joined.length - scheduleHistory.busyPlayerIds.size
+                          )}{' '}
+                          free
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        {Array.from(
+                          { length: activeCourtsCount },
+                          (_, i) => i + 1
+                        ).map((courtNum) => {
+                          const liveMatch =
+                            scheduleHistory.occupiedCourts.get(courtNum);
+                          const unit = SPORT_META[meet.sport].venueUnit;
+                          return (
+                            <div
+                              key={courtNum}
+                              className={`rounded-2xl border p-2.5 transition ${
+                                liveMatch
+                                  ? 'border-sky-200 bg-sky-50/70'
+                                  : 'border-emerald-200 bg-emerald-50/50'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="text-xs font-extrabold text-slate-900">
+                                  {unit} {courtNum}
+                                </span>
+                                {liveMatch ? (
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-sky-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
+                                    LIVE
+                                  </span>
+                                ) : (
+                                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                                    OPEN
+                                  </span>
+                                )}
+                              </div>
+                              {liveMatch ? (
+                                <p className="mt-1.5 truncate text-[11px] font-semibold text-slate-700">
+                                  {liveMatch.teamA.playerNames.join(' & ')} vs{' '}
+                                  {liveMatch.teamB.playerNames.join(' & ')}
+                                </p>
+                              ) : isHost && nextReadyMatch ? (
+                                <button
+                                  type="button"
+                                  disabled={oopBusy}
+                                  onClick={() =>
+                                    handleStartMatch(nextReadyMatch, courtNum)
+                                  }
+                                  className="mt-1.5 inline-flex h-7 w-full items-center justify-center gap-1 rounded-lg bg-emerald-600 px-2 text-[11px] font-bold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                                >
+                                  <Play className="h-3 w-3 fill-current" />
+                                  Start Next Ready
+                                </button>
+                              ) : (
+                                <p className="mt-1.5 text-[11px] font-medium text-slate-500">
+                                  {scheduledMatches.length > 0
+                                    ? 'Waiting for ready players'
+                                    : 'No queued matches'}
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  )}
+
+                  {/* On Court Now */}
+                  {inProgressMatches.length > 0 && (
+                    <section className="space-y-2.5">
+                      <div className="flex items-center justify-between px-1">
+                        <h2 className="text-xs font-extrabold uppercase tracking-wider text-sky-700">
+                          On {SPORT_META[meet.sport].venueUnit} Now ({inProgressMatches.length})
+                        </h2>
+                        <span className="text-[11px] font-semibold text-slate-400">
+                          Enter score when finished
+                        </span>
+                      </div>
+                      <div className="space-y-2.5">
+                        {inProgressMatches.map((m) => (
+                          <MatchCard
+                            key={m.id}
+                            match={m}
+                            isHost={isHost}
+                            currentUserId={user?.uid ?? ''}
+                            showRoundBadge
+                            actionBusy={oopBusy}
+                            onReturnToQueue={handleReturnToQueue}
+                            onComplete={handleCompleteMatch}
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  )}
+
+                  {/* Up Next: Order of Play Queue */}
+                  {scheduledMatches.length > 0 && (
+                    <section className="space-y-2.5">
+                      <div className="flex items-center justify-between px-1">
+                        <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                          Up Next · Order of Play ({scheduledMatches.length})
+                        </h2>
+                        <span className="text-[11px] font-semibold text-emerald-700">
+                          {
+                            scheduledMatches.filter(
+                              (m) =>
+                                !getMatchConflicts(m, scheduleHistory).hasConflict
+                            ).length
+                          }{' '}
+                          ready
+                        </span>
+                      </div>
+                      <div className="space-y-2.5">
+                        {scheduledMatches.map((m, idx) => (
+                          <MatchCard
+                            key={m.id}
+                            match={m}
+                            isHost={isHost}
+                            currentUserId={user?.uid ?? ''}
+                            oopPosition={idx + 1}
+                            showRoundBadge
+                            conflicts={getMatchConflicts(m, scheduleHistory)}
+                            availableCourts={availableCourts}
+                            compactScoreEntry={compactScheduledScores}
+                            actionBusy={oopBusy}
+                            canMoveUp={idx > 0}
+                            canMoveDown={idx < scheduledMatches.length - 1}
+                            onStartOnCourt={handleStartMatch}
+                            onSkip={handleSkipMatch}
+                            onMoveUp={(item) =>
+                              handleMoveScheduledMatch(item, 'up')
+                            }
+                            onMoveDown={(item) =>
+                              handleMoveScheduledMatch(item, 'down')
+                            }
+                            onComplete={handleCompleteMatch}
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  )}
+
+                  {/* Completed Matches */}
+                  {completedMatches.length > 0 && (
+                    <section className="space-y-2.5">
+                      <div className="flex items-center justify-between px-1">
+                        <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                          Completed ({completedMatches.length})
+                        </h2>
+                      </div>
+                      <div className="space-y-2.5">
+                        {completedMatches.map((m) => (
+                          <MatchCard
+                            key={m.id}
+                            match={m}
+                            isHost={isHost}
+                            currentUserId={user?.uid ?? ''}
+                            showRoundBadge
+                            actionBusy={oopBusy}
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                </div>
+              ) : (
+                /* By Round View */
+                <div className="space-y-5">
+                  {matchesByRound.map(([roundNum, roundMatches]) => (
+                    <div key={roundNum} className="space-y-2.5">
+                      <div className="flex items-center justify-between px-1">
+                        <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                          Round {roundNum}
+                        </h2>
+                        <span className="text-[11px] font-semibold text-slate-400">
+                          {
+                            roundMatches.filter((m) => m.status === 'completed')
+                              .length
+                          }{' '}
+                          / {roundMatches.length} completed
+                        </span>
+                      </div>
+                      <div className="space-y-2.5">
+                        {roundMatches.map((m) => {
+                          const schedIdx = scheduledIndexMap.get(m.id);
+                          return (
+                            <MatchCard
+                              key={m.id}
+                              match={m}
+                              isHost={isHost}
+                              currentUserId={user?.uid ?? ''}
+                              oopPosition={
+                                schedIdx !== undefined ? schedIdx + 1 : undefined
+                              }
+                              conflicts={
+                                m.status === 'scheduled'
+                                  ? getMatchConflicts(m, scheduleHistory)
+                                  : undefined
+                              }
+                              availableCourts={
+                                m.status === 'scheduled'
+                                  ? availableCourts
+                                  : undefined
+                              }
+                              compactScoreEntry={compactScheduledScores}
+                              actionBusy={oopBusy}
+                              canMoveUp={
+                                schedIdx !== undefined && schedIdx > 0
+                              }
+                              canMoveDown={
+                                schedIdx !== undefined &&
+                                schedIdx < scheduledMatches.length - 1
+                              }
+                              onStartOnCourt={handleStartMatch}
+                              onReturnToQueue={handleReturnToQueue}
+                              onSkip={handleSkipMatch}
+                              onMoveUp={(item) =>
+                                handleMoveScheduledMatch(item, 'up')
+                              }
+                              onMoveDown={(item) =>
+                                handleMoveScheduledMatch(item, 'down')
+                              }
+                              onComplete={handleCompleteMatch}
+                            />
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -926,7 +1559,7 @@ export function MeetDetailPage() {
         <MatchGeneratorModal
           meet={meet}
           joinedPlayers={joined}
-          existingRoundCount={maxRound}
+          matches={matches}
           onClose={() => setShowGenerator(false)}
         />
       )}

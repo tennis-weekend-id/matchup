@@ -66,6 +66,14 @@ export interface Participant {
 
 export type MeetStatus = 'upcoming' | 'live' | 'completed';
 
+export interface MeetScheduleConfig {
+  courtsCount: number;
+  format: MatchFormat;
+  generationMode: GenerationMode;
+  autoAdjustOop: boolean;
+  fixedTeamPlayerIds?: [string, string][];
+}
+
 export interface Meet {
   id: string;
   title: string;
@@ -85,6 +93,7 @@ export interface Meet {
   status: MeetStatus;
   participants: Participant[];
   participantUids: string[];
+  scheduleConfig?: MeetScheduleConfig;
   lastMessageAt?: number | null;
   lastMessageSenderId?: string | null;
   lastMessageSenderName?: string | null;
@@ -131,7 +140,7 @@ export interface MatchScore {
   winner: 'A' | 'B' | 'draw' | null;
 }
 
-export type MatchStatus = 'scheduled' | 'completed';
+export type MatchStatus = 'scheduled' | 'in_progress' | 'completed';
 
 export interface Match {
   id: string;
@@ -140,12 +149,14 @@ export interface Match {
   scoringPresetId: ScoringPresetId;
   round: number;
   court: number;
+  order?: number;
   format: MatchFormat;
   generationMode: GenerationMode;
   teamA: TeamSlot;
   teamB: TeamSlot;
   score: MatchScore | null;
   status: MatchStatus;
+  startedAt?: number | null;
   completedAt?: number | null;
   completedBy?: string | null;
   createdAt: number;

@@ -9,6 +9,7 @@ import {
   Users,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { BrandLogo } from '../components/BrandLogo';
 import { InstallBanner } from '../components/InstallBanner';
 import { SportBadge } from '../components/SportBadge';
 import { useAuth } from '../contexts/AuthContext';
@@ -71,17 +72,25 @@ export function HomePage() {
     <div className="mx-auto max-w-lg space-y-4 px-4 pb-24 pt-4">
       {/* Header */}
       <header className="flex items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-black tracking-tight text-slate-900">
-            Meets
-          </h1>
-          <p className="text-xs text-slate-500">
-            Hi {profile?.displayName ?? 'Player'} — find or host a session
-          </p>
+        <div className="flex min-w-0 items-center gap-2.5">
+          <BrandLogo size="md" />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-baseline gap-1.5">
+              <h1 className="text-lg font-black tracking-tight text-slate-900">
+                MatchUp
+              </h1>
+              <span className="text-[11px] font-bold text-emerald-700">
+                by Tennis Weekend
+              </span>
+            </div>
+            <p className="truncate text-xs text-slate-500">
+              Hi {profile?.displayName ?? 'Player'} — find or host a session
+            </p>
+          </div>
         </div>
         <Link
           to="/create"
-          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700"
+          className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700"
         >
           <Plus className="h-4 w-4" />
           Host Meet

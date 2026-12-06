@@ -1,10 +1,24 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Lock, Plus, Trash2, Unlock } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  ClipboardEdit,
+  Lock,
+  Play,
+  Plus,
+  SkipForward,
+  Trash2,
+  Undo2,
+  Unlock,
+} from 'lucide-react';
 import {
   deleteMatch,
   submitMatchScore,
   unlockMatchScore,
 } from '../lib/matchService';
+import type { MatchConflictInfo } from '../lib/scheduleEngine';
 import {
   SPORT_META,
   evaluateMatchScore,
@@ -12,7 +26,7 @@ import {
   getDefaultPresetForSport,
   getScoringPreset,
 } from '../lib/sports';
-import type { Match, SetScore } from '../types';
+import type { Match, MatchScore, SetScore } from '../types';
 
 function createInitialSets(match: Match): SetScore[] {
   if (match.score?.sets && match.score.sets.length > 0) {
@@ -29,10 +43,38 @@ export function MatchCard({
   match,
   isHost,
   currentUserId,
+  oopPosition,
+  showRoundBadge = false,
+  conflicts,
+  availableCourts,
+  compactScoreEntry = false,
+  actionBusy = false,
+  canMoveUp = false,
+  canMoveDown = false,
+  onStartOnCourt,
+  onReturnToQueue,
+  onSkip,
+  onMoveUp,
+  onMoveDown,
+  onComplete,
 }: {
   match: Match;
   isHost: boolean;
   currentUserId: string;
+  oopPosition?: number;
+  showRoundBadge?: boolean;
+  conflicts?: MatchConflictInfo;
+  availableCourts?: number[];
+  compactScoreEntry?: boolean;
+  actionBusy?: boolean;
+  canMoveUp?: boolean;
+  canMoveDown?: boolean;
+  onStartOnCourt?: (match: Match, court: number) => Promise<void> | void;
+  onReturnToQueue?: (match: Match) => Promise<void> | void;
+  onSkip?: (match: Match) => Promise<void> | void;
+  onMoveUp?: (match: Match) => Promise<void> | void;
+  onMoveDown?: (match: Match) => Promise<void> | void;
+  onComplete?: (match: Match, score: MatchScore) => Promise<void>;
 }) {
   const sportMeta = SPORT_META[match.sport];
   const preset =
@@ -41,13 +83,45 @@ export function MatchCard({
   const [sets, setSets] = useState<SetScore[]>(() => createInitialSets(match));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [scoreExpanded, setScoreExpanded] = useState<boolean>(
+    !compactScoreEntry || match.status === 'in_progress'
+  );
+
+  const preferredStartCourt =
+    availableCourts && availableCourts.length > 0
+      ? availableCourts.includes(match.court)
+        ? match.court
+        : availableCourts[0]
+      : match.court;
+  const [selectedCourt, setSelectedCourt] = useState<number>(preferredStartCourt);
 
   useEffect(() => {
     setSets(createInitialSets(match));
     setError(null);
   }, [match.id, match.status, match.updatedAt]);
 
+  useEffect(() => {
+    setSelectedCourt(preferredStartCourt);
+  }, [preferredStartCourt]);
+
+  useEffect(() => {
+    if (match.status === 'in_progress' || !compactScoreEntry) {
+      setScoreExpanded(true);
+    }
+  }, [match.status, compactScoreEntry]);
+
   const isCompleted = match.status === 'completed';
+  const isInProgress = match.status === 'in_progress';
+  const isScheduled = match.status === 'scheduled';
+  const hasConflict = Boolean(conflicts?.hasConflict);
+  const busyFlag = saving || actionBusy;
+
+  const canStartNow =
+    isScheduled &&
+    Boolean(onStartOnCourt) &&
+    !hasConflict &&
+    availableCourts !== undefined &&
+    availableCourts.length > 0;
 
   function updateSetValue(index: number, side: 'a' | 'b', raw: string) {
     const cleaned = raw.replace(/\D/g, '');
@@ -78,7 +152,11 @@ export function MatchCard({
     setSaving(true);
     setError(null);
     try {
-      await submitMatchScore(match.id, result.score, currentUserId);
+      if (onComplete) {
+        await onComplete(match, result.score);
+      } else {
+        await submitMatchScore(match.id, result.score, currentUserId);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save score.');
     } finally {
@@ -111,47 +189,112 @@ export function MatchCard({
   const teamAWon = isCompleted && match.score?.winner === 'A';
   const teamBWon = isCompleted && match.score?.winner === 'B';
 
+  const conflictSummary = conflicts?.busyPlayers
+    .map((bp) => `${bp.playerName} (${sportMeta.venueUnit} ${bp.court})`)
+    .join(', ');
+
   return (
     <div
       className={`rounded-2xl border bg-white p-3.5 shadow-xs transition ${
-        isCompleted ? 'border-emerald-200 bg-emerald-50/20' : 'border-slate-200'
+        isCompleted
+          ? 'border-emerald-200 bg-emerald-50/20'
+          : isInProgress
+          ? 'border-sky-400 bg-sky-50/25 ring-1 ring-sky-200'
+          : hasConflict
+          ? 'border-amber-300 bg-amber-50/20'
+          : 'border-slate-200'
       }`}
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="rounded-lg bg-slate-900 px-2 py-0.5 text-[11px] font-bold text-white">
+          {oopPosition !== undefined && isScheduled && (
+            <span className="rounded-lg bg-emerald-50 px-2 py-0.5 text-[11px] font-extrabold text-emerald-800 ring-1 ring-emerald-200">
+              #{oopPosition}
+            </span>
+          )}
+          <span
+            className={`rounded-lg px-2 py-0.5 text-[11px] font-bold text-white ${
+              isInProgress ? 'bg-sky-600' : 'bg-slate-900'
+            }`}
+          >
             {sportMeta.venueUnit} {match.court}
           </span>
+          {showRoundBadge && (
+            <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+              R{match.round}
+            </span>
+          )}
           <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
-            {match.format === 'singles' ? '1v1 Singles' : '2v2 Doubles'}
+            {match.format === 'singles' ? '1v1' : '2v2'}
           </span>
+          {match.generationMode === 'manual' && (
+            <span className="rounded-lg bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-700">
+              Manual
+            </span>
+          )}
           {isCompleted ? (
             <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
               <CheckCircle2 className="h-3 w-3" />
               Final
             </span>
+          ) : isInProgress ? (
+            <span className="inline-flex items-center gap-1 rounded-lg bg-sky-100 px-2 py-0.5 text-[11px] font-bold text-sky-800">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-600" />
+              On {sportMeta.venueUnit}
+            </span>
+          ) : hasConflict ? (
+            <span className="inline-flex items-center gap-1 rounded-lg bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
+              <AlertTriangle className="h-3 w-3" />
+              Waiting
+            </span>
+          ) : availableCourts !== undefined ? (
+            <span className="rounded-lg bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+              Ready
+            </span>
           ) : (
             <span className="rounded-lg bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
-              Live / Pending
+              Pending
             </span>
           )}
         </div>
 
         {isHost && !isCompleted && (
-          <button
-            type="button"
-            onClick={handleDelete}
-            disabled={saving}
-            aria-label="Delete match"
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
-          >
-            <Trash2 className="h-4 w-4" />
-          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            {isInProgress && onReturnToQueue && (
+              <button
+                type="button"
+                onClick={() => onReturnToQueue(match)}
+                disabled={busyFlag}
+                title="Move back to queue"
+                aria-label="Return match to queue"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 disabled:opacity-40"
+              >
+                <Undo2 className="h-4 w-4" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={busyFlag}
+              aria-label="Delete match"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          </div>
         )}
       </div>
 
+      {/* Busy Player Conflict Banner */}
+      {isScheduled && hasConflict && conflictSummary && (
+        <div className="mt-2 flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-800">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+          <span className="truncate">Busy on court: {conflictSummary}</span>
+        </div>
+      )}
+
       {/* Matchup Header */}
-      <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 rounded-xl bg-slate-50 p-2.5">
+      <div className="mt-2.5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 rounded-xl bg-slate-50 p-2.5">
         <div className="min-w-0">
           <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
             Team A
@@ -183,6 +326,106 @@ export function MatchCard({
         </div>
       </div>
 
+      {/* Host Live Queue Controls (Scheduled Matches Only) */}
+      {isHost && isScheduled && (onStartOnCourt || onSkip || onMoveUp || onMoveDown || compactScoreEntry) && (
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {onStartOnCourt && (
+              <div className="inline-flex items-center">
+                {availableCourts && availableCourts.length > 1 && !hasConflict && (
+                  <select
+                    aria-label={`Select ${sportMeta.venueUnit.toLowerCase()} to start`}
+                    value={selectedCourt}
+                    onChange={(e) => setSelectedCourt(Number(e.target.value))}
+                    disabled={busyFlag}
+                    className="h-9 rounded-l-xl border border-r-0 border-sky-200 bg-sky-50 px-2 text-xs font-bold text-sky-900 focus:outline-none"
+                  >
+                    {availableCourts.map((c) => (
+                      <option key={c} value={c}>
+                        {sportMeta.venueUnit[0]}
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <button
+                  type="button"
+                  disabled={!canStartNow || busyFlag}
+                  onClick={() => onStartOnCourt(match, selectedCourt)}
+                  className={`inline-flex h-9 items-center gap-1.5 px-3 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                    availableCourts && availableCourts.length > 1 && !hasConflict
+                      ? 'rounded-r-xl bg-sky-600 text-white hover:bg-sky-700'
+                      : 'rounded-xl bg-sky-600 text-white hover:bg-sky-700'
+                  }`}
+                >
+                  <Play className="h-3.5 w-3.5 fill-current" />
+                  {hasConflict
+                    ? 'Player Busy'
+                    : availableCourts && availableCourts.length === 0
+                    ? 'All Full'
+                    : `Start · ${sportMeta.venueUnit} ${selectedCourt}`}
+                </button>
+              </div>
+            )}
+
+            {onSkip && match.generationMode !== 'manual' && (
+              <button
+                type="button"
+                disabled={busyFlag}
+                onClick={() => onSkip(match)}
+                title="Skip this match and auto-recalculate next Order of Play"
+                className="inline-flex h-9 items-center gap-1 rounded-xl border border-amber-200 bg-amber-50 px-2.5 text-xs font-bold text-amber-800 transition hover:bg-amber-100 disabled:opacity-45"
+              >
+                <SkipForward className="h-3.5 w-3.5" />
+                Skip
+              </button>
+            )}
+
+            {compactScoreEntry && (
+              <button
+                type="button"
+                onClick={() => setScoreExpanded((prev) => !prev)}
+                className={`inline-flex h-9 items-center gap-1 rounded-xl border px-2.5 text-xs font-bold transition ${
+                  scoreExpanded
+                    ? 'border-slate-900 bg-slate-900 text-white'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <ClipboardEdit className="h-3.5 w-3.5" />
+                Score
+              </button>
+            )}
+          </div>
+
+          {(onMoveUp || onMoveDown) && (
+            <div className="flex items-center gap-1">
+              {onMoveUp && (
+                <button
+                  type="button"
+                  disabled={!canMoveUp || busyFlag}
+                  onClick={() => onMoveUp(match)}
+                  aria-label="Move earlier in order of play"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 disabled:opacity-35"
+                >
+                  <ChevronUp className="h-4 w-4" />
+                </button>
+              )}
+              {onMoveDown && (
+                <button
+                  type="button"
+                  disabled={!canMoveDown || busyFlag}
+                  onClick={() => onMoveDown(match)}
+                  aria-label="Move later in order of play"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 disabled:opacity-35"
+                >
+                  <ChevronDown className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Completed Score View */}
       {isCompleted && match.score ? (
         <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-white px-3 py-2.5">
@@ -203,7 +446,7 @@ export function MatchCard({
             <button
               type="button"
               onClick={handleUnlock}
-              disabled={saving}
+              disabled={busyFlag}
               className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
             >
               <Unlock className="h-3.5 w-3.5" />
@@ -213,91 +456,95 @@ export function MatchCard({
         </div>
       ) : (
         /* Editable Score Entry */
-        <div className="mt-3 space-y-2.5">
-          {isHost ? (
-            <>
-              <div className="space-y-1.5">
-                {sets.map((s, idx) => (
-                  <div
-                    key={idx}
-                    className="grid grid-cols-[4.5rem_minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2"
-                  >
-                    <span className="text-[11px] font-semibold text-slate-500">
-                      {preset.mode === 'total'
-                        ? preset.unitLabel
-                        : `${preset.unitLabel} ${idx + 1}`}
-                    </span>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      aria-label={`Team A ${preset.unitLabel} ${idx + 1}`}
-                      value={s.a}
-                      onChange={(e) => updateSetValue(idx, 'a', e.target.value)}
-                      className="h-11 w-full rounded-xl border border-slate-300 bg-white px-2 text-center text-base font-bold text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
-                    />
-                    <span className="text-xs font-bold text-slate-400">:</span>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      aria-label={`Team B ${preset.unitLabel} ${idx + 1}`}
-                      value={s.b}
-                      onChange={(e) => updateSetValue(idx, 'b', e.target.value)}
-                      className="h-11 w-full rounded-xl border border-slate-300 bg-white px-2 text-center text-base font-bold text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
-                    />
-                  </div>
-                ))}
-              </div>
-
-              {preset.mode === 'sets' && preset.maxSets > 1 && (
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  {sets.length < preset.maxSets ? (
-                    <button
-                      type="button"
-                      onClick={addSetRow}
-                      className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:text-emerald-800"
+        (isInProgress || !compactScoreEntry || scoreExpanded || !isHost) && (
+          <div className="mt-3 space-y-2.5">
+            {isHost ? (
+              <>
+                <div className="space-y-1.5">
+                  {sets.map((s, idx) => (
+                    <div
+                      key={idx}
+                      className="grid grid-cols-[4.5rem_minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2"
                     >
-                      <Plus className="h-3.5 w-3.5" />
-                      Add {preset.unitLabel} {sets.length + 1}
-                    </button>
-                  ) : (
-                    <span />
-                  )}
-                  {sets.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={removeLastSetRow}
-                      className="font-semibold text-slate-500 hover:text-slate-700"
-                    >
-                      Remove last
-                    </button>
-                  )}
+                      <span className="text-[11px] font-semibold text-slate-500">
+                        {preset.mode === 'total'
+                          ? preset.unitLabel
+                          : `${preset.unitLabel} ${idx + 1}`}
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        aria-label={`Team A ${preset.unitLabel} ${idx + 1}`}
+                        value={s.a}
+                        onChange={(e) => updateSetValue(idx, 'a', e.target.value)}
+                        className="h-11 w-full rounded-xl border border-slate-300 bg-white px-2 text-center text-base font-bold text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
+                      />
+                      <span className="text-xs font-bold text-slate-400">:</span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        aria-label={`Team B ${preset.unitLabel} ${idx + 1}`}
+                        value={s.b}
+                        onChange={(e) => updateSetValue(idx, 'b', e.target.value)}
+                        className="h-11 w-full rounded-xl border border-slate-300 bg-white px-2 text-center text-base font-bold text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
+                      />
+                    </div>
+                  ))}
                 </div>
-              )}
 
-              {error && (
-                <p className="rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs font-medium text-rose-700">
-                  {error}
-                </p>
-              )}
+                {preset.mode === 'sets' && preset.maxSets > 1 && (
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    {sets.length < preset.maxSets ? (
+                      <button
+                        type="button"
+                        onClick={addSetRow}
+                        className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:text-emerald-800"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Add {preset.unitLabel} {sets.length + 1}
+                      </button>
+                    ) : (
+                      <span />
+                    )}
+                    {sets.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={removeLastSetRow}
+                        className="font-semibold text-slate-500 hover:text-slate-700"
+                      >
+                        Remove last
+                      </button>
+                    )}
+                  </div>
+                )}
 
-              <button
-                type="button"
-                onClick={handleSaveScore}
-                disabled={saving}
-                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-emerald-700 disabled:opacity-60"
-              >
-                <CheckCircle2 className="h-4 w-4" />
-                {saving ? 'Saving...' : 'Save / Complete Match'}
-              </button>
-            </>
-          ) : (
-            <p className="rounded-xl bg-slate-50 px-3 py-2 text-center text-xs text-slate-500">
-              Waiting for host to submit match score ({preset.label})
-            </p>
-          )}
-        </div>
+                {error && (
+                  <p className="rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs font-medium text-rose-700">
+                    {error}
+                  </p>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleSaveScore}
+                  disabled={busyFlag}
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-emerald-700 disabled:opacity-60"
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  {saving ? 'Saving...' : 'Save / Complete Match'}
+                </button>
+              </>
+            ) : (
+              <p className="rounded-xl bg-slate-50 px-3 py-2 text-center text-xs text-slate-500">
+                {isInProgress
+                  ? `Match currently live on ${sportMeta.venueUnit} ${match.court} (${preset.label})`
+                  : `Waiting for host to submit match score (${preset.label})`}
+              </p>
+            )}
+          </div>
+        )
       )}
     </div>
   );

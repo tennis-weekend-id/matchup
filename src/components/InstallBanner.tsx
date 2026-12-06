@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Download, MoreVertical, Share, Smartphone, X } from 'lucide-react';
+import { Download, MoreVertical, Share, X } from 'lucide-react';
+import { BrandLogo } from './BrandLogo';
 
 const DISMISS_KEY = 'matchup_install_banner_dismissed_v1';
 
@@ -84,12 +85,10 @@ export function InstallBanner({
       </button>
 
       <div className="flex items-start gap-3 pr-8">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-400">
-          <Smartphone className="h-5 w-5" />
-        </div>
+        <BrandLogo size="sm" className="ring-white/20" />
         <div className="min-w-0 flex-1">
           <h3 className="text-sm font-bold tracking-tight text-white">
-            Install MatchUp on your phone
+            Install MatchUp by Tennis Weekend
           </h3>
           <p className="mt-0.5 text-xs text-slate-300">
             Add to your home screen for full-screen court-side scoring and quick access.
