@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type SubmitEvent } from 'react';
 import {
   CheckCircle2,
   Link2,
@@ -127,7 +127,7 @@ export function PlayersPage() {
     });
   }, [directory, filter, search]);
 
-  async function handleAddGuest(e: FormEvent) {
+  async function handleAddGuest(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!user || !guestName.trim()) return;
     setSubmitting(true);

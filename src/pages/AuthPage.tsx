@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type SubmitEvent } from 'react';
 import { LogIn, UserPlus, Zap } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
 import { InstallBanner } from '../components/InstallBanner';
@@ -89,7 +89,7 @@ export function AuthPage() {
     }
   }
 
-  async function handleEmailSubmit(e: FormEvent) {
+  async function handleEmailSubmit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
     setOauthError(null);
@@ -108,7 +108,7 @@ export function AuthPage() {
     }
   }
 
-  async function handleGuestLogin(e: FormEvent) {
+  async function handleGuestLogin(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
     setOauthError(null);

@@ -74,7 +74,7 @@ export function InstallBanner({
   }
 
   return (
-    <div className="relative rounded-2xl border border-emerald-200 bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950 p-4 text-white shadow-sm">
+    <div className="relative rounded-2xl border border-emerald-200 bg-linear-to-br from-slate-900 via-slate-900 to-emerald-950 p-4 text-white shadow-sm">
       <button
         type="button"
         onClick={handleDismiss}

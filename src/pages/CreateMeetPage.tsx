@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type SubmitEvent } from 'react';
 import { Calendar, Clock, Sparkles } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { MaxPlayersSlider } from '../components/MaxPlayersSlider';
@@ -72,7 +72,7 @@ export function CreateMeetPage() {
     }
   }
 
-  async function handleSubmit(e: FormEvent) {
+  async function handleSubmit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!user || !profile) return;
 

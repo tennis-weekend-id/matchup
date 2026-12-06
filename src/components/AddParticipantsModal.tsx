@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type SubmitEvent } from 'react';
 import {
   Check,
   Search,
@@ -169,7 +169,7 @@ export function AddParticipantsModal({
     });
   }
 
-  async function handleCreateAndSelectGuest(e: FormEvent) {
+  async function handleCreateAndSelectGuest(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
     const cleaned = cleanDisplayName(newGuestName);
     if (!cleaned) return;

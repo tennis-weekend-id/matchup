@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type SubmitEvent } from 'react';
 import {
   Crown,
   Download,
@@ -170,7 +170,7 @@ export function MeetChatPanel({
     setError(null);
   }
 
-  async function handleSend(e: FormEvent) {
+  async function handleSend(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
     if (sending || encodingPhoto) return;
     if (!text.trim() && !encodedPhoto) return;

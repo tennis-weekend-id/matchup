@@ -121,7 +121,7 @@ export function ChatReadsProvider({ children }: { children: ReactNode }) {
   }, [meets, user, chatReads]);
 
   return (
-    <ChatReadsContext.Provider
+    <ChatReadsContext
       value={{
         meets,
         meetsLoading,
@@ -134,7 +134,7 @@ export function ChatReadsProvider({ children }: { children: ReactNode }) {
       }}
     >
       {children}
-    </ChatReadsContext.Provider>
+    </ChatReadsContext>
   );
 }
 

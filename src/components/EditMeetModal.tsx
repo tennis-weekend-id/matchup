@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState, type SubmitEvent } from 'react';
 import { Calendar, Clock, Save, X } from 'lucide-react';
 import { MaxPlayersSlider } from './MaxPlayersSlider';
 import { RegisteredUserPicker } from './RegisteredUserPicker';
@@ -83,7 +83,7 @@ export function EditMeetModal({
     }
   }
 
-  async function handleSubmit(e: FormEvent) {
+  async function handleSubmit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
     setSaving(true);
     setError(null);

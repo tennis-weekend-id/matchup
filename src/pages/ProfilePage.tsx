@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type SubmitEvent } from 'react';
 import {
   Check,
   Link2,
@@ -89,7 +89,7 @@ export function ProfilePage() {
     }
   }
 
-  async function handleLinkByName(e: FormEvent) {
+  async function handleLinkByName(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!user || !profile || !legacyGuestName.trim()) return;
     setLinkBusy(true);
@@ -136,7 +136,7 @@ export function ProfilePage() {
     );
   }
 
-  async function handleSave(e: FormEvent) {
+  async function handleSave(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
     setSaving(true);
     setError(null);

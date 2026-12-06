@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type SubmitEvent } from 'react';
 import {
   ArrowLeft,
   Calendar,
@@ -387,7 +387,7 @@ export function MeetDetailPage() {
     }
   }
 
-  async function handleAddGuest(e: FormEvent) {
+  async function handleAddGuest(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!meet || !guestName.trim()) return;
     setBusy(true);
@@ -453,7 +453,7 @@ export function MeetDetailPage() {
     }
   }
 
-  async function handleAddCustomFlag(e: FormEvent, participantId: string) {
+  async function handleAddCustomFlag(e: SubmitEvent<HTMLFormElement>, participantId: string) {
     e.preventDefault();
     const cleaned = customFlagInput.trim();
     if (!cleaned) return;
