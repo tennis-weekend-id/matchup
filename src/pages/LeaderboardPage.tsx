@@ -1,20 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Award, Filter } from 'lucide-react';
 import { LeaderboardTable } from '../components/LeaderboardTable';
+import { useChatReads } from '../contexts/ChatReadsContext';
 import { buildGuestLinkMap } from '../lib/guestIdentity';
-import { computeLeaderboard } from '../lib/leaderboard';
+import {
+  computeLeaderboard,
+  filterMatchesBySeason,
+  getCurrentSeasonYear,
+} from '../lib/leaderboard';
 import { subscribeCompletedMatches } from '../lib/matchService';
-import { subscribeMeets } from '../lib/meetService';
 import {
   subscribeGuests,
   subscribeRegisteredUsers,
 } from '../lib/playerService';
 import { SPORTS, SPORT_META } from '../lib/sports';
-import type { GuestPlayer, Match, Meet, Sport, UserProfile } from '../types';
+import type { GuestPlayer, Match, Sport, UserProfile } from '../types';
 
 export function LeaderboardPage() {
+  const { meets } = useChatReads();
   const [matches, setMatches] = useState<Match[]>([]);
-  const [meets, setMeets] = useState<Meet[]>([]);
   const [guests, setGuests] = useState<GuestPlayer[]>([]);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(true);
@@ -23,6 +27,34 @@ export function LeaderboardPage() {
   const [selectedMeetId, setSelectedMeetId] = useState<string>('');
   const [includeGuests, setIncludeGuests] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+
+  const currentSeasonYear = getCurrentSeasonYear();
+
+  const meetDateById = useMemo(
+    () => new Map(meets.map((m) => [m.id, m.date])),
+    [meets]
+  );
+
+  const seasonMeets = useMemo(
+    () =>
+      meets.filter((m) => {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(m.date)) {
+          return Number(m.date.slice(0, 4)) === currentSeasonYear;
+        }
+        return new Date(m.startsAtMs).getFullYear() === currentSeasonYear;
+      }),
+    [meets, currentSeasonYear]
+  );
+
+  useEffect(() => {
+    if (seasonMeets.length > 0) {
+      setSelectedMeetId((prev) =>
+        seasonMeets.some((m) => m.id === prev) ? prev : seasonMeets[0].id
+      );
+    } else {
+      setSelectedMeetId('');
+    }
+  }, [seasonMeets]);
 
   useEffect(() => {
     const unsubMatches = subscribeCompletedMatches(
@@ -35,17 +67,10 @@ export function LeaderboardPage() {
         setLoading(false);
       }
     );
-    const unsubMeets = subscribeMeets((list) => {
-      setMeets(list);
-      if (list.length > 0) {
-        setSelectedMeetId((prev) => prev || list[0].id);
-      }
-    });
     const unsubGuests = subscribeGuests(setGuests, () => {});
     const unsubUsers = subscribeRegisteredUsers(setUsers, () => {});
     return () => {
       unsubMatches();
-      unsubMeets();
       unsubGuests();
       unsubUsers();
     };
@@ -56,12 +81,17 @@ export function LeaderboardPage() {
     [guests, users]
   );
 
+  const seasonMatches = useMemo(
+    () => filterMatchesBySeason(matches, currentSeasonYear, meetDateById),
+    [matches, currentSeasonYear, meetDateById]
+  );
+
   const scopedMatches = useMemo(() => {
     if (scope === 'meet' && selectedMeetId) {
-      return matches.filter((m) => m.meetId === selectedMeetId);
+      return seasonMatches.filter((m) => m.meetId === selectedMeetId);
     }
-    return matches;
-  }, [matches, scope, selectedMeetId]);
+    return seasonMatches;
+  }, [seasonMatches, scope, selectedMeetId]);
 
   const rows = useMemo(
     () =>
@@ -81,11 +111,16 @@ export function LeaderboardPage() {
     <div className="mx-auto max-w-lg space-y-4 px-4 pb-24 pt-4">
       <header className="flex items-center justify-between gap-2">
         <div>
-          <h1 className="text-xl font-black tracking-tight text-slate-900">
-            Leaderboard
-          </h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl font-black tracking-tight text-slate-900">
+              Leaderboard
+            </h1>
+            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">
+              Season {currentSeasonYear}
+            </span>
+          </div>
           <p className="text-xs text-slate-500">
-            Ranked by Win Rate % → Wins → Differential (+/-)
+            {currentSeasonYear} Season (Jan 1 – Dec 31) · Win % → Wins → Diff
           </p>
         </div>
         <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
@@ -129,10 +164,10 @@ export function LeaderboardPage() {
             onChange={(e) => setSelectedMeetId(e.target.value)}
             className="mt-1 h-11 w-full rounded-2xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-900"
           >
-            {meets.length === 0 ? (
-              <option value="">No meets available</option>
+            {seasonMeets.length === 0 ? (
+              <option value="">No {currentSeasonYear} meets available</option>
             ) : (
-              meets.map((m) => (
+              seasonMeets.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.title} ({m.date})
                 </option>
@@ -204,7 +239,7 @@ export function LeaderboardPage() {
         <LeaderboardTable
           rows={rows}
           showSportBadge={sportFilter === 'all'}
-          emptyMessage="No completed matches for this filter yet."
+          emptyMessage={`No completed matches in Season ${currentSeasonYear} for this filter yet.`}
         />
       )}
     </div>

@@ -1,8 +1,11 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Calendar, Clock, Sparkles, Users } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { RegisteredUserPicker } from '../components/RegisteredUserPicker';
+import { VenueField } from '../components/VenueField';
 import { useAuth } from '../contexts/AuthContext';
-import { createMeet } from '../lib/meetService';
+import { createMeet, type ParticipantInput } from '../lib/meetService';
+import { subscribeRegisteredUsers } from '../lib/playerService';
 import {
   DURATION_HOURS,
   SPORTS,
@@ -12,7 +15,8 @@ import {
   getDefaultPresetForSport,
   getPresetsForSport,
 } from '../lib/sports';
-import type { ScoringPresetId, Sport } from '../types';
+import { findVenueByName, usesVenueDropdown } from '../lib/venues';
+import type { ScoringPresetId, Sport, UserProfile } from '../types';
 
 function todayIsoDate(): string {
   const now = new Date();
@@ -28,9 +32,9 @@ export function CreateMeetPage() {
 
   const [title, setTitle] = useState('');
   const [clubName, setClubName] = useState('');
-  const [sport, setSport] = useState<Sport>('padel');
+  const [sport, setSport] = useState<Sport>('tennis');
   const [scoringPresetId, setScoringPresetId] = useState<ScoringPresetId>(
-    getDefaultPresetForSport('padel')
+    getDefaultPresetForSport('tennis')
   );
   const [padelGoldenPoint, setPadelGoldenPoint] = useState(true);
   const [padelTiebreak, setPadelTiebreak] = useState(true);
@@ -40,14 +44,31 @@ export function CreateMeetPage() {
   const [durationHours, setDurationHours] = useState<1 | 2 | 3 | 4>(2);
   const [maxPlayers, setMaxPlayers] = useState<number>(8);
   const [autoJoinHost, setAutoJoinHost] = useState(true);
+  const [registeredUsers, setRegisteredUsers] = useState<UserProfile[]>([]);
+  const [initialParticipants, setInitialParticipants] = useState<
+    ParticipantInput[]
+  >([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    return subscribeRegisteredUsers(setRegisteredUsers, () => {});
+  }, []);
+
   const presets = getPresetsForSport(sport);
+  const padelMeta = SPORT_META.padel;
+
+  const hostExcludeSet = useMemo(
+    () => (user?.uid ? new Set([user.uid]) : new Set<string>()),
+    [user?.uid]
+  );
 
   function handleSportChange(nextSport: Sport) {
     setSport(nextSport);
     setScoringPresetId(getDefaultPresetForSport(nextSport));
+    if (usesVenueDropdown(nextSport) && !findVenueByName(nextSport, clubName)) {
+      setClubName('');
+    }
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -71,6 +92,7 @@ export function CreateMeetPage() {
           durationHours,
           maxPlayers,
           autoJoinHost,
+          initialParticipants,
         },
         { uid: user.uid, displayName: profile.displayName }
       );
@@ -123,10 +145,14 @@ export function CreateMeetPage() {
         {/* Meet Info */}
         <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
           <div>
-            <label className="text-xs font-semibold text-slate-700">
+            <label
+              htmlFor="create-meet-title"
+              className="text-xs font-semibold text-slate-700"
+            >
               Meet Title
             </label>
             <input
+              id="create-meet-title"
               type="text"
               required
               value={title}
@@ -136,19 +162,12 @@ export function CreateMeetPage() {
             />
           </div>
 
-          <div>
-            <label className="text-xs font-semibold text-slate-700">
-              Club / Venue Name
-            </label>
-            <input
-              type="text"
-              required
-              value={clubName}
-              onChange={(e) => setClubName(e.target.value)}
-              placeholder="e.g. Senayan Padel & Racquet Club"
-              className="mt-1 h-11 w-full rounded-xl border border-slate-300 px-3 text-sm font-medium focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
-            />
-          </div>
+          <VenueField
+            sport={sport}
+            value={clubName}
+            onChange={setClubName}
+            idPrefix="create-venue"
+          />
         </section>
 
         {/* Strict Whole-Hour Schedule */}
@@ -250,7 +269,7 @@ export function CreateMeetPage() {
           </div>
 
           {sport === 'padel' && (
-            <div className="space-y-2 rounded-xl bg-sky-50/70 p-3">
+            <div className={`space-y-2 rounded-xl p-3 ${padelMeta.softSurfaceClass}`}>
               {scoringPresetId === 'pad_americano' ? (
                 <div>
                   <label className="text-xs font-semibold text-slate-700">
@@ -264,7 +283,7 @@ export function CreateMeetPage() {
                         onClick={() => setPadelTargetPoints(pts)}
                         className={`min-h-[40px] rounded-lg border text-xs font-bold ${
                           padelTargetPoints === pts
-                            ? 'border-sky-600 bg-sky-600 text-white'
+                            ? padelMeta.activeOptionClass
                             : 'border-slate-200 bg-white text-slate-700'
                         }`}
                       >
@@ -280,7 +299,7 @@ export function CreateMeetPage() {
                       type="checkbox"
                       checked={padelGoldenPoint}
                       onChange={(e) => setPadelGoldenPoint(e.target.checked)}
-                      className="h-4 w-4 rounded border-slate-300 text-sky-600"
+                      className={`h-4 w-4 rounded border-slate-300 ${padelMeta.checkboxClass}`}
                     />
                     Golden Point
                   </label>
@@ -289,7 +308,7 @@ export function CreateMeetPage() {
                       type="checkbox"
                       checked={padelTiebreak}
                       onChange={(e) => setPadelTiebreak(e.target.checked)}
-                      className="h-4 w-4 rounded border-slate-300 text-sky-600"
+                      className={`h-4 w-4 rounded border-slate-300 ${padelMeta.checkboxClass}`}
                     />
                     Tiebreak at 6-6
                   </label>
@@ -334,6 +353,21 @@ export function CreateMeetPage() {
             />
             Add me to the player roster automatically
           </label>
+        </section>
+
+        {/* Pre-Add Registered Players */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+          <RegisteredUserPicker
+            mode="select"
+            users={registeredUsers}
+            excludeIds={hostExcludeSet}
+            selected={initialParticipants}
+            onChange={setInitialParticipants}
+            maxPlayers={maxPlayers}
+            baseParticipantCount={autoJoinHost ? 1 : 0}
+            title="Add Registered Players (Optional)"
+            subtitle="Add registered users straight to the roster without them needing to join."
+          />
         </section>
 
         {error && (

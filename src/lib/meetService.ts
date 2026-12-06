@@ -2,6 +2,7 @@ import {
   addDoc,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDocs,
   onSnapshot,
@@ -14,9 +15,11 @@ import {
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { buildGuestId, cleanDisplayName } from './guestIdentity';
+import { toggleFlagInList } from './participantFlags';
 import { createOrGetGuest } from './playerService';
 import { buildStartsAtMs } from './sports';
 import type {
+  Match,
   Meet,
   MeetStatus,
   Participant,
@@ -24,7 +27,13 @@ import type {
   Sport,
 } from '../types';
 
-export interface CreateMeetInput {
+export interface ParticipantInput {
+  id: string;
+  displayName: string;
+  isGuestWalkIn: boolean;
+}
+
+export interface MeetEditableFields {
   title: string;
   clubName: string;
   sport: Sport;
@@ -36,7 +45,96 @@ export interface CreateMeetInput {
   startHour: number;
   durationHours: 1 | 2 | 3 | 4;
   maxPlayers: number;
+}
+
+export interface CreateMeetInput extends MeetEditableFields {
   autoJoinHost: boolean;
+  initialParticipants?: ParticipantInput[];
+}
+
+export type UpdateMeetInput = MeetEditableFields;
+
+export interface ValidatedMeetFields {
+  title: string;
+  clubName: string;
+  startHour: number;
+  durationHours: 1 | 2 | 3 | 4;
+  maxPlayers: number;
+  startsAtMs: number;
+}
+
+export function validateMeetFields(
+  input: Pick<
+    MeetEditableFields,
+    'title' | 'clubName' | 'date' | 'startHour' | 'durationHours' | 'maxPlayers'
+  >
+): ValidatedMeetFields {
+  const title = input.title.trim();
+  const clubName = input.clubName.trim();
+  if (!title) throw new Error('Meet title is required.');
+  if (!clubName) throw new Error('Club or venue name is required.');
+  if (!input.date || !/^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
+    throw new Error('A valid meet date is required.');
+  }
+
+  const startHour = Math.trunc(input.startHour);
+  if (!Number.isInteger(startHour) || startHour < 0 || startHour > 23) {
+    throw new Error('Start time must be a whole hour between 00:00 and 23:00.');
+  }
+
+  const durationHours = input.durationHours;
+  if (![1, 2, 3, 4].includes(durationHours)) {
+    throw new Error('Duration must be 1, 2, 3, or 4 hours.');
+  }
+
+  const maxPlayers = Math.trunc(input.maxPlayers);
+  if (maxPlayers < 2 || maxPlayers > 32) {
+    throw new Error('Max player capacity must be between 2 and 32.');
+  }
+
+  return {
+    title,
+    clubName,
+    startHour,
+    durationHours,
+    maxPlayers,
+    startsAtMs: buildStartsAtMs(input.date, startHour),
+  };
+}
+
+export function buildInitialParticipants(
+  host: { uid: string; displayName: string },
+  autoJoinHost: boolean,
+  initialParticipants: ParticipantInput[] = [],
+  now = Date.now()
+): Participant[] {
+  const result: Participant[] = [];
+  const seenIds = new Set<string>();
+
+  if (autoJoinHost && host.uid) {
+    const cleanedHost = cleanDisplayName(host.displayName) || 'Host';
+    seenIds.add(host.uid);
+    result.push({
+      id: host.uid,
+      displayName: cleanedHost,
+      isGuestWalkIn: false,
+      joinedAt: now,
+    });
+  }
+
+  for (const item of initialParticipants) {
+    const cleanedName = cleanDisplayName(item.displayName);
+    if (!item.id || !cleanedName || seenIds.has(item.id)) continue;
+    seenIds.add(item.id);
+    result.push({
+      id: item.id,
+      displayName: cleanedName,
+      isGuestWalkIn: Boolean(item.isGuestWalkIn),
+      joinedAt: now + result.length,
+    });
+  }
+
+  return result;
 }
 
 export function splitRoster(meet: Pick<Meet, 'participants' | 'maxPlayers'>): {
@@ -104,36 +202,18 @@ export async function createMeet(
 ): Promise<string> {
   if (!db) throw new Error('Firestore is not configured.');
 
-  const title = input.title.trim();
-  const clubName = input.clubName.trim();
-  if (!title) throw new Error('Meet title is required.');
-  if (!clubName) throw new Error('Club or venue name is required.');
-
-  const startHour = Math.trunc(input.startHour);
-  if (!Number.isInteger(startHour) || startHour < 0 || startHour > 23) {
-    throw new Error('Start time must be a whole hour between 00:00 and 23:00.');
-  }
-
-  const maxPlayers = Math.trunc(input.maxPlayers);
-  if (maxPlayers < 2 || maxPlayers > 32) {
-    throw new Error('Max player capacity must be between 2 and 32.');
-  }
-
+  const validated = validateMeetFields(input);
   const now = Date.now();
-  const initialParticipants: Participant[] = input.autoJoinHost
-    ? [
-        {
-          id: host.uid,
-          displayName: host.displayName,
-          isGuestWalkIn: false,
-          joinedAt: now,
-        },
-      ]
-    : [];
+  const initialParticipants = buildInitialParticipants(
+    host,
+    input.autoJoinHost,
+    input.initialParticipants,
+    now
+  );
 
   const payload: Omit<Meet, 'id'> = {
-    title,
-    clubName,
+    title: validated.title,
+    clubName: validated.clubName,
     sport: input.sport,
     scoringPresetId: input.scoringPresetId,
     ...(input.sport === 'padel'
@@ -144,10 +224,10 @@ export async function createMeet(
         }
       : {}),
     date: input.date,
-    startHour,
-    durationHours: input.durationHours,
-    startsAtMs: buildStartsAtMs(input.date, startHour),
-    maxPlayers,
+    startHour: validated.startHour,
+    durationHours: validated.durationHours,
+    startsAtMs: validated.startsAtMs,
+    maxPlayers: validated.maxPlayers,
     hostId: host.uid,
     hostName: host.displayName,
     status: 'upcoming',
@@ -159,6 +239,65 @@ export async function createMeet(
 
   const ref = await addDoc(collection(db, 'meets'), payload);
   return ref.id;
+}
+
+export async function updateMeet(
+  meetId: string,
+  input: UpdateMeetInput,
+  options?: { syncScheduledMatches?: boolean }
+): Promise<void> {
+  if (!db) throw new Error('Firestore is not configured.');
+  if (!meetId) throw new Error('Meet ID is required.');
+
+  const validated = validateMeetFields(input);
+  const now = Date.now();
+
+  const meetUpdates: Record<string, unknown> = {
+    title: validated.title,
+    clubName: validated.clubName,
+    sport: input.sport,
+    scoringPresetId: input.scoringPresetId,
+    date: input.date,
+    startHour: validated.startHour,
+    durationHours: validated.durationHours,
+    startsAtMs: validated.startsAtMs,
+    maxPlayers: validated.maxPlayers,
+    updatedAt: now,
+    ...(input.sport === 'padel'
+      ? {
+          padelGoldenPoint: Boolean(input.padelGoldenPoint),
+          padelTiebreak: Boolean(input.padelTiebreak),
+          padelTargetPoints: input.padelTargetPoints ?? 24,
+        }
+      : {
+          padelGoldenPoint: deleteField(),
+          padelTiebreak: deleteField(),
+          padelTargetPoints: deleteField(),
+        }),
+  };
+
+  const meetRef = doc(db, 'meets', meetId);
+
+  if (options?.syncScheduledMatches) {
+    const matchSnap = await getDocs(
+      query(collection(db, 'matches'), where('meetId', '==', meetId))
+    );
+    const batch = writeBatch(db);
+    batch.update(meetRef, meetUpdates);
+    matchSnap.docs.forEach((d) => {
+      const m = d.data() as Match;
+      if (m.status === 'scheduled') {
+        batch.update(d.ref, {
+          scoringPresetId: input.scoringPresetId,
+          updatedAt: now,
+        });
+      }
+    });
+    await batch.commit();
+    return;
+  }
+
+  await updateDoc(meetRef, meetUpdates);
 }
 
 export async function joinMeet(
@@ -213,12 +352,6 @@ export async function leaveMeet(meetId: string, uid: string): Promise<void> {
       updatedAt: Date.now(),
     });
   });
-}
-
-export interface ParticipantInput {
-  id: string;
-  displayName: string;
-  isGuestWalkIn: boolean;
 }
 
 export async function addParticipantToMeet(
@@ -364,6 +497,45 @@ export async function removeParticipant(
   await leaveMeet(meetId, participantId);
 }
 
+export async function toggleParticipantFlag(
+  meetId: string,
+  participantId: string,
+  flag: string
+): Promise<string[]> {
+  if (!db) throw new Error('Firestore is not configured.');
+  const firestore = db;
+  const meetRef = doc(firestore, 'meets', meetId);
+
+  return runTransaction(firestore, async (tx) => {
+    const snap = await tx.get(meetRef);
+    if (!snap.exists()) throw new Error('Meet not found.');
+    const meet = snap.data() as Omit<Meet, 'id'>;
+    let nextFlags: string[] = [];
+    let found = false;
+
+    const updated = (meet.participants ?? []).map((p) => {
+      if (p.id !== participantId) return p;
+      found = true;
+      nextFlags = toggleFlagInList(p.flags, flag);
+      return {
+        ...p,
+        flags: nextFlags,
+      };
+    });
+
+    if (!found) {
+      throw new Error('Participant not found in this meet.');
+    }
+
+    tx.update(meetRef, {
+      participants: updated,
+      updatedAt: Date.now(),
+    });
+
+    return nextFlags;
+  });
+}
+
 export async function updateMeetStatus(
   meetId: string,
   status: MeetStatus
@@ -377,15 +549,25 @@ export async function updateMeetStatus(
 
 export async function deleteMeet(meetId: string): Promise<void> {
   if (!db) throw new Error('Firestore is not configured.');
-  const matchSnap = await getDocs(
-    query(collection(db, 'matches'), where('meetId', '==', meetId))
-  );
-  const batch = writeBatch(db);
-  matchSnap.docs.forEach((d) => batch.delete(d.ref));
-  batch.delete(doc(db, 'meets', meetId));
-  await batch.commit();
-  // Ensure deleteDoc fallback if batch only had meet
-  if (matchSnap.empty) {
+  const [matchSnap, messageSnap] = await Promise.all([
+    getDocs(query(collection(db, 'matches'), where('meetId', '==', meetId))),
+    getDocs(collection(db, 'meets', meetId, 'messages')).catch(() => null),
+  ]);
+
+  const refs = [
+    ...matchSnap.docs.map((d) => d.ref),
+    ...(messageSnap ? messageSnap.docs.map((d) => d.ref) : []),
+    doc(db, 'meets', meetId),
+  ];
+
+  // Firestore writeBatch supports up to 500 ops per commit
+  for (let i = 0; i < refs.length; i += 450) {
+    const batch = writeBatch(db);
+    refs.slice(i, i + 450).forEach((ref) => batch.delete(ref));
+    await batch.commit();
+  }
+
+  if (refs.length === 1) {
     await deleteDoc(doc(db, 'meets', meetId)).catch(() => {});
   }
 }

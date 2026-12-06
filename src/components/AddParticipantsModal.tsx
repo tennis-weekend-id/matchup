@@ -49,7 +49,7 @@ export function AddParticipantsModal({
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [guests, setGuests] = useState<GuestPlayer[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState<PickerFilter>('all');
+  const [filter, setFilter] = useState<PickerFilter>('registered');
   const [search, setSearch] = useState('');
   const [newGuestName, setNewGuestName] = useState('');
   const [selectedMap, setSelectedMap] = useState<

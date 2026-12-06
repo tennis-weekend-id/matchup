@@ -2,61 +2,118 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   ArrowLeft,
   Calendar,
+  Check,
   Clock,
   Crown,
+  Flag,
   MapPin,
+  MessageCircle,
+  Pencil,
+  Plus,
   Sparkles,
   Trash2,
+  UserCheck,
   UserMinus,
   UserPlus,
   Users,
 } from 'lucide-react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AddParticipantsModal } from '../components/AddParticipantsModal';
+import { EditMeetModal } from '../components/EditMeetModal';
 import { LeaderboardTable } from '../components/LeaderboardTable';
 import { MatchCard } from '../components/MatchCard';
 import { MatchGeneratorModal } from '../components/MatchGeneratorModal';
+import { MeetChatPanel } from '../components/MeetChatPanel';
+import { RegisteredUserPicker } from '../components/RegisteredUserPicker';
 import { SportBadge } from '../components/SportBadge';
 import { useAuth } from '../contexts/AuthContext';
+import { useChatReads } from '../contexts/ChatReadsContext';
 import { buildGuestLinkMap } from '../lib/guestIdentity';
 import { computeLeaderboard } from '../lib/leaderboard';
 import { subscribeMeetMatches } from '../lib/matchService';
 import {
   addGuestParticipant,
+  addParticipantToMeet,
   deleteMeet,
   joinMeet,
   leaveMeet,
   removeParticipant,
   splitRoster,
   subscribeMeet,
+  toggleParticipantFlag,
   updateMeetStatus,
+  type ParticipantInput,
 } from '../lib/meetService';
+import {
+  MAX_CUSTOM_FLAG_LENGTH,
+  PAID_FLAG_ID,
+  PRESET_PARTICIPANT_FLAGS,
+  countPaidParticipants,
+  getFlagDisplay,
+  hasParticipantFlag,
+} from '../lib/participantFlags';
 import {
   subscribeGuests,
   subscribeRegisteredUsers,
 } from '../lib/playerService';
-import { formatTimeRange, getScoringPreset } from '../lib/sports';
-import type { GuestPlayer, Match, Meet, MeetStatus, UserProfile } from '../types';
+import { SPORT_META, formatTimeRange, getScoringPreset } from '../lib/sports';
+import type {
+  GuestPlayer,
+  Match,
+  Meet,
+  MeetStatus,
+  Participant,
+  UserProfile,
+} from '../types';
+
+type DetailTab = 'roster' | 'matches' | 'standings' | 'chat';
 
 export function MeetDetailPage() {
   const { meetId } = useParams<{ meetId: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { user, profile } = useAuth();
+  const { isMeetUnread } = useChatReads();
 
   const [meet, setMeet] = useState<Meet | null>(null);
   const [matches, setMatches] = useState<Match[]>([]);
   const [guests, setGuests] = useState<GuestPlayer[]>([]);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'roster' | 'matches' | 'standings'>(
-    'roster'
-  );
+  const [activeTab, setActiveTab] = useState<DetailTab>(() => {
+    const param = searchParams.get('tab');
+    if (
+      param === 'roster' ||
+      param === 'matches' ||
+      param === 'standings' ||
+      param === 'chat'
+    ) {
+      return param;
+    }
+    return 'roster';
+  });
   const [guestName, setGuestName] = useState('');
   const [busy, setBusy] = useState(false);
+  const [flagBusyId, setFlagBusyId] = useState<string | null>(null);
+  const [openFlagTrayId, setOpenFlagTrayId] = useState<string | null>(null);
+  const [customFlagInput, setCustomFlagInput] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showGenerator, setShowGenerator] = useState(false);
   const [showPlayerPicker, setShowPlayerPicker] = useState(false);
+  const [showEditMeet, setShowEditMeet] = useState(false);
+
+  useEffect(() => {
+    const param = searchParams.get('tab');
+    if (
+      param === 'roster' ||
+      param === 'matches' ||
+      param === 'standings' ||
+      param === 'chat'
+    ) {
+      setActiveTab(param);
+    }
+  }, [searchParams]);
 
   useEffect(() => {
     if (!meetId) return;
@@ -89,6 +146,20 @@ export function MeetDetailPage() {
     [meet]
   );
 
+  const joinedIdSet = useMemo(
+    () => new Set(joined.map((p) => p.id)),
+    [joined]
+  );
+  const waitlistIdSet = useMemo(
+    () => new Set(waitlist.map((p) => p.id)),
+    [waitlist]
+  );
+
+  const paidJoinedCount = useMemo(
+    () => countPaidParticipants(joined),
+    [joined]
+  );
+
   const matchesByRound = useMemo(() => {
     const grouped = new Map<number, Match[]>();
     for (const m of matches) {
@@ -104,6 +175,11 @@ export function MeetDetailPage() {
     [matches]
   );
 
+  const scheduledMatchCount = useMemo(
+    () => matches.filter((m) => m.status === 'scheduled').length,
+    [matches]
+  );
+
   const guestLinks = useMemo(
     () => buildGuestLinkMap(guests, users),
     [guests, users]
@@ -113,6 +189,15 @@ export function MeetDetailPage() {
     () => computeLeaderboard(matches, 'all', { guestLinks }),
     [matches, guestLinks]
   );
+
+  function selectTab(nextTab: DetailTab) {
+    setActiveTab(nextTab);
+    if (nextTab === 'chat') {
+      setSearchParams({ tab: 'chat' }, { replace: true });
+    } else if (searchParams.has('tab')) {
+      setSearchParams({}, { replace: true });
+    }
+  }
 
   if (loading) {
     return (
@@ -138,9 +223,11 @@ export function MeetDetailPage() {
 
   const isHost = user?.uid === meet.hostId;
   const preset = getScoringPreset(meet.scoringPresetId);
+  const padelMeta = SPORT_META.padel;
   const isJoined = joined.some((p) => p.id === user?.uid);
   const waitlistIdx = waitlist.findIndex((p) => p.id === user?.uid);
   const isWaitlisted = waitlistIdx !== -1;
+  const hasUnreadChat = activeTab !== 'chat' && isMeetUnread(meet);
 
   async function handleJoinOrLeave() {
     if (!user || !profile || !meet) return;
@@ -159,6 +246,30 @@ export function MeetDetailPage() {
       setError(err instanceof Error ? err.message : 'Failed to update roster.');
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleQuickAddRegistered(participant: ParticipantInput) {
+    if (!meet) return;
+    setError(null);
+    setNotice(null);
+    try {
+      const outcome = await addParticipantToMeet(meet.id, participant);
+      if (outcome === 'already') {
+        setNotice(`"${participant.displayName}" is already in this meet.`);
+      } else if (outcome === 'waitlist') {
+        setNotice(
+          `Added registered player "${participant.displayName}" to waitlist.`
+        );
+      } else {
+        setNotice(
+          `Added registered player "${participant.displayName}" to active roster.`
+        );
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to add registered player.'
+      );
     }
   }
 
@@ -213,6 +324,29 @@ export function MeetDetailPage() {
     }
   }
 
+  async function handleToggleFlag(participantId: string, flag: string) {
+    if (!meet || !flag.trim()) return;
+    setFlagBusyId(participantId);
+    setError(null);
+    try {
+      await toggleParticipantFlag(meet.id, participantId, flag);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to update player flag.'
+      );
+    } finally {
+      setFlagBusyId(null);
+    }
+  }
+
+  async function handleAddCustomFlag(e: FormEvent, participantId: string) {
+    e.preventDefault();
+    const cleaned = customFlagInput.trim();
+    if (!cleaned) return;
+    await handleToggleFlag(participantId, cleaned);
+    setCustomFlagInput('');
+  }
+
   async function handleStatusChange(status: MeetStatus) {
     if (!meet) return;
     try {
@@ -233,6 +367,202 @@ export function MeetDetailPage() {
     }
   }
 
+  function renderParticipantRow(
+    p: Participant,
+    badgeLabel: string,
+    isWaitlistRow: boolean
+  ) {
+    const isPaid = hasParticipantFlag(p, PAID_FLAG_ID);
+    const activeFlags = p.flags ?? [];
+    const flagTrayOpen = openFlagTrayId === p.id;
+    const isUpdatingFlags = flagBusyId === p.id;
+
+    return (
+      <li key={p.id} className="px-4 py-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 items-start gap-2.5">
+            <span
+              className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                isWaitlistRow
+                  ? 'bg-amber-100 text-amber-800'
+                  : 'bg-emerald-100 text-emerald-800'
+              }`}
+            >
+              {badgeLabel}
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="truncate text-sm font-semibold text-slate-900">
+                  {p.displayName}
+                </span>
+                {p.id === meet?.hostId && (
+                  <span className="inline-flex items-center gap-0.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                    <Crown className="h-2.5 w-2.5" />
+                    Host
+                  </span>
+                )}
+                {p.id === user?.uid && (
+                  <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                    You
+                  </span>
+                )}
+                {p.isGuestWalkIn ? (
+                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">
+                    Guest
+                  </span>
+                ) : (
+                  p.id !== user?.uid &&
+                  p.id !== meet?.hostId && (
+                    <span className="inline-flex items-center gap-0.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                      <UserCheck className="h-2.5 w-2.5 text-emerald-600" />
+                      Registered
+                    </span>
+                  )
+                )}
+              </div>
+
+              {/* Player Flags (visible to everyone) */}
+              {activeFlags.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {activeFlags.map((flag) => {
+                    const display = getFlagDisplay(flag);
+                    return (
+                      <span
+                        key={display.id}
+                        className={`inline-flex items-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[10px] font-extrabold ${display.badgeClass}`}
+                      >
+                        {display.id === PAID_FLAG_ID && (
+                          <Check className="h-2.5 w-2.5 stroke-[3]" />
+                        )}
+                        {display.label}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Host Controls: 1-tap PAID + Extra Flag tray + Remove */}
+          {isHost && (
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                disabled={isUpdatingFlags}
+                onClick={() => handleToggleFlag(p.id, PAID_FLAG_ID)}
+                aria-label={
+                  isPaid
+                    ? `Unmark ${p.displayName} as paid`
+                    : `Mark ${p.displayName} as paid`
+                }
+                className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-[10px] font-extrabold transition disabled:opacity-50 ${
+                  isPaid
+                    ? 'border-emerald-500 bg-emerald-600 text-white hover:bg-emerald-700'
+                    : 'border-slate-200 bg-white text-slate-500 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700'
+                }`}
+              >
+                {isPaid && <Check className="h-3 w-3 stroke-[3]" />}
+                PAID
+              </button>
+
+              <button
+                type="button"
+                disabled={isUpdatingFlags}
+                onClick={() => {
+                  setOpenFlagTrayId((prev) => (prev === p.id ? null : p.id));
+                  setCustomFlagInput('');
+                }}
+                aria-label={`Manage flags for ${p.displayName}`}
+                className={`flex h-8 w-8 items-center justify-center rounded-lg border transition ${
+                  flagTrayOpen
+                    ? 'border-slate-900 bg-slate-900 text-white'
+                    : 'border-slate-200 bg-white text-slate-400 hover:bg-slate-100 hover:text-slate-700'
+                }`}
+              >
+                <Flag className="h-3.5 w-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleRemovePlayer(p.id)}
+                disabled={busy}
+                aria-label={`Remove ${p.displayName}`}
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+              >
+                <UserMinus className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Expandable Flag Tray for Host */}
+        {isHost && flagTrayOpen && (
+          <div className="mt-2.5 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+            <div className="flex flex-wrap gap-1.5">
+              {PRESET_PARTICIPANT_FLAGS.map((presetFlag) => {
+                const active = hasParticipantFlag(p, presetFlag.id);
+                return (
+                  <button
+                    key={presetFlag.id}
+                    type="button"
+                    disabled={isUpdatingFlags}
+                    onClick={() => handleToggleFlag(p.id, presetFlag.id)}
+                    className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-bold transition disabled:opacity-50 ${
+                      active
+                        ? presetFlag.activeButtonClass
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {active && <Check className="h-3 w-3" />}
+                    {presetFlag.label}
+                  </button>
+                );
+              })}
+
+              {/* Custom flags currently on this player (tap to remove) */}
+              {activeFlags
+                .filter((f) => !getFlagDisplay(f).isPreset)
+                .map((custom) => (
+                  <button
+                    key={custom}
+                    type="button"
+                    disabled={isUpdatingFlags}
+                    onClick={() => handleToggleFlag(p.id, custom)}
+                    className="inline-flex h-7 items-center gap-1 rounded-lg border border-teal-300 bg-teal-600 px-2 text-[11px] font-bold text-white"
+                  >
+                    <span>{custom}</span>
+                    <span className="text-teal-200">×</span>
+                  </button>
+                ))}
+            </div>
+
+            <form
+              onSubmit={(e) => handleAddCustomFlag(e, p.id)}
+              className="flex gap-1.5"
+            >
+              <input
+                type="text"
+                maxLength={MAX_CUSTOM_FLAG_LENGTH}
+                value={customFlagInput}
+                onChange={(e) => setCustomFlagInput(e.target.value)}
+                placeholder="Custom flag (e.g. Need Racket)..."
+                className="h-8 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium focus:border-emerald-500 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={isUpdatingFlags || !customFlagInput.trim()}
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-slate-900 px-2.5 text-[11px] font-bold text-white disabled:opacity-40"
+              >
+                <Plus className="h-3 w-3" />
+                Add
+              </button>
+            </form>
+          </div>
+        )}
+      </li>
+    );
+  }
+
   return (
     <div className="mx-auto max-w-lg space-y-4 px-4 pb-24 pt-4">
       {/* Top Bar */}
@@ -246,7 +576,7 @@ export function MeetDetailPage() {
         </Link>
 
         {isHost && (
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <select
               aria-label="Meet status"
               value={meet.status}
@@ -257,6 +587,19 @@ export function MeetDetailPage() {
               <option value="live">Live</option>
               <option value="completed">Completed</option>
             </select>
+            <button
+              type="button"
+              onClick={() => {
+                setNotice(null);
+                setError(null);
+                setShowEditMeet(true);
+              }}
+              aria-label="Edit meet"
+              className="inline-flex h-10 items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              Edit
+            </button>
             <button
               type="button"
               onClick={handleDeleteMeet}
@@ -277,13 +620,17 @@ export function MeetDetailPage() {
             {preset?.label}
           </span>
           {meet.sport === 'padel' && meet.padelGoldenPoint && (
-            <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700">
+            <span
+              className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${padelMeta.softBadgeClass}`}
+            >
               Golden Point
             </span>
           )}
           {meet.sport === 'padel' &&
             meet.scoringPresetId === 'pad_americano' && (
-              <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700">
+              <span
+                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${padelMeta.softBadgeClass}`}
+              >
                 Target {meet.padelTargetPoints ?? 24} pts
               </span>
             )}
@@ -363,26 +710,34 @@ export function MeetDetailPage() {
         </div>
       )}
 
-      {/* Section Tabs */}
-      <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-slate-200/70 p-1">
+      {/* Section Tabs (4 tabs including Chat with Unread Red Dot) */}
+      <div className="grid grid-cols-4 gap-1 rounded-2xl bg-slate-200/70 p-1">
         {(
           [
             { id: 'roster', label: `Roster (${joined.length})` },
             { id: 'matches', label: `Matches (${matches.length})` },
             { id: 'standings', label: 'Standings' },
+            { id: 'chat', label: 'Chat' },
           ] as const
         ).map((tab) => (
           <button
             key={tab.id}
             type="button"
-            onClick={() => setActiveTab(tab.id)}
-            className={`min-h-[42px] rounded-xl text-xs font-bold transition ${
+            onClick={() => selectTab(tab.id)}
+            className={`relative flex min-h-[42px] items-center justify-center gap-1 rounded-xl px-1 text-[11px] font-bold transition ${
               activeTab === tab.id
                 ? 'bg-white text-slate-900 shadow-2xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            {tab.label}
+            {tab.id === 'chat' && <MessageCircle className="h-3.5 w-3.5" />}
+            <span className="truncate">{tab.label}</span>
+            {tab.id === 'chat' && hasUnreadChat && (
+              <span
+                aria-label="Unread chat messages"
+                className="h-2 w-2 shrink-0 rounded-full bg-rose-500"
+              />
+            )}
           </button>
         ))}
       </div>
@@ -391,7 +746,19 @@ export function MeetDetailPage() {
       {activeTab === 'roster' && (
         <div className="space-y-4">
           {isHost && (
-            <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-white p-3 shadow-2xs">
+            <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+              {/* 1-Tap Quick-Add Registered Users */}
+              <RegisteredUserPicker
+                mode="quick-add"
+                users={users}
+                existingJoinedIds={joinedIdSet}
+                existingWaitlistIds={waitlistIdSet}
+                onQuickAdd={handleQuickAddRegistered}
+                busy={busy}
+              />
+
+              <div className="h-px bg-slate-100" />
+
               <button
                 type="button"
                 onClick={() => {
@@ -399,10 +766,10 @@ export function MeetDetailPage() {
                   setError(null);
                   setShowPlayerPicker(true);
                 }}
-                className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white transition hover:bg-emerald-700"
+                className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100"
               >
                 <Users className="h-4 w-4" />
-                Add from Player List (Registered &amp; Guests)
+                Browse All Players &amp; Guests (Multi-Select)
               </button>
 
               <form onSubmit={handleAddGuest} className="flex gap-2">
@@ -410,15 +777,15 @@ export function MeetDetailPage() {
                   type="text"
                   value={guestName}
                   onChange={(e) => setGuestName(e.target.value)}
-                  placeholder="Quick add guest name (reuses same ID)..."
-                  className="h-11 min-w-0 flex-1 rounded-xl border border-slate-300 px-3 text-sm font-medium focus:border-emerald-500 focus:outline-none"
+                  placeholder="Quick add walk-in guest name..."
+                  className="h-10 min-w-0 flex-1 rounded-xl border border-slate-300 px-3 text-xs font-medium focus:border-emerald-500 focus:outline-none"
                 />
                 <button
                   type="submit"
                   disabled={busy || !guestName.trim()}
-                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-xs font-bold text-white disabled:opacity-50"
+                  className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-3 text-xs font-bold text-white disabled:opacity-50"
                 >
-                  <UserPlus className="h-4 w-4" />
+                  <UserPlus className="h-3.5 w-3.5" />
                   Add Guest
                 </button>
               </form>
@@ -427,8 +794,24 @@ export function MeetDetailPage() {
 
           {/* Joined Roster */}
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
-            <div className="border-b border-slate-100 bg-slate-50 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-slate-500">
-              Active Roster ({joined.length} / {meet.maxPlayers})
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 px-4 py-2.5">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Active Roster ({joined.length} / {meet.maxPlayers})
+              </span>
+              {joined.length > 0 && (
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                    paidJoinedCount === joined.length
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-slate-200/80 text-slate-700'
+                  }`}
+                >
+                  {paidJoinedCount === joined.length && (
+                    <Check className="h-3 w-3 stroke-[3]" />
+                  )}
+                  {paidJoinedCount}/{joined.length} PAID
+                </span>
+              )}
             </div>
             {joined.length === 0 ? (
               <p className="px-4 py-6 text-center text-xs text-slate-500">
@@ -436,53 +819,9 @@ export function MeetDetailPage() {
               </p>
             ) : (
               <ul className="divide-y divide-slate-100">
-                {joined.map((p, idx) => (
-                  <li
-                    key={p.id}
-                    className="flex items-center justify-between gap-2 px-4 py-3"
-                  >
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-xs font-bold text-emerald-800">
-                        {idx + 1}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="truncate text-sm font-semibold text-slate-900">
-                            {p.displayName}
-                          </span>
-                          {p.id === meet.hostId && (
-                            <span className="inline-flex items-center gap-0.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
-                              <Crown className="h-2.5 w-2.5" />
-                              Host
-                            </span>
-                          )}
-                          {p.id === user?.uid && (
-                            <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
-                              You
-                            </span>
-                          )}
-                          {p.isGuestWalkIn && (
-                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">
-                              Guest
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    {isHost && (
-                      <button
-                        type="button"
-                        onClick={() => handleRemovePlayer(p.id)}
-                        disabled={busy}
-                        aria-label={`Remove ${p.displayName}`}
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                      >
-                        <UserMinus className="h-4 w-4" />
-                      </button>
-                    )}
-                  </li>
-                ))}
+                {joined.map((p, idx) =>
+                  renderParticipantRow(p, String(idx + 1), false)
+                )}
               </ul>
             )}
           </div>
@@ -494,37 +833,9 @@ export function MeetDetailPage() {
                 Waitlist Queue ({waitlist.length})
               </div>
               <ul className="divide-y divide-amber-50">
-                {waitlist.map((p, idx) => (
-                  <li
-                    key={p.id}
-                    className="flex items-center justify-between gap-2 px-4 py-3"
-                  >
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-amber-100 text-xs font-bold text-amber-800">
-                        W{idx + 1}
-                      </span>
-                      <span className="truncate text-sm font-semibold text-slate-800">
-                        {p.displayName}
-                      </span>
-                      {p.isGuestWalkIn && (
-                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">
-                          Guest
-                        </span>
-                      )}
-                    </div>
-                    {isHost && (
-                      <button
-                        type="button"
-                        onClick={() => handleRemovePlayer(p.id)}
-                        disabled={busy}
-                        aria-label={`Remove ${p.displayName}`}
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                      >
-                        <UserMinus className="h-4 w-4" />
-                      </button>
-                    )}
-                  </li>
-                ))}
+                {waitlist.map((p, idx) =>
+                  renderParticipantRow(p, `W${idx + 1}`, true)
+                )}
               </ul>
             </div>
           )}
@@ -603,6 +914,14 @@ export function MeetDetailPage() {
         </div>
       )}
 
+      {activeTab === 'chat' && user && profile && (
+        <MeetChatPanel
+          meet={meet}
+          currentUser={{ uid: user.uid, displayName: profile.displayName }}
+          isHost={isHost}
+        />
+      )}
+
       {showGenerator && (
         <MatchGeneratorModal
           meet={meet}
@@ -617,6 +936,17 @@ export function MeetDetailPage() {
           meet={meet}
           currentUserId={user.uid}
           onClose={() => setShowPlayerPicker(false)}
+        />
+      )}
+
+      {showEditMeet && (
+        <EditMeetModal
+          meet={meet}
+          matchCount={matches.length}
+          scheduledMatchCount={scheduledMatchCount}
+          registeredUsers={users}
+          onClose={() => setShowEditMeet(false)}
+          onSaved={(msg) => setNotice(msg)}
         />
       )}
     </div>

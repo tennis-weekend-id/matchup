@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  SPORT_META,
   WHOLE_HOURS,
   evaluateMatchScore,
   formatHour,
@@ -109,5 +110,29 @@ describe('evaluateMatchScore', () => {
     expect(res.score?.winner).toBe('draw');
     expect(res.score?.teamATotal).toBe(12);
     expect(res.score?.teamBTotal).toBe(12);
+  });
+});
+
+describe('SPORT_META Pro Tournament Trio color scheme', () => {
+  it('uses Indigo for Table Tennis with no red or rose classes', () => {
+    const tt = SPORT_META.table_tennis;
+    const allClasses = [
+      tt.badgeClass,
+      tt.activePillClass,
+      tt.dotClass,
+      tt.borderAccentClass,
+      tt.softSurfaceClass,
+      tt.softBadgeClass,
+    ].join(' ');
+    expect(allClasses).toContain('indigo-');
+    expect(allClasses).not.toMatch(/rose-|red-/);
+  });
+
+  it('uses Orange for Tennis and Cyan for Padel', () => {
+    expect(SPORT_META.tennis.activePillClass).toContain('orange-');
+    expect(SPORT_META.tennis.badgeClass).toContain('orange-');
+    expect(SPORT_META.padel.activePillClass).toContain('cyan-');
+    expect(SPORT_META.padel.badgeClass).toContain('cyan-');
+    expect(SPORT_META.padel.softBadgeClass).toContain('cyan-');
   });
 });

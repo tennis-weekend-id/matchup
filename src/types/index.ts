@@ -61,6 +61,7 @@ export interface Participant {
   displayName: string;
   isGuestWalkIn: boolean;
   joinedAt: number;
+  flags?: string[];
 }
 
 export type MeetStatus = 'upcoming' | 'live' | 'completed';
@@ -84,8 +85,28 @@ export interface Meet {
   status: MeetStatus;
   participants: Participant[];
   participantUids: string[];
+  lastMessageAt?: number | null;
+  lastMessageSenderId?: string | null;
+  lastMessageSenderName?: string | null;
+  lastMessagePreview?: string | null;
   createdAt: number;
   updatedAt: number;
+}
+
+export type ChatPhotoQuality = 'standard' | 'hd';
+
+export interface ChatMessage {
+  id: string;
+  meetId: string;
+  senderId: string;
+  senderName: string;
+  text: string;
+  imageDataUrl?: string | null;
+  imageQuality?: ChatPhotoQuality | null;
+  imageWidth?: number | null;
+  imageHeight?: number | null;
+  imageBytes?: number | null;
+  createdAt: number;
 }
 
 export type MatchFormat = 'singles' | 'doubles';

@@ -2,10 +2,12 @@ import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { BottomNav } from './components/BottomNav';
 import { FirebaseSetupScreen } from './components/FirebaseSetupScreen';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { ChatReadsProvider } from './contexts/ChatReadsContext';
 import { isTrustedAuthUser } from './lib/authHelpers';
 import { firebaseInitError, isFirebaseConfigured } from './lib/firebase';
 import { AuthPage } from './pages/AuthPage';
 import { CreateMeetPage } from './pages/CreateMeetPage';
+import { HistoryPage } from './pages/HistoryPage';
 import { HomePage } from './pages/HomePage';
 import { LeaderboardPage } from './pages/LeaderboardPage';
 import { MeetDetailPage } from './pages/MeetDetailPage';
@@ -46,18 +48,21 @@ function AppRoutes() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <Routes>
-        <Route path="/" element={<HomePage />} />
-        <Route path="/create" element={<CreateMeetPage />} />
-        <Route path="/meets/:meetId" element={<MeetDetailPage />} />
-        <Route path="/players" element={<PlayersPage />} />
-        <Route path="/leaderboard" element={<LeaderboardPage />} />
-        <Route path="/profile" element={<ProfilePage />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-      <BottomNav />
-    </div>
+    <ChatReadsProvider>
+      <div className="min-h-screen bg-slate-50">
+        <Routes>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/history" element={<HistoryPage />} />
+          <Route path="/create" element={<CreateMeetPage />} />
+          <Route path="/meets/:meetId" element={<MeetDetailPage />} />
+          <Route path="/players" element={<PlayersPage />} />
+          <Route path="/leaderboard" element={<LeaderboardPage />} />
+          <Route path="/profile" element={<ProfilePage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+        <BottomNav />
+      </div>
+    </ChatReadsProvider>
   );
 }
 

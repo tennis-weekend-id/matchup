@@ -18,6 +18,10 @@ service cloud.firestore {
       allow read: if isVerifiedOrGuest();
       allow create, update: if isVerifiedOrGuest() && request.auth.uid == userId;
       allow delete: if false;
+
+      match /meta/{docId} {
+        allow read, write: if isVerifiedOrGuest() && request.auth.uid == userId;
+      }
     }
 
     match /guests/{guestId} {
@@ -50,9 +54,45 @@ service cloud.firestore {
           && request.resource.data.participants is list
           && request.resource.data.participantUids is list
         )
+        || (
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly([
+              'lastMessageAt',
+              'lastMessageSenderId',
+              'lastMessageSenderName',
+              'lastMessagePreview',
+              'updatedAt'
+            ])
+          && request.resource.data.lastMessageSenderId == request.auth.uid
+        )
       );
 
       allow delete: if isVerifiedOrGuest() && resource.data.hostId == request.auth.uid;
+
+      match /messages/{messageId} {
+        allow read: if isVerifiedOrGuest();
+
+        allow create: if isVerifiedOrGuest()
+          && request.resource.data.meetId == meetId
+          && request.resource.data.senderId == request.auth.uid
+          && (
+            (
+              request.resource.data.text is string
+              && request.resource.data.text.size() > 0
+              && request.resource.data.text.size() <= 2000
+            )
+            || (
+              request.resource.data.imageDataUrl is string
+              && request.resource.data.imageDataUrl.size() > 0
+              && request.resource.data.imageDataUrl.size() <= 750000
+            )
+          );
+
+        allow delete: if isVerifiedOrGuest() && (
+          resource.data.senderId == request.auth.uid
+          || get(/databases/$(database)/documents/meets/$(meetId)).data.hostId == request.auth.uid
+        );
+      }
     }
 
     match /matches/{matchId} {

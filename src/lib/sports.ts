@@ -10,6 +10,10 @@ export interface SportMeta {
   activePillClass: string;
   dotClass: string;
   borderAccentClass: string;
+  softSurfaceClass: string;
+  softBadgeClass: string;
+  activeOptionClass: string;
+  checkboxClass: string;
 }
 
 export const SPORTS: Sport[] = ['table_tennis', 'tennis', 'padel'];
@@ -21,10 +25,14 @@ export const SPORT_META: Record<Sport, SportMeta> = {
     shortLabel: 'Table Tennis',
     venueUnit: 'Table',
     venueUnitPlural: 'Tables',
-    badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
-    activePillClass: 'bg-rose-600 text-white border-rose-600',
-    dotClass: 'bg-rose-500',
-    borderAccentClass: 'border-l-rose-500',
+    badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+    activePillClass: 'bg-indigo-600 text-white border-indigo-600',
+    dotClass: 'bg-indigo-500',
+    borderAccentClass: 'border-l-indigo-500',
+    softSurfaceClass: 'bg-indigo-50/70',
+    softBadgeClass: 'bg-indigo-50 text-indigo-700',
+    activeOptionClass: 'border-indigo-600 bg-indigo-600 text-white',
+    checkboxClass: 'text-indigo-600',
   },
   tennis: {
     id: 'tennis',
@@ -32,10 +40,14 @@ export const SPORT_META: Record<Sport, SportMeta> = {
     shortLabel: 'Tennis',
     venueUnit: 'Court',
     venueUnitPlural: 'Courts',
-    badgeClass: 'bg-lime-50 text-lime-800 border-lime-300',
-    activePillClass: 'bg-lime-600 text-white border-lime-600',
-    dotClass: 'bg-lime-500',
-    borderAccentClass: 'border-l-lime-500',
+    badgeClass: 'bg-orange-50 text-orange-800 border-orange-200',
+    activePillClass: 'bg-orange-600 text-white border-orange-600',
+    dotClass: 'bg-orange-500',
+    borderAccentClass: 'border-l-orange-500',
+    softSurfaceClass: 'bg-orange-50/70',
+    softBadgeClass: 'bg-orange-50 text-orange-800',
+    activeOptionClass: 'border-orange-600 bg-orange-600 text-white',
+    checkboxClass: 'text-orange-600',
   },
   padel: {
     id: 'padel',
@@ -43,10 +55,14 @@ export const SPORT_META: Record<Sport, SportMeta> = {
     shortLabel: 'Padel',
     venueUnit: 'Court',
     venueUnitPlural: 'Courts',
-    badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
-    activePillClass: 'bg-sky-600 text-white border-sky-600',
-    dotClass: 'bg-sky-500',
-    borderAccentClass: 'border-l-sky-500',
+    badgeClass: 'bg-cyan-50 text-cyan-800 border-cyan-200',
+    activePillClass: 'bg-cyan-700 text-white border-cyan-700',
+    dotClass: 'bg-cyan-500',
+    borderAccentClass: 'border-l-cyan-500',
+    softSurfaceClass: 'bg-cyan-50/70',
+    softBadgeClass: 'bg-cyan-50 text-cyan-800',
+    activeOptionClass: 'border-cyan-700 bg-cyan-700 text-white',
+    checkboxClass: 'text-cyan-700',
   },
 };
 

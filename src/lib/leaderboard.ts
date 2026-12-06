@@ -17,16 +17,46 @@ interface MutableStats {
   sportCounts: Partial<Record<Sport, number>>;
 }
 
+export function getCurrentSeasonYear(now: Date = new Date()): number {
+  return now.getFullYear();
+}
+
+export function getMatchSeasonYear(
+  match: Pick<Match, 'meetId' | 'completedAt' | 'createdAt'>,
+  meetDateById?: ReadonlyMap<string, string>
+): number {
+  const meetDate = meetDateById?.get(match.meetId);
+  if (meetDate && /^\d{4}-\d{2}-\d{2}$/.test(meetDate)) {
+    return Number(meetDate.slice(0, 4));
+  }
+  const ts = match.completedAt ?? match.createdAt;
+  return new Date(ts).getFullYear();
+}
+
+export function filterMatchesBySeason(
+  matches: Match[],
+  seasonYear: number,
+  meetDateById?: ReadonlyMap<string, string>
+): Match[] {
+  return matches.filter(
+    (m) => getMatchSeasonYear(m, meetDateById) === seasonYear
+  );
+}
+
 export function computeLeaderboard(
   matches: Match[],
   sportFilter: Sport | 'all' = 'all',
   options?: {
     includeWalkInGuests?: boolean;
     guestLinks?: ReadonlyMap<string, GuestLinkTarget>;
+    seasonYear?: number;
+    meetDateById?: ReadonlyMap<string, string>;
   }
 ): LeaderboardRow[] {
   const includeGuests = options?.includeWalkInGuests ?? true;
   const guestLinks = options?.guestLinks;
+  const seasonYear = options?.seasonYear;
+  const meetDateById = options?.meetDateById;
   const statsMap = new Map<string, MutableStats>();
 
   function getOrCreate(
@@ -79,6 +109,12 @@ export function computeLeaderboard(
   for (const match of matches) {
     if (match.status !== 'completed' || !match.score) continue;
     if (sportFilter !== 'all' && match.sport !== sportFilter) continue;
+    if (
+      seasonYear !== undefined &&
+      getMatchSeasonYear(match, meetDateById) !== seasonYear
+    ) {
+      continue;
+    }
 
     const { winner, teamATotal, teamBTotal } = match.score;
     if (!winner) continue;

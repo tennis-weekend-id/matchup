@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { buildGuestId, buildGuestLinkMap } from '../guestIdentity';
-import { computeLeaderboard } from '../leaderboard';
+import {
+  computeLeaderboard,
+  filterMatchesBySeason,
+  getCurrentSeasonYear,
+} from '../leaderboard';
 import type { GuestPlayer, Match, UserProfile } from '../../types';
 
 function makeMatch(
@@ -209,5 +213,33 @@ describe('computeLeaderboard', () => {
     expect(
       rowsWithoutWalkIns.some((r) => r.displayName === 'Random Guest')
     ).toBe(false);
+  });
+
+  it('filters leaderboard strictly to a 1-year calendar season (e.g. 2026 vs 2027)', () => {
+    const m2026 = makeMatch('m-2026', 'tennis', ['u1'], ['u2'], 6, 2, 'A');
+    m2026.meetId = 'meet-2026';
+    m2026.completedAt = new Date(2026, 11, 31, 22, 0, 0).getTime();
+
+    const m2027 = makeMatch('m-2027', 'tennis', ['u3'], ['u4'], 6, 4, 'A');
+    m2027.meetId = 'meet-2027';
+    m2027.completedAt = new Date(2027, 0, 1, 9, 0, 0).getTime();
+
+    const meetDates = new Map([
+      ['meet-2026', '2026-12-31'],
+      ['meet-2027', '2027-01-01'],
+    ]);
+
+    expect(getCurrentSeasonYear(new Date(2026, 11, 6))).toBe(2026);
+    expect(getCurrentSeasonYear(new Date(2027, 0, 1))).toBe(2027);
+
+    const only2026 = filterMatchesBySeason([m2026, m2027], 2026, meetDates);
+    expect(only2026.map((m) => m.id)).toEqual(['m-2026']);
+
+    const rows2027 = computeLeaderboard([m2026, m2027], 'all', {
+      seasonYear: 2027,
+      meetDateById: meetDates,
+    });
+    expect(rows2027.map((r) => r.playerId)).toEqual(['u3', 'u4']);
+    expect(rows2027.some((r) => r.playerId === 'u1')).toBe(false);
   });
 });

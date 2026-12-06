@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Calendar,
   Clock,
   MapPin,
+  MessageCircle,
   Plus,
   Search,
   Users,
@@ -11,12 +12,8 @@ import { Link } from 'react-router-dom';
 import { InstallBanner } from '../components/InstallBanner';
 import { SportBadge } from '../components/SportBadge';
 import { useAuth } from '../contexts/AuthContext';
-import {
-  joinMeet,
-  leaveMeet,
-  splitRoster,
-  subscribeMeets,
-} from '../lib/meetService';
+import { useChatReads } from '../contexts/ChatReadsContext';
+import { joinMeet, leaveMeet, splitRoster } from '../lib/meetService';
 import {
   SPORTS,
   SPORT_META,
@@ -27,26 +24,13 @@ import type { Meet, Sport } from '../types';
 
 export function HomePage() {
   const { user, profile } = useAuth();
-  const [meets, setMeets] = useState<Meet[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { meets, meetsLoading, meetsError, isMeetUnread } = useChatReads();
+  const [actionError, setActionError] = useState<string | null>(null);
   const [sportFilter, setSportFilter] = useState<Sport | 'all'>('all');
   const [search, setSearch] = useState('');
   const [busyMeetId, setBusyMeetId] = useState<string | null>(null);
 
-  useEffect(() => {
-    const unsub = subscribeMeets(
-      (list) => {
-        setMeets(list);
-        setLoading(false);
-      },
-      (err) => {
-        setError(err.message);
-        setLoading(false);
-      }
-    );
-    return unsub;
-  }, []);
+  const error = actionError || meetsError;
 
   const filteredMeets = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -63,6 +47,7 @@ export function HomePage() {
   async function handleToggleJoin(meet: Meet) {
     if (!user || !profile) return;
     setBusyMeetId(meet.id);
+    setActionError(null);
     try {
       const isIn = meet.participants.some((p) => p.id === user.uid);
       if (isIn) {
@@ -74,7 +59,7 @@ export function HomePage() {
         });
       }
     } catch (err) {
-      setError(
+      setActionError(
         err instanceof Error ? err.message : 'Unable to update meet roster.'
       );
     } finally {
@@ -113,7 +98,7 @@ export function HomePage() {
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search meets or clubs..."
+          placeholder="Search meets or venues..."
           className="h-11 w-full rounded-2xl border border-slate-200 bg-white pl-10 pr-4 text-sm text-slate-900 shadow-2xs focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
         />
       </div>
@@ -158,7 +143,7 @@ export function HomePage() {
       )}
 
       {/* Meets Feed */}
-      {loading ? (
+      {meetsLoading ? (
         <div className="space-y-3">
           {[1, 2, 3].map((n) => (
             <div
@@ -193,6 +178,9 @@ export function HomePage() {
             );
             const isWaitlisted = waitlistIndex !== -1;
             const isFull = joined.length >= meet.maxPlayers;
+            const isInvolved =
+              meet.hostId === user?.uid || isJoined || isWaitlisted;
+            const hasUnread = isInvolved && isMeetUnread(meet);
             const fillPct = Math.min(
               100,
               Math.round((joined.length / meet.maxPlayers) * 100)
@@ -210,17 +198,30 @@ export function HomePage() {
                       {preset?.label ?? meet.scoringPresetId}
                     </span>
                   </div>
-                  <span
-                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                      meet.status === 'live'
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : meet.status === 'completed'
-                        ? 'bg-slate-200 text-slate-700'
-                        : 'bg-sky-50 text-sky-700'
-                    }`}
-                  >
-                    {meet.status}
-                  </span>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {hasUnread && (
+                      <Link
+                        to={`/meets/${meet.id}?tab=chat`}
+                        aria-label="Unread chat messages"
+                        className="relative inline-flex h-7 items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 text-[10px] font-bold text-rose-700 hover:bg-rose-100"
+                      >
+                        <MessageCircle className="h-3 w-3" />
+                        <span>New</span>
+                        <span className="h-2 w-2 rounded-full bg-rose-500" />
+                      </Link>
+                    )}
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                        meet.status === 'live'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : meet.status === 'completed'
+                          ? 'bg-slate-200 text-slate-700'
+                          : 'bg-cyan-50 text-cyan-800'
+                      }`}
+                    >
+                      {meet.status}
+                    </span>
+                  </div>
                 </div>
 
                 <Link to={`/meets/${meet.id}`} className="mt-2.5 block group">
@@ -272,9 +273,12 @@ export function HomePage() {
                 <div className="mt-3.5 grid grid-cols-2 gap-2">
                   <Link
                     to={`/meets/${meet.id}`}
-                    className="flex min-h-[44px] items-center justify-center rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-slate-800 transition hover:bg-slate-100"
+                    className="relative flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-slate-800 transition hover:bg-slate-100"
                   >
-                    Open Lobby
+                    <span>Open Lobby</span>
+                    {hasUnread && (
+                      <span className="h-2 w-2 rounded-full bg-rose-500" />
+                    )}
                   </Link>
                   <button
                     type="button"
