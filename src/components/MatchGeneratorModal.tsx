@@ -14,6 +14,7 @@ import {
   SPORT_META,
   clampGenerationCourts,
   getMaxGenerationCourts,
+  getSelectableGenerationCourts,
 } from '../lib/sports';
 import type {
   GenerationMode,
@@ -51,11 +52,15 @@ export function MatchGeneratorModal({
       1,
       Math.floor(joinedPlayers.length / (initialFormat === 'doubles' ? 4 : 2))
     );
-    return clampGenerationCourts(
-      meet.sport,
-      meet.scheduleConfig?.courtsCount ?? byPlayers,
-      byPlayers
-    );
+    const maxSelectable = getSelectableGenerationCourts(meet.sport, byPlayers);
+    if (meet.scheduleConfig?.courtsCount) {
+      return clampGenerationCourts(
+        meet.sport,
+        meet.scheduleConfig.courtsCount,
+        maxSelectable
+      );
+    }
+    return clampGenerationCourts(meet.sport, byPlayers, byPlayers);
   });
   const [roundsCount, setRoundsCount] = useState<number>(
     joinedPlayers.length === 2 ? 3 : 4
@@ -106,18 +111,18 @@ export function MatchGeneratorModal({
     1,
     Math.floor(joinedPlayers.length / minPlayersNeeded)
   );
-  const maxCourtsPossible = clampGenerationCourts(
+  const maxSelectableCourts = getSelectableGenerationCourts(
     meet.sport,
-    maxCourtsByPlayers,
     maxCourtsByPlayers
   );
   const maxManualCourt = getMaxGenerationCourts(meet.sport) ?? 16;
 
-  const effectiveCourts = clampGenerationCourts(
+  const selectedCourts = clampGenerationCourts(
     meet.sport,
     courtsCount,
-    maxCourtsPossible
+    maxSelectableCourts
   );
+  const playableCourts = Math.min(selectedCourts, maxCourtsByPlayers);
 
   const seedHistory = useMemo(
     () =>
@@ -129,8 +134,8 @@ export function MatchGeneratorModal({
   );
 
   const singleCycleFixedRounds = useMemo(
-    () => computeSingleCycleRounds(fixedTeams.length, effectiveCourts),
-    [fixedTeams.length, effectiveCourts]
+    () => computeSingleCycleRounds(fixedTeams.length, playableCourts),
+    [fixedTeams.length, playableCourts]
   );
 
   const previewResult = useMemo(() => {
@@ -138,21 +143,21 @@ export function MatchGeneratorModal({
     try {
       if (mode === 'round_robin') {
         if (format === 'singles') {
-          return generateSinglesRoundRobin(joinedPlayers, effectiveCourts, {
+          return generateSinglesRoundRobin(joinedPlayers, playableCourts, {
             maxRounds: roundsCount,
             history: seedHistory,
           });
         }
         return generateDoublesRotatingPartners(
           joinedPlayers,
-          effectiveCourts,
+          playableCourts,
           roundsCount,
           { history: seedHistory }
         );
       }
       if (mode === 'fixed_partner' && format === 'doubles') {
         if (fixedTeams.length < 2) return null;
-        return generateFixedPartnerSchedule(fixedTeams, effectiveCourts, {
+        return generateFixedPartnerSchedule(fixedTeams, playableCourts, {
           maxRounds:
             fixedRoundsOption === 'full' ? undefined : fixedRoundsOption,
           history: seedHistory,
@@ -167,7 +172,7 @@ export function MatchGeneratorModal({
     minPlayersNeeded,
     mode,
     format,
-    effectiveCourts,
+    playableCourts,
     roundsCount,
     fixedTeams,
     fixedRoundsOption,
@@ -256,7 +261,7 @@ export function MatchGeneratorModal({
         replaceScheduled,
         orderOffset,
         scheduleConfig: {
-          courtsCount: effectiveCourts,
+          courtsCount: selectedCourts,
           format,
           generationMode: mode,
           autoAdjustOop: meet.scheduleConfig?.autoAdjustOop ?? true,
@@ -544,17 +549,18 @@ export function MatchGeneratorModal({
                   Active {sportMeta.venueUnitPlural}
                 </label>
                 <select
-                  value={effectiveCourts}
+                  value={selectedCourts}
                   onChange={(e) => setCourtsCount(Number(e.target.value))}
                   className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold"
                 >
-                  {Array.from({ length: maxCourtsPossible }, (_, i) => i + 1).map(
-                    (c) => (
-                      <option key={c} value={c}>
-                        {c} {c === 1 ? sportMeta.venueUnit : sportMeta.venueUnitPlural}
-                      </option>
-                    )
-                  )}
+                  {Array.from(
+                    { length: maxSelectableCourts },
+                    (_, i) => i + 1
+                  ).map((c) => (
+                    <option key={c} value={c}>
+                      {c} {c === 1 ? sportMeta.venueUnit : sportMeta.venueUnitPlural}
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -603,6 +609,19 @@ export function MatchGeneratorModal({
                 </div>
               )}
             </div>
+
+            {selectedCourts > playableCourts && (
+              <p className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-medium text-slate-600">
+                Up to <strong>{playableCourts}</strong> simultaneous{' '}
+                {playableCourts === 1 ? 'match' : 'matches'} with{' '}
+                {joinedPlayers.length} joined players;{' '}
+                <strong>
+                  {selectedCourts}{' '}
+                  {sportMeta.venueUnitPlural.toLowerCase()}
+                </strong>{' '}
+                will stay available in Live {sportMeta.venueUnitPlural}.
+              </p>
+            )}
 
             {mode === 'fixed_partner' && (
               <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50 p-3">

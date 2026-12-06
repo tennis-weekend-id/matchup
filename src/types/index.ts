@@ -1,15 +1,15 @@
 export type Sport = 'table_tennis' | 'tennis' | 'padel';
 
 export type ScoringPresetId =
+  | 'tt_single_11'
   | 'tt_bo3_11'
   | 'tt_bo5_11'
-  | 'tt_total_games'
-  | 'ten_set_6'
   | 'ten_club_4'
-  | 'ten_bo3_6'
+  | 'ten_total_5'
+  | 'ten_set_6'
+  | 'pad_americano'
   | 'pad_set_6'
-  | 'pad_bo3_6'
-  | 'pad_americano';
+  | 'pad_bo3_6';
 
 export interface UserProfile {
   uid: string;

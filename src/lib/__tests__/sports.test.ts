@@ -9,6 +9,8 @@ import {
   getDefaultPresetForSport,
   getMaxGenerationCourts,
   getPresetsForSport,
+  getScoringPreset,
+  getSelectableGenerationCourts,
 } from '../sports';
 
 describe('whole-hour time utilities', () => {
@@ -58,7 +60,30 @@ describe('evaluateMatchScore', () => {
     expect(res.valid).toBe(false);
   });
 
-  it('evaluates Tennis 1 Set to 6', () => {
+  it('evaluates Table Tennis Single Game to 11', () => {
+    const res = evaluateMatchScore('tt_single_11', [{ a: 11, b: 9 }]);
+    expect(res.valid).toBe(true);
+    expect(res.score?.winner).toBe('A');
+    expect(res.score?.teamATotal).toBe(11);
+    expect(res.score?.teamBTotal).toBe(9);
+    expect(res.score?.teamASetsWon).toBe(1);
+
+    const deuceWin = evaluateMatchScore('tt_single_11', [{ a: 12, b: 14 }]);
+    expect(deuceWin.valid).toBe(true);
+    expect(deuceWin.score?.winner).toBe('B');
+
+    expect(evaluateMatchScore('tt_single_11', [{ a: 10, b: 10 }]).valid).toBe(
+      false
+    );
+    expect(
+      evaluateMatchScore('tt_single_11', [
+        { a: 11, b: 8 },
+        { a: 11, b: 7 },
+      ]).valid
+    ).toBe(false);
+  });
+
+  it('evaluates Tennis Game to 6 (ATP/WTA)', () => {
     const res = evaluateMatchScore('ten_set_6', [{ a: 4, b: 6 }]);
     expect(res.valid).toBe(true);
     expect(res.score?.winner).toBe('B');
@@ -66,7 +91,7 @@ describe('evaluateMatchScore', () => {
     expect(res.score?.teamBTotal).toBe(6);
   });
 
-  it('evaluates Tennis 1 Set to 4', () => {
+  it('evaluates Tennis Game to 4', () => {
     const res = evaluateMatchScore('ten_club_4', [{ a: 4, b: 2 }]);
     expect(res.valid).toBe(true);
     expect(res.score?.winner).toBe('A');
@@ -74,7 +99,32 @@ describe('evaluateMatchScore', () => {
     expect(res.score?.teamBTotal).toBe(2);
   });
 
-  it('evaluates Tennis Best of 3 Sets', () => {
+  it('evaluates Tennis Total 5 Games and rejects ties or empty scores', () => {
+    const res = evaluateMatchScore('ten_total_5', [{ a: 3, b: 2 }]);
+    expect(res.valid).toBe(true);
+    expect(res.score?.winner).toBe('A');
+    expect(res.score?.teamATotal).toBe(3);
+    expect(res.score?.teamBTotal).toBe(2);
+    expect(res.score?.teamASetsWon).toBe(1);
+    expect(res.score?.teamBSetsWon).toBe(0);
+
+    const sweep = evaluateMatchScore('ten_total_5', [{ a: 0, b: 5 }]);
+    expect(sweep.valid).toBe(true);
+    expect(sweep.score?.winner).toBe('B');
+
+    expect(evaluateMatchScore('ten_total_5', [{ a: 2, b: 2 }]).valid).toBe(
+      false
+    );
+    expect(evaluateMatchScore('ten_total_5', [{ a: 0, b: 0 }]).valid).toBe(
+      false
+    );
+  });
+
+  it('keeps legacy presets resolvable and scorable for backwards compatibility', () => {
+    expect(getScoringPreset('ten_bo3_6')?.label).toBe('Best of 3 Sets');
+    expect(getScoringPreset('tt_total_games')?.label).toBe('Total Games Won');
+    expect(getScoringPreset('ten_pro_8')?.label).toBe('Pro-Set (Race to 8)');
+
     const res = evaluateMatchScore('ten_bo3_6', [
       { a: 6, b: 4 },
       { a: 3, b: 6 },
@@ -86,24 +136,53 @@ describe('evaluateMatchScore', () => {
     expect(res.score?.teamBSetsWon).toBe(1);
   });
 
-  it('provides exactly 3 tennis scoring presets in order', () => {
+  it('provides exactly 3 game-based tennis scoring presets in order (no sets or 11-point presets)', () => {
     const tennisPresets = getPresetsForSport('tennis');
     expect(tennisPresets).toHaveLength(3);
     expect(tennisPresets.map((p) => p.id)).toEqual([
-      'ten_set_6',
       'ten_club_4',
-      'ten_bo3_6',
+      'ten_total_5',
+      'ten_set_6',
     ]);
     expect(tennisPresets.map((p) => p.label)).toEqual([
-      '1 Set to 6',
-      '1 Set to 4',
-      'Best of 3 Sets',
+      'Game to 4',
+      'Total 5 Games',
+      'Game to 6 (ATP/WTA)',
     ]);
-    expect(tennisPresets.map((p) => p.defaultTarget)).toEqual([6, 4, 6]);
-    expect(tennisPresets.map((p) => p.maxSets)).toEqual([1, 1, 3]);
+    expect(tennisPresets.map((p) => p.defaultTarget)).toEqual([4, 5, 6]);
+    expect(tennisPresets.every((p) => p.mode === 'total')).toBe(true);
+    expect(tennisPresets.every((p) => p.unitLabel === 'Games')).toBe(true);
+    expect(tennisPresets.every((p) => !p.allowDraw)).toBe(true);
+    expect(tennisPresets[0].description).toContain('1x deuce');
     expect(tennisPresets[1].description).toContain('1x deuce');
-    expect(tennisPresets[1].description).toContain('Golden Point');
+    expect(tennisPresets[2].description).toContain('Unlimited deuce');
+    expect(tennisPresets[2].description).toContain('tiebreak at 6-6');
     expect(getDefaultPresetForSport('tennis')).toBe('ten_set_6');
+  });
+
+  it('provides exactly 3 table tennis scoring presets in order', () => {
+    const ttPresets = getPresetsForSport('table_tennis');
+    expect(ttPresets).toHaveLength(3);
+    expect(ttPresets.map((p) => p.id)).toEqual([
+      'tt_single_11',
+      'tt_bo3_11',
+      'tt_bo5_11',
+    ]);
+    expect(ttPresets.map((p) => p.maxSets)).toEqual([1, 3, 5]);
+    expect(ttPresets.map((p) => p.setsToWin)).toEqual([1, 2, 3]);
+    expect(ttPresets.map((p) => p.defaultTarget)).toEqual([11, 11, 11]);
+    expect(getDefaultPresetForSport('table_tennis')).toBe('tt_bo3_11');
+  });
+
+  it('provides exactly 3 common padel scoring presets in order', () => {
+    const padelPresets = getPresetsForSport('padel');
+    expect(padelPresets).toHaveLength(3);
+    expect(padelPresets.map((p) => p.id)).toEqual([
+      'pad_americano',
+      'pad_set_6',
+      'pad_bo3_6',
+    ]);
+    expect(getDefaultPresetForSport('padel')).toBe('pad_set_6');
   });
 
   it('supports draws in Padel Americano point totals', () => {
@@ -148,5 +227,15 @@ describe('SPORT_META Pro Tournament Trio color scheme', () => {
     expect(clampGenerationCourts('tennis', 4, 8)).toBe(4);
     expect(clampGenerationCourts('padel', 5, 3)).toBe(3);
     expect(clampGenerationCourts('table_tennis', 10, 12)).toBe(10);
+  });
+
+  it('allows selecting 1 to 6 courts in match generation for Tennis and Padel regardless of current player count', () => {
+    expect(getSelectableGenerationCourts('tennis', 1)).toBe(6);
+    expect(getSelectableGenerationCourts('tennis', 3)).toBe(6);
+    expect(getSelectableGenerationCourts('tennis', 8)).toBe(6);
+    expect(getSelectableGenerationCourts('padel', 2)).toBe(6);
+    expect(getSelectableGenerationCourts('padel', 10)).toBe(6);
+    expect(getSelectableGenerationCourts('table_tennis', 3)).toBe(3);
+    expect(getSelectableGenerationCourts('table_tennis', 10)).toBe(10);
   });
 });

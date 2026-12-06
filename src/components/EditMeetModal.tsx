@@ -16,6 +16,7 @@ import {
   formatTimeRange,
   getDefaultPresetForSport,
   getPresetsForSport,
+  getScoringPreset,
 } from '../lib/sports';
 import { findVenueByName, usesVenueDropdown } from '../lib/venues';
 import type { Meet, ScoringPresetId, Sport, UserProfile } from '../types';
@@ -62,6 +63,9 @@ export function EditMeetModal({
 
   const sportLocked = matchCount > 0;
   const presets = getPresetsForSport(sport);
+  const activeLegacyPreset = !presets.some((p) => p.id === scoringPresetId)
+    ? getScoringPreset(scoringPresetId)
+    : undefined;
   const padelMeta = SPORT_META.padel;
 
   const existingParticipantIds = useMemo(
@@ -303,6 +307,13 @@ export function EditMeetModal({
                 </span>
               )}
             </div>
+
+            {activeLegacyPreset && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] font-medium text-amber-800">
+                Current legacy preset: <strong>{activeLegacyPreset.label}</strong>
+                . Select an updated preset below to switch.
+              </div>
+            )}
 
             <div className="space-y-2">
               {presets.map((p) => {

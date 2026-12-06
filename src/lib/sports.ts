@@ -73,6 +73,17 @@ export function getMaxGenerationCourts(sport: Sport): number | undefined {
   return SPORT_META[sport].maxGenerationCourts;
 }
 
+export function getSelectableGenerationCourts(
+  sport: Sport,
+  maxByPlayers: number
+): number {
+  const sportCap = getMaxGenerationCourts(sport);
+  if (sportCap !== undefined) {
+    return sportCap;
+  }
+  return Math.max(1, Math.trunc(maxByPlayers) || 1);
+}
+
 export function clampGenerationCourts(
   sport: Sport,
   courts: number,
@@ -103,11 +114,23 @@ export interface ScoringPreset {
 }
 
 export const SCORING_PRESETS: Record<ScoringPresetId, ScoringPreset> = {
+  tt_single_11: {
+    id: 'tt_single_11',
+    sport: 'table_tennis',
+    label: 'Single Game (to 11)',
+    description: '1 game to 11 points (win by 2 at deuce)',
+    mode: 'sets',
+    maxSets: 1,
+    setsToWin: 1,
+    defaultTarget: 11,
+    unitLabel: 'Game',
+    allowDraw: false,
+  },
   tt_bo3_11: {
     id: 'tt_bo3_11',
     sport: 'table_tennis',
     label: 'Best of 3 (to 11)',
-    description: 'First to 2 games, 11 points per game',
+    description: 'First to 2 games, 11 points per game (win by 2)',
     mode: 'sets',
     maxSets: 3,
     setsToWin: 2,
@@ -119,7 +142,7 @@ export const SCORING_PRESETS: Record<ScoringPresetId, ScoringPreset> = {
     id: 'tt_bo5_11',
     sport: 'table_tennis',
     label: 'Best of 5 (to 11)',
-    description: 'First to 3 games, 11 points per game',
+    description: 'First to 3 games, 11 points per game (win by 2)',
     mode: 'sets',
     maxSets: 5,
     setsToWin: 3,
@@ -127,59 +150,59 @@ export const SCORING_PRESETS: Record<ScoringPresetId, ScoringPreset> = {
     unitLabel: 'Game',
     allowDraw: false,
   },
-  tt_total_games: {
-    id: 'tt_total_games',
-    sport: 'table_tennis',
-    label: 'Total Games Won',
-    description: 'Simple total games score per side',
+  ten_club_4: {
+    id: 'ten_club_4',
+    sport: 'tennis',
+    label: 'Game to 4',
+    description: 'First to 4 games · 1x deuce then Golden Point',
     mode: 'total',
     maxSets: 1,
     setsToWin: 1,
-    defaultTarget: 3,
+    defaultTarget: 4,
     unitLabel: 'Games',
-    allowDraw: true,
+    allowDraw: false,
+  },
+  ten_total_5: {
+    id: 'ten_total_5',
+    sport: 'tennis',
+    label: 'Total 5 Games',
+    description: 'Play 5 games total (5-0, 4-1, 3-2) · 1x deuce then Golden Point',
+    mode: 'total',
+    maxSets: 1,
+    setsToWin: 1,
+    defaultTarget: 5,
+    unitLabel: 'Games',
+    allowDraw: false,
   },
   ten_set_6: {
     id: 'ten_set_6',
     sport: 'tennis',
-    label: '1 Set to 6',
-    description: '1 set to 6 games, standard ATP deuce & tiebreak at 6-6',
-    mode: 'sets',
+    label: 'Game to 6 (ATP/WTA)',
+    description: 'First to 6 games · Unlimited deuce & tiebreak at 6-6',
+    mode: 'total',
     maxSets: 1,
     setsToWin: 1,
     defaultTarget: 6,
-    unitLabel: 'Set',
+    unitLabel: 'Games',
     allowDraw: false,
   },
-  ten_club_4: {
-    id: 'ten_club_4',
-    sport: 'tennis',
-    label: '1 Set to 4',
-    description: '1 set to 4 games, 1x deuce then Golden Point',
-    mode: 'sets',
+  pad_americano: {
+    id: 'pad_americano',
+    sport: 'padel',
+    label: 'Americano / Mexicano',
+    description: 'Point-based social format (16 / 21 / 24 / 32 pts per match)',
+    mode: 'total',
     maxSets: 1,
     setsToWin: 1,
-    defaultTarget: 4,
-    unitLabel: 'Set',
-    allowDraw: false,
-  },
-  ten_bo3_6: {
-    id: 'ten_bo3_6',
-    sport: 'tennis',
-    label: 'Best of 3 Sets',
-    description: 'First to 2 sets, 6 games per set (standard ATP & WTA rules)',
-    mode: 'sets',
-    maxSets: 3,
-    setsToWin: 2,
-    defaultTarget: 6,
-    unitLabel: 'Set',
-    allowDraw: false,
+    defaultTarget: 24,
+    unitLabel: 'Points',
+    allowDraw: true,
   },
   pad_set_6: {
     id: 'pad_set_6',
     sport: 'padel',
-    label: '1 Set (Race to 6)',
-    description: 'Single set to 6 games (Golden Point / Tiebreak)',
+    label: '1 Set to 6',
+    description: 'Single set to 6 games · Golden Point / Tiebreak at 6-6',
     mode: 'sets',
     maxSets: 1,
     setsToWin: 1,
@@ -190,26 +213,14 @@ export const SCORING_PRESETS: Record<ScoringPresetId, ScoringPreset> = {
   pad_bo3_6: {
     id: 'pad_bo3_6',
     sport: 'padel',
-    label: 'Best of 3 Sets',
-    description: 'First to 2 sets, 6 games per set',
+    label: 'Best of 3 Sets (FIP)',
+    description: 'First to 2 sets, 6 games per set · Golden Point / Tiebreak at 6-6',
     mode: 'sets',
     maxSets: 3,
     setsToWin: 2,
     defaultTarget: 6,
     unitLabel: 'Set',
     allowDraw: false,
-  },
-  pad_americano: {
-    id: 'pad_americano',
-    sport: 'padel',
-    label: 'Americano / Mexicano',
-    description: 'Timed point total per match (16 / 21 / 24 / 32)',
-    mode: 'total',
-    maxSets: 1,
-    setsToWin: 1,
-    defaultTarget: 24,
-    unitLabel: 'Points',
-    allowDraw: true,
   },
 };
 
@@ -225,6 +236,30 @@ const LEGACY_SCORING_PRESETS: Record<string, ScoringPreset> = {
     defaultTarget: 8,
     unitLabel: 'Pro-Set',
     allowDraw: false,
+  },
+  ten_bo3_6: {
+    id: 'ten_bo3_6' as ScoringPresetId,
+    sport: 'tennis',
+    label: 'Best of 3 Sets',
+    description: 'First to 2 sets, 6 games per set (standard ATP & WTA rules)',
+    mode: 'sets',
+    maxSets: 3,
+    setsToWin: 2,
+    defaultTarget: 6,
+    unitLabel: 'Set',
+    allowDraw: false,
+  },
+  tt_total_games: {
+    id: 'tt_total_games' as ScoringPresetId,
+    sport: 'table_tennis',
+    label: 'Total Games Won',
+    description: 'Simple total games score per side',
+    mode: 'total',
+    maxSets: 1,
+    setsToWin: 1,
+    defaultTarget: 3,
+    unitLabel: 'Games',
+    allowDraw: true,
   },
 };
 
@@ -288,7 +323,7 @@ export interface ScoreEvaluationResult {
 }
 
 export function evaluateMatchScore(
-  presetId: ScoringPresetId,
+  presetId: ScoringPresetId | string,
   rawSets: SetScore[]
 ): ScoreEvaluationResult {
   const preset = getScoringPreset(presetId);
