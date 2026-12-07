@@ -1,3 +1,4 @@
+import { hasUserJoinedMeet } from './meetHistory';
 import { formatIsoDateInGmt7 } from './meetStatus';
 import { findVenueByName } from './venues';
 import type { Meet, Sport } from '../types';
@@ -109,26 +110,45 @@ export interface MeetFilterOptions {
   search?: string;
   dateFrom?: string;
   dateTo?: string;
+  joinedOnly?: boolean;
+  currentUserId?: string;
+  linkedGuestIds?: ReadonlySet<string>;
 }
 
 export function filterMeets(
   meets: Meet[],
   options: MeetFilterOptions
 ): Meet[] {
-  const { sport = 'all', search = '', dateFrom, dateTo } = options;
+  const {
+    sport = 'all',
+    search = '',
+    dateFrom,
+    dateTo,
+    joinedOnly = false,
+    currentUserId,
+    linkedGuestIds,
+  } = options;
   const term = search.trim().toLowerCase();
   const normalizedRange = normalizeDateRange(dateFrom, dateTo);
 
   return meets.filter((m) => {
+    if (joinedOnly) {
+      if (!currentUserId || !hasUserJoinedMeet(m, currentUserId, linkedGuestIds)) {
+        return false;
+      }
+    }
     if (sport !== 'all' && m.sport !== sport) return false;
     if (!matchesDateRange(m, normalizedRange.from, normalizedRange.to)) {
       return false;
     }
     if (term) {
       const venue = findVenueByName(m.sport, m.clubName);
-      const hay = `${m.title} ${m.clubName} ${m.hostName} ${venue?.area ?? ''} ${
-        venue?.address ?? ''
-      }`.toLowerCase();
+      const courtsText = (m.courtBookings ?? [])
+        .map((b) => b.courtLabel)
+        .join(' ');
+      const hay = `${m.title} ${m.clubName} ${m.hostName} ${
+        venue?.area ?? ''
+      } ${venue?.address ?? ''} ${courtsText}`.toLowerCase();
       if (!hay.includes(term)) return false;
     }
     return true;

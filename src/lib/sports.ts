@@ -2,7 +2,13 @@ import {
   DEFAULT_TIMEZONE_LABEL,
   buildGmt7StartsAtMs,
 } from './meetStatus';
-import type { MatchScore, ScoringPresetId, SetScore, Sport } from '../types';
+import type {
+  CourtBooking,
+  MatchScore,
+  ScoringPresetId,
+  SetScore,
+  Sport,
+} from '../types';
 
 export { DEFAULT_TIMEZONE_LABEL };
 
@@ -319,6 +325,93 @@ export function formatTimeRange(
   const endHour = (Math.trunc(startHour) + Math.trunc(durationHours)) % 24;
   const end = formatHour(endHour);
   return `${start} – ${end} (${durationHours}h)`;
+}
+
+export function formatCompactTimeRange(
+  startHour: number,
+  durationHours: number
+): string {
+  const start = formatHour(startHour);
+  const endHour = (Math.trunc(startHour) + Math.trunc(durationHours)) % 24;
+  const end = formatHour(endHour);
+  return `${start}–${end}`;
+}
+
+/**
+ * Resolves the display label for a 1-based court/table slot. Uses the booked
+ * court label at `courtNumber - 1` when present, otherwise falls back to
+ * `<VenueUnit> <N>` while avoiding collisions with already-booked labels.
+ */
+export function getCourtDisplayLabel(
+  sport: Sport,
+  courtNumber: number,
+  courtBookings?: readonly Pick<CourtBooking, 'courtLabel'>[]
+): string {
+  const safeNum = Math.max(1, Math.trunc(courtNumber) || 1);
+  const unit = SPORT_META[sport].venueUnit;
+
+  if (courtBookings && courtBookings.length > 0) {
+    const direct = courtBookings[safeNum - 1]?.courtLabel?.trim();
+    if (direct) return direct;
+
+    const used = new Set(
+      courtBookings
+        .map((b) => b.courtLabel.trim().toLowerCase())
+        .filter(Boolean)
+    );
+    let candidate = safeNum;
+    while (used.has(`${unit} ${candidate}`.toLowerCase())) {
+      candidate += 1;
+    }
+    return `${unit} ${candidate}`;
+  }
+
+  return `${unit} ${safeNum}`;
+}
+
+/**
+ * Derives the meet's whole-hour start time and duration (1..4h) from booked
+ * court hours: spans earliest start to latest end if within 4h, otherwise
+ * follows whichever single court booking has the longest duration.
+ */
+export function deriveMeetScheduleFromCourtBookings(
+  bookings: readonly Pick<CourtBooking, 'startHour' | 'durationHours'>[]
+): { startHour: number; durationHours: 1 | 2 | 3 | 4 } | null {
+  if (bookings.length === 0) return null;
+
+  let minStart = Infinity;
+  let maxEnd = -Infinity;
+  let longest = bookings[0];
+
+  for (const b of bookings) {
+    const start = Math.max(0, Math.min(23, Math.trunc(b.startHour)));
+    const dur = Math.max(1, Math.min(12, Math.trunc(b.durationHours)));
+    if (start < minStart) minStart = start;
+    if (start + dur > maxEnd) maxEnd = start + dur;
+
+    const longestDur = Math.max(1, Math.min(12, Math.trunc(longest.durationHours)));
+    const longestStart = Math.max(0, Math.min(23, Math.trunc(longest.startHour)));
+    if (dur > longestDur || (dur === longestDur && start < longestStart)) {
+      longest = b;
+    }
+  }
+
+  const totalSpan = maxEnd - minStart;
+  if (totalSpan >= 1 && totalSpan <= 4) {
+    return {
+      startHour: minStart,
+      durationHours: totalSpan as 1 | 2 | 3 | 4,
+    };
+  }
+
+  const clampedDur = Math.max(
+    1,
+    Math.min(4, Math.trunc(longest.durationHours))
+  ) as 1 | 2 | 3 | 4;
+  return {
+    startHour: Math.max(0, Math.min(23, Math.trunc(longest.startHour))),
+    durationHours: clampedDur,
+  };
 }
 
 export function buildStartsAtMs(dateStr: string, startHour: number): number {

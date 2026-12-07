@@ -4,6 +4,7 @@ import {
   SPORT_META,
   formatScoreSummary,
   formatTimeRange,
+  getCourtDisplayLabel,
   getScoringPreset,
 } from './sports';
 import type {
@@ -683,7 +684,12 @@ export function buildMeetScorePdfBytes({
         lineWidth: 0.6,
       });
 
-      const metaLine = `M${idx + 1}  \u00b7  R${match.round}  \u00b7  ${sportMeta.venueUnit} ${match.court}  \u00b7  ${
+      const courtLabel = getCourtDisplayLabel(
+        meet.sport,
+        match.court,
+        meet.courtBookings
+      );
+      const metaLine = `M${idx + 1}  \u00b7  R${match.round}  \u00b7  ${courtLabel}  \u00b7  ${
         match.format === 'singles' ? '1v1' : '2v2'
       }`;
       builder.drawText(metaLine, MARGIN_X + 10, rowBottom + rowHeight - 13, {

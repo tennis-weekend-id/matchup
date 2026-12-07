@@ -3,9 +3,12 @@ import {
   SPORT_META,
   WHOLE_HOURS,
   clampGenerationCourts,
+  deriveMeetScheduleFromCourtBookings,
   evaluateMatchScore,
+  formatCompactTimeRange,
   formatHour,
   formatTimeRange,
+  getCourtDisplayLabel,
   getDefaultPresetForSport,
   getMaxGenerationCourts,
   getPresetsForSport,
@@ -237,5 +240,53 @@ describe('SPORT_META Pro Tournament Trio color scheme', () => {
     expect(getSelectableGenerationCourts('padel', 10)).toBe(6);
     expect(getSelectableGenerationCourts('table_tennis', 3)).toBe(3);
     expect(getSelectableGenerationCourts('table_tennis', 10)).toBe(10);
+  });
+});
+
+describe('court booking helpers', () => {
+  it('formats compact court booking time ranges', () => {
+    expect(formatCompactTimeRange(9, 3)).toBe('09:00–12:00');
+    expect(formatCompactTimeRange(22, 3)).toBe('22:00–01:00');
+  });
+
+  it('maps 1-based court slots to booked court labels with collision-safe fallback', () => {
+    const bookings = [{ courtLabel: 'Court 2' }, { courtLabel: 'Court 3' }];
+    expect(getCourtDisplayLabel('tennis', 1, bookings)).toBe('Court 2');
+    expect(getCourtDisplayLabel('tennis', 2, bookings)).toBe('Court 3');
+    // Slot 3 avoids colliding with booked "Court 3"
+    expect(getCourtDisplayLabel('tennis', 3, bookings)).toBe('Court 4');
+
+    // No bookings falls back to Court 1, Court 2
+    expect(getCourtDisplayLabel('tennis', 1)).toBe('Court 1');
+    expect(getCourtDisplayLabel('tennis', 2, [])).toBe('Court 2');
+    expect(getCourtDisplayLabel('table_tennis', 1)).toBe('Table 1');
+  });
+
+  it('derives meet schedule from court bookings using combined span or longest court', () => {
+    expect(deriveMeetScheduleFromCourtBookings([])).toBeNull();
+
+    // Sempurna Tennis Center: Court 2 09-12, Court 3 10-12 -> 09:00-12:00 (3h)
+    expect(
+      deriveMeetScheduleFromCourtBookings([
+        { startHour: 9, durationHours: 3 },
+        { startHour: 10, durationHours: 2 },
+      ])
+    ).toEqual({ startHour: 9, durationHours: 3 });
+
+    // Staggered within 4h: 09-11 + 10-12 -> 09:00-12:00 (3h)
+    expect(
+      deriveMeetScheduleFromCourtBookings([
+        { startHour: 9, durationHours: 2 },
+        { startHour: 10, durationHours: 2 },
+      ])
+    ).toEqual({ startHour: 9, durationHours: 3 });
+
+    // Combined span > 4h falls back to longest individual booking (clamped to 4h)
+    expect(
+      deriveMeetScheduleFromCourtBookings([
+        { startHour: 8, durationHours: 2 },
+        { startHour: 13, durationHours: 3 },
+      ])
+    ).toEqual({ startHour: 13, durationHours: 3 });
   });
 });

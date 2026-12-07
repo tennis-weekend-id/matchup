@@ -23,10 +23,11 @@ import {
   SPORT_META,
   evaluateMatchScore,
   formatScoreSummary,
+  getCourtDisplayLabel,
   getDefaultPresetForSport,
   getScoringPreset,
 } from '../lib/sports';
-import type { Match, MatchScore, SetScore } from '../types';
+import type { CourtBooking, Match, MatchScore, SetScore } from '../types';
 
 function createInitialSets(match: Match): SetScore[] {
   if (match.score?.sets && match.score.sets.length > 0) {
@@ -48,6 +49,7 @@ export function MatchCard({
   showRoundBadge = false,
   conflicts,
   availableCourts,
+  courtBookings,
   compactScoreEntry = false,
   actionBusy = false,
   canMoveUp = false,
@@ -67,6 +69,7 @@ export function MatchCard({
   showRoundBadge?: boolean;
   conflicts?: MatchConflictInfo;
   availableCourts?: number[];
+  courtBookings?: readonly CourtBooking[];
   compactScoreEntry?: boolean;
   actionBusy?: boolean;
   canMoveUp?: boolean;
@@ -191,9 +194,11 @@ export function MatchCard({
 
   const teamAWon = isCompleted && match.score?.winner === 'A';
   const teamBWon = isCompleted && match.score?.winner === 'B';
+  const formatCourtLabel = (courtNum: number) =>
+    getCourtDisplayLabel(match.sport, courtNum, courtBookings);
 
   const conflictSummary = conflicts?.busyPlayers
-    .map((bp) => `${bp.playerName} (${sportMeta.venueUnit} ${bp.court})`)
+    .map((bp) => `${bp.playerName} (${formatCourtLabel(bp.court)})`)
     .join(', ');
 
   return (
@@ -220,7 +225,7 @@ export function MatchCard({
               isInProgress ? 'bg-sky-600' : 'bg-slate-900 dark:bg-slate-700'
             }`}
           >
-            {sportMeta.venueUnit} {match.court}
+            {formatCourtLabel(match.court)}
           </span>
           {showRoundBadge && (
             <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
@@ -349,8 +354,7 @@ export function MatchCard({
                   >
                     {availableCourts.map((c) => (
                       <option key={c} value={c}>
-                        {sportMeta.venueUnit[0]}
-                        {c}
+                        {formatCourtLabel(c)}
                       </option>
                     ))}
                   </select>
@@ -370,7 +374,7 @@ export function MatchCard({
                     ? 'Player Busy'
                     : availableCourts && availableCourts.length === 0
                     ? 'All Full'
-                    : `Start · ${sportMeta.venueUnit} ${selectedCourt}`}
+                    : `Start · ${formatCourtLabel(selectedCourt)}`}
                 </button>
               </div>
             )}
@@ -546,7 +550,7 @@ export function MatchCard({
             ) : (
               <p className="rounded-xl bg-slate-50 px-3 py-2 text-center text-xs text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
                 {isInProgress
-                  ? `Match currently live on ${sportMeta.venueUnit} ${match.court} (${preset.label}) · Join this meet to enter score`
+                  ? `Match currently live on ${formatCourtLabel(match.court)} (${preset.label}) · Join this meet to enter score`
                   : `Join this meet to start matches or submit scores (${preset.label})`}
               </p>
             )}

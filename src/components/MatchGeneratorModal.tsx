@@ -13,6 +13,8 @@ import { buildScheduleHistory, getMatchOrder } from '../lib/scheduleEngine';
 import {
   SPORT_META,
   clampGenerationCourts,
+  formatCompactTimeRange,
+  getCourtDisplayLabel,
   getMaxGenerationCourts,
   getSelectableGenerationCourts,
 } from '../lib/sports';
@@ -57,6 +59,13 @@ export function MatchGeneratorModal({
       return clampGenerationCourts(
         meet.sport,
         meet.scheduleConfig.courtsCount,
+        maxSelectable
+      );
+    }
+    if (meet.courtBookings && meet.courtBookings.length > 0) {
+      return clampGenerationCourts(
+        meet.sport,
+        meet.courtBookings.length,
         maxSelectable
       );
     }
@@ -199,7 +208,12 @@ export function MatchGeneratorModal({
       1,
       Math.floor(joinedPlayers.length / (nextFormat === 'singles' ? 2 : 4))
     );
-    setCourtsCount(clampGenerationCourts(meet.sport, maxByPlayers, maxByPlayers));
+    const maxSelectable = getSelectableGenerationCourts(meet.sport, maxByPlayers);
+    const preferred =
+      meet.courtBookings && meet.courtBookings.length > 0
+        ? meet.courtBookings.length
+        : maxByPlayers;
+    setCourtsCount(clampGenerationCourts(meet.sport, preferred, maxSelectable));
   }
 
   function handleRandomizeFixedTeams() {
@@ -455,23 +469,58 @@ export function MatchGeneratorModal({
               </div>
               <div>
                 <label className="text-xs font-semibold text-slate-600 dark:text-slate-400">
-                  {sportMeta.venueUnit} #
+                  {sportMeta.venueUnit}
                 </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={maxManualCourt}
-                  value={manualCourt}
-                  onChange={(e) =>
-                    setManualCourt(
-                      Math.max(
-                        1,
-                        Math.min(maxManualCourt, Number(e.target.value) || 1)
+                {meet.courtBookings && meet.courtBookings.length > 0 ? (
+                  <select
+                    value={manualCourt}
+                    onChange={(e) => setManualCourt(Number(e.target.value))}
+                    className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  >
+                    {Array.from(
+                      {
+                        length: Math.max(
+                          maxManualCourt,
+                          meet.courtBookings.length
+                        ),
+                      },
+                      (_, i) => i + 1
+                    ).map((c) => {
+                      const booking = meet.courtBookings?.[c - 1];
+                      const label = getCourtDisplayLabel(
+                        meet.sport,
+                        c,
+                        meet.courtBookings
+                      );
+                      return (
+                        <option key={c} value={c}>
+                          {booking
+                            ? `${label} (${formatCompactTimeRange(
+                                booking.startHour,
+                                booking.durationHours
+                              )})`
+                            : label}
+                        </option>
+                      );
+                    })}
+                  </select>
+                ) : (
+                  <input
+                    type="number"
+                    min={1}
+                    max={maxManualCourt}
+                    value={manualCourt}
+                    onChange={(e) =>
+                      setManualCourt(
+                        Math.max(
+                          1,
+                          Math.min(maxManualCourt, Number(e.target.value) || 1)
+                        )
                       )
-                    )
-                  }
-                  className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                />
+                    }
+                    className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                )}
               </div>
             </div>
 
@@ -609,6 +658,21 @@ export function MatchGeneratorModal({
                 </div>
               )}
             </div>
+
+            {meet.courtBookings && meet.courtBookings.length > 0 && (
+              <p className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[11px] font-medium text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-300">
+                Using booked {sportMeta.venueUnitPlural.toLowerCase()}:{' '}
+                <strong>
+                  {Array.from({ length: selectedCourts }, (_, i) =>
+                    getCourtDisplayLabel(
+                      meet.sport,
+                      i + 1,
+                      meet.courtBookings
+                    )
+                  ).join(', ')}
+                </strong>
+              </p>
+            )}
 
             {selectedCourts > playableCourts && (
               <p className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-medium text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type SubmitEvent } from 'react';
 import { Calendar, Clock, Sparkles } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { CourtBookingsField } from '../components/CourtBookingsField';
 import { MaxPlayersSlider } from '../components/MaxPlayersSlider';
 import { RegisteredUserPicker } from '../components/RegisteredUserPicker';
 import { VenueField } from '../components/VenueField';
@@ -14,12 +15,13 @@ import {
   SPORTS,
   SPORT_META,
   WHOLE_HOURS,
+  deriveMeetScheduleFromCourtBookings,
   formatTimeRange,
   getDefaultPresetForSport,
   getPresetsForSport,
 } from '../lib/sports';
 import { findVenueByName, usesVenueDropdown } from '../lib/venues';
-import type { ScoringPresetId, Sport, UserProfile } from '../types';
+import type { CourtBooking, ScoringPresetId, Sport, UserProfile } from '../types';
 
 export function CreateMeetPage() {
   const { user, profile } = useAuth();
@@ -37,6 +39,7 @@ export function CreateMeetPage() {
   const [date, setDate] = useState(() => formatIsoDateInGmt7());
   const [startHour, setStartHour] = useState<number>(19);
   const [durationHours, setDurationHours] = useState<1 | 2 | 3 | 4>(2);
+  const [courtBookings, setCourtBookings] = useState<CourtBooking[]>([]);
   const [maxPlayers, setMaxPlayers] = useState<number>(8);
   const [autoJoinHost, setAutoJoinHost] = useState(true);
   const [registeredUsers, setRegisteredUsers] = useState<UserProfile[]>([]);
@@ -66,6 +69,15 @@ export function CreateMeetPage() {
     }
   }
 
+  function handleCourtBookingsChange(nextBookings: CourtBooking[]) {
+    setCourtBookings(nextBookings);
+    const derived = deriveMeetScheduleFromCourtBookings(nextBookings);
+    if (derived) {
+      setStartHour(derived.startHour);
+      setDurationHours(derived.durationHours);
+    }
+  }
+
   async function handleSubmit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!user || !profile) return;
@@ -86,6 +98,7 @@ export function CreateMeetPage() {
           startHour,
           durationHours,
           maxPlayers,
+          courtBookings,
           autoJoinHost,
           initialParticipants,
         },
@@ -238,6 +251,16 @@ export function CreateMeetPage() {
               Scheduled slot: {formatTimeRange(startHour, durationHours)}
             </p>
           </div>
+
+          <CourtBookingsField
+            sport={sport}
+            meetStartHour={startHour}
+            meetDurationHours={durationHours}
+            bookings={courtBookings}
+            onChange={handleCourtBookingsChange}
+            disabled={submitting}
+            idPrefix="create-court-bookings"
+          />
         </section>
 
         {/* Scoring Preset */}

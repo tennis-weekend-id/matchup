@@ -66,6 +66,13 @@ export interface Participant {
 
 export type MeetStatus = 'upcoming' | 'live' | 'completed';
 
+export interface CourtBooking {
+  id: string;
+  courtLabel: string;
+  startHour: number; // 0..23 integer
+  durationHours: number; // 1..12 integer
+}
+
 export interface MeetScheduleConfig {
   courtsCount: number;
   format: MatchFormat;
@@ -88,6 +95,7 @@ export interface Meet {
   durationHours: 1 | 2 | 3 | 4;
   startsAtMs: number;
   maxPlayers: number; // 2..32
+  courtBookings?: CourtBooking[];
   hostId: string;
   hostName: string;
   status: MeetStatus;

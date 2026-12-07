@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Calendar,
   Clock,
   MapPin,
   MessageCircle,
   Plus,
+  UserCheck,
   Users,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -17,6 +18,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useChatReads } from '../contexts/ChatReadsContext';
 import { useCurrentTimeMs } from '../hooks/useCurrentTimeMs';
 import { filterMeets } from '../lib/meetFilters';
+import { hasUserJoinedMeet } from '../lib/meetHistory';
 import { joinMeet, leaveMeet, splitRoster } from '../lib/meetService';
 import {
   getEffectiveMeetStatus,
@@ -24,29 +26,48 @@ import {
   sortActiveMeets,
 } from '../lib/meetStatus';
 import { isMeetRosterLocked } from '../lib/permissions';
+import { subscribeGuests } from '../lib/playerService';
 import {
   SPORTS,
   SPORT_META,
+  formatCompactTimeRange,
   formatTimeRange,
   getScoringPreset,
 } from '../lib/sports';
-import type { Meet, Sport } from '../types';
+import type { GuestPlayer, Meet, Sport } from '../types';
 
 export function HomePage() {
   const { user, profile } = useAuth();
   const { meets, meetsLoading, meetsError, isMeetUnread } = useChatReads();
   const [actionError, setActionError] = useState<string | null>(null);
   const [meetTab, setMeetTab] = useState<'active' | 'completed'>('active');
+  const [joinedOnly, setJoinedOnly] = useState(false);
   const [sportFilter, setSportFilter] = useState<Sport | 'all'>('all');
   const [search, setSearch] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [guests, setGuests] = useState<GuestPlayer[]>([]);
   const [busyMeetId, setBusyMeetId] = useState<string | null>(null);
   const nowMs = useCurrentTimeMs(meets);
 
+  useEffect(() => {
+    return subscribeGuests(setGuests, () => {});
+  }, []);
+
+  const linkedGuestIds = useMemo(() => {
+    if (!user?.uid) return new Set<string>();
+    return new Set(
+      guests.filter((g) => g.linkedUserId === user.uid).map((g) => g.id)
+    );
+  }, [guests, user?.uid]);
+
   const error = actionError || meetsError;
   const hasActiveFilters =
-    sportFilter !== 'all' || Boolean(search.trim()) || Boolean(dateFrom) || Boolean(dateTo);
+    joinedOnly ||
+    sportFilter !== 'all' ||
+    Boolean(search.trim()) ||
+    Boolean(dateFrom) ||
+    Boolean(dateTo);
 
   const {
     activeMeets,
@@ -90,6 +111,13 @@ export function HomePage() {
   const scopedMeets = meetTab === 'active' ? activeMeets : completedMeets;
   const otherTabMeets = meetTab === 'active' ? completedMeets : activeMeets;
 
+  const joinedInScopedCount = useMemo(() => {
+    if (!user?.uid) return 0;
+    return scopedMeets.filter((m) =>
+      hasUserJoinedMeet(m, user.uid, linkedGuestIds)
+    ).length;
+  }, [scopedMeets, user?.uid, linkedGuestIds]);
+
   const filteredMeets = useMemo(
     () =>
       filterMeets(scopedMeets, {
@@ -97,8 +125,20 @@ export function HomePage() {
         search,
         dateFrom,
         dateTo,
+        joinedOnly,
+        currentUserId: user?.uid,
+        linkedGuestIds,
       }),
-    [scopedMeets, sportFilter, search, dateFrom, dateTo]
+    [
+      scopedMeets,
+      sportFilter,
+      search,
+      dateFrom,
+      dateTo,
+      joinedOnly,
+      user?.uid,
+      linkedGuestIds,
+    ]
   );
 
   const otherTabMatchesCount = useMemo(() => {
@@ -108,6 +148,9 @@ export function HomePage() {
       search,
       dateFrom,
       dateTo,
+      joinedOnly,
+      currentUserId: user?.uid,
+      linkedGuestIds,
     }).length;
   }, [
     hasActiveFilters,
@@ -117,6 +160,9 @@ export function HomePage() {
     search,
     dateFrom,
     dateTo,
+    joinedOnly,
+    user?.uid,
+    linkedGuestIds,
   ]);
 
   async function handleToggleJoin(meet: Meet) {
@@ -229,8 +275,26 @@ export function HomePage() {
         idPrefix="home-filter"
       />
 
-      {/* Sport Filter Tabs */}
-      <div className="flex gap-2 overflow-x-auto pb-1">
+      {/* Joined by Me & Sport Filter Pills */}
+      <div className="space-y-2">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            aria-pressed={joinedOnly}
+            onClick={() => setJoinedOnly((prev) => !prev)}
+            className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-bold transition ${
+              joinedOnly
+                ? 'border-emerald-600 bg-emerald-600 text-white shadow-2xs dark:border-emerald-500 dark:bg-emerald-600'
+                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+            }`}
+          >
+            <UserCheck className="h-3.5 w-3.5" />
+            <span>Joined by Me ({joinedInScopedCount})</span>
+          </button>
+        </div>
+
+        {/* Sport Filter Tabs */}
+        <div className="flex gap-2 overflow-x-auto pb-1">
         <button
           type="button"
           onClick={() => setSportFilter('all')}
@@ -260,6 +324,7 @@ export function HomePage() {
             </button>
           );
         })}
+        </div>
       </div>
 
       {error && (
@@ -282,14 +347,18 @@ export function HomePage() {
         <div className="rounded-3xl border border-dashed border-slate-300 bg-white px-5 py-12 text-center dark:border-slate-700 dark:bg-slate-900">
           <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
             {hasActiveFilters && scopedMeets.length > 0
-              ? 'No meets found'
+              ? joinedOnly
+                ? `No joined ${meetTab} meets found`
+                : 'No meets found'
               : meetTab === 'active'
               ? 'No active meets right now'
               : 'No completed meets yet'}
           </p>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             {hasActiveFilters && scopedMeets.length > 0
-              ? `No ${meetTab} meets match your current search or date range filter.`
+              ? joinedOnly
+                ? `No ${meetTab} meets you joined match your current filters.`
+                : `No ${meetTab} meets match your current search or date range filter.`
               : meetTab === 'active'
               ? completedMeets.length > 0
                 ? 'Host a new session or browse past results in the Completed tab.'
@@ -312,6 +381,7 @@ export function HomePage() {
               <button
                 type="button"
                 onClick={() => {
+                  setJoinedOnly(false);
                   setSportFilter('all');
                   setSearch('');
                   setDateFrom('');
@@ -326,6 +396,7 @@ export function HomePage() {
             <button
               type="button"
               onClick={() => {
+                setJoinedOnly(false);
                 setSportFilter('all');
                 setSearch('');
                 setDateFrom('');
@@ -432,6 +503,24 @@ export function HomePage() {
                         {formatTimeRange(meet.startHour, meet.durationHours)}
                       </span>
                     </div>
+                    {meet.courtBookings && meet.courtBookings.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                        {meet.courtBookings.map((cb) => (
+                          <span
+                            key={cb.id}
+                            className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50/70 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300"
+                          >
+                            <span>{cb.courtLabel}</span>
+                            <span className="font-semibold text-emerald-700/80 dark:text-emerald-400/80">
+                              {formatCompactTimeRange(
+                                cb.startHour,
+                                cb.durationHours
+                              )}
+                            </span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </Link>
 

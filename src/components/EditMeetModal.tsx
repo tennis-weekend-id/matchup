@@ -1,5 +1,6 @@
 import { useMemo, useState, type SubmitEvent } from 'react';
 import { Calendar, Clock, Save, X } from 'lucide-react';
+import { CourtBookingsField } from './CourtBookingsField';
 import { MaxPlayersSlider } from './MaxPlayersSlider';
 import { RegisteredUserPicker } from './RegisteredUserPicker';
 import { VenueField } from './VenueField';
@@ -14,13 +15,20 @@ import {
   SPORTS,
   SPORT_META,
   WHOLE_HOURS,
+  deriveMeetScheduleFromCourtBookings,
   formatTimeRange,
   getDefaultPresetForSport,
   getPresetsForSport,
   getScoringPreset,
 } from '../lib/sports';
 import { findVenueByName, usesVenueDropdown } from '../lib/venues';
-import type { Meet, ScoringPresetId, Sport, UserProfile } from '../types';
+import type {
+  CourtBooking,
+  Meet,
+  ScoringPresetId,
+  Sport,
+  UserProfile,
+} from '../types';
 
 export function EditMeetModal({
   meet,
@@ -57,6 +65,9 @@ export function EditMeetModal({
   const [durationHours, setDurationHours] = useState<1 | 2 | 3 | 4>(
     meet.durationHours
   );
+  const [courtBookings, setCourtBookings] = useState<CourtBooking[]>(
+    meet.courtBookings ?? []
+  );
   const [maxPlayers, setMaxPlayers] = useState<number>(meet.maxPlayers);
   const [playersToAdd, setPlayersToAdd] = useState<ParticipantInput[]>([]);
   const [saving, setSaving] = useState(false);
@@ -88,6 +99,15 @@ export function EditMeetModal({
     }
   }
 
+  function handleCourtBookingsChange(nextBookings: CourtBooking[]) {
+    setCourtBookings(nextBookings);
+    const derived = deriveMeetScheduleFromCourtBookings(nextBookings);
+    if (derived) {
+      setStartHour(derived.startHour);
+      setDurationHours(derived.durationHours);
+    }
+  }
+
   async function handleSubmit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
     setSaving(true);
@@ -109,6 +129,7 @@ export function EditMeetModal({
           startHour,
           durationHours,
           maxPlayers,
+          courtBookings,
         },
         { syncScheduledMatches: presetChanged && scheduledMatchCount > 0 }
       );
@@ -294,6 +315,16 @@ export function EditMeetModal({
                 Scheduled slot: {formatTimeRange(startHour, durationHours)}
               </p>
             </div>
+
+            <CourtBookingsField
+              sport={sport}
+              meetStartHour={startHour}
+              meetDurationHours={durationHours}
+              bookings={courtBookings}
+              onChange={handleCourtBookingsChange}
+              disabled={saving}
+              idPrefix="edit-court-bookings"
+            />
           </div>
 
           {/* Scoring Preset (Always Editable) */}

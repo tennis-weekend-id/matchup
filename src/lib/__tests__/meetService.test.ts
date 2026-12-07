@@ -20,6 +20,40 @@ describe('validateMeetFields', () => {
     expect(validated.durationHours).toBe(2);
     expect(validated.maxPlayers).toBe(8);
     expect(validated.startsAtMs).toBe(Date.parse('2026-12-06T19:00:00+07:00'));
+    expect(validated.courtBookings).toEqual([]);
+  });
+
+  it('sanitizes and validates optional courtBookings', () => {
+    const validated = validateMeetFields({
+      title: 'Morning Tennis',
+      clubName: 'Sempurna Tennis Center',
+      date: '2026-12-07',
+      startHour: 9,
+      durationHours: 3,
+      maxPlayers: 8,
+      courtBookings: [
+        { id: 'c1', courtLabel: '  Court 2  ', startHour: 9, durationHours: 3 },
+        { id: '', courtLabel: 'Court 3', startHour: 10, durationHours: 2 },
+      ],
+    });
+    expect(validated.courtBookings).toEqual([
+      { id: 'c1', courtLabel: 'Court 2', startHour: 9, durationHours: 3 },
+      { id: 'cb-2', courtLabel: 'Court 3', startHour: 10, durationHours: 2 },
+    ]);
+
+    expect(() =>
+      validateMeetFields({
+        title: 'Morning Tennis',
+        clubName: 'Sempurna Tennis Center',
+        date: '2026-12-07',
+        startHour: 9,
+        durationHours: 3,
+        maxPlayers: 8,
+        courtBookings: [
+          { id: 'c1', courtLabel: '   ', startHour: 9, durationHours: 3 },
+        ],
+      })
+    ).toThrow(/court name or number/i);
   });
 
   it('rejects missing title, venue, invalid hour, or out-of-range maxPlayers', () => {

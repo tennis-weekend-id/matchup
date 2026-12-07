@@ -19,6 +19,7 @@ import { toggleFlagInList } from './participantFlags';
 import { createOrGetGuest } from './playerService';
 import { buildStartsAtMs } from './sports';
 import type {
+  CourtBooking,
   Match,
   Meet,
   MeetStatus,
@@ -45,6 +46,7 @@ export interface MeetEditableFields {
   startHour: number;
   durationHours: 1 | 2 | 3 | 4;
   maxPlayers: number;
+  courtBookings?: CourtBooking[];
 }
 
 export interface CreateMeetInput extends MeetEditableFields {
@@ -61,12 +63,63 @@ export interface ValidatedMeetFields {
   durationHours: 1 | 2 | 3 | 4;
   maxPlayers: number;
   startsAtMs: number;
+  courtBookings: CourtBooking[];
+}
+
+export function sanitizeAndValidateCourtBookings(
+  bookings?: readonly CourtBooking[]
+): CourtBooking[] {
+  if (!bookings || bookings.length === 0) return [];
+  if (bookings.length > 16) {
+    throw new Error('At most 16 court bookings can be added per meet.');
+  }
+
+  return bookings.map((b, idx) => {
+    const courtLabel = b.courtLabel.trim();
+    if (!courtLabel) {
+      throw new Error('Each booked court must have a court name or number.');
+    }
+    if (courtLabel.length > 40) {
+      throw new Error('Court label must be 40 characters or fewer.');
+    }
+
+    const startHour = Math.trunc(b.startHour);
+    if (!Number.isInteger(startHour) || startHour < 0 || startHour > 23) {
+      throw new Error(
+        `Court "${courtLabel}" start time must be a whole hour between 00:00 and 23:00.`
+      );
+    }
+
+    const durationHours = Math.trunc(b.durationHours);
+    if (
+      !Number.isInteger(durationHours) ||
+      durationHours < 1 ||
+      durationHours > 12
+    ) {
+      throw new Error(
+        `Court "${courtLabel}" duration must be between 1 and 12 hours.`
+      );
+    }
+
+    return {
+      id: b.id?.trim() || `cb-${idx + 1}`,
+      courtLabel,
+      startHour,
+      durationHours,
+    };
+  });
 }
 
 export function validateMeetFields(
   input: Pick<
     MeetEditableFields,
-    'title' | 'clubName' | 'date' | 'startHour' | 'durationHours' | 'maxPlayers'
+    | 'title'
+    | 'clubName'
+    | 'date'
+    | 'startHour'
+    | 'durationHours'
+    | 'maxPlayers'
+    | 'courtBookings'
   >
 ): ValidatedMeetFields {
   const title = input.title.trim();
@@ -92,6 +145,8 @@ export function validateMeetFields(
     throw new Error('Max player capacity must be between 2 and 32.');
   }
 
+  const courtBookings = sanitizeAndValidateCourtBookings(input.courtBookings);
+
   return {
     title,
     clubName,
@@ -99,6 +154,7 @@ export function validateMeetFields(
     durationHours,
     maxPlayers,
     startsAtMs: buildStartsAtMs(input.date, startHour),
+    courtBookings,
   };
 }
 
@@ -228,6 +284,9 @@ export async function createMeet(
     durationHours: validated.durationHours,
     startsAtMs: validated.startsAtMs,
     maxPlayers: validated.maxPlayers,
+    ...(validated.courtBookings.length > 0
+      ? { courtBookings: validated.courtBookings }
+      : {}),
     hostId: host.uid,
     hostName: host.displayName,
     status: 'upcoming',
@@ -262,6 +321,10 @@ export async function updateMeet(
     durationHours: validated.durationHours,
     startsAtMs: validated.startsAtMs,
     maxPlayers: validated.maxPlayers,
+    courtBookings:
+      validated.courtBookings.length > 0
+        ? validated.courtBookings
+        : deleteField(),
     updatedAt: now,
     ...(input.sport === 'padel'
       ? {

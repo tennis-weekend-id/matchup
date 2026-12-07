@@ -128,4 +128,62 @@ describe('meetFilters', () => {
       }).map((m) => m.id)
     ).toEqual(['m1']);
   });
+
+  it('filters by joinedOnly (including waitlist and linked guest IDs) and searches court labels', () => {
+    const meets = [
+      makeMeet({
+        id: 'm-joined',
+        title: 'Sempurna Morning',
+        clubName: 'Sempurna Tennis Center',
+        sport: 'tennis',
+        participants: [
+          { id: 'u-me', displayName: 'Me', isGuestWalkIn: false, joinedAt: 1 },
+        ],
+        participantUids: ['u-me'],
+        courtBookings: [
+          { id: 'c1', courtLabel: 'Court 2', startHour: 9, durationHours: 3 },
+          { id: 'c2', courtLabel: 'Court 3', startHour: 10, durationHours: 2 },
+        ],
+      }),
+      makeMeet({
+        id: 'm-guest-linked',
+        title: 'Linked Guest Session',
+        participants: [
+          { id: 'guest-me', displayName: 'Me (Guest)', isGuestWalkIn: true, joinedAt: 1 },
+        ],
+        participantUids: ['guest-me'],
+      }),
+      makeMeet({
+        id: 'm-other',
+        title: 'Other Meet',
+        hostId: 'u-me',
+        participants: [
+          { id: 'u-other', displayName: 'Other', isGuestWalkIn: false, joinedAt: 1 },
+        ],
+        participantUids: ['u-other'],
+      }),
+    ];
+
+    expect(
+      filterMeets(meets, {
+        joinedOnly: true,
+        currentUserId: 'u-me',
+      }).map((m) => m.id)
+    ).toEqual(['m-joined']);
+
+    expect(
+      filterMeets(meets, {
+        joinedOnly: true,
+        currentUserId: 'u-me',
+        linkedGuestIds: new Set(['guest-me']),
+      }).map((m) => m.id)
+    ).toEqual(['m-joined', 'm-guest-linked']);
+
+    // Search matches booked court label
+    expect(
+      filterMeets(meets, {
+        search: 'Court 3',
+      }).map((m) => m.id)
+    ).toEqual(['m-joined']);
+  });
 });

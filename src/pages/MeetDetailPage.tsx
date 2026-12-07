@@ -91,7 +91,13 @@ import {
   subscribeGuests,
   subscribeRegisteredUsers,
 } from '../lib/playerService';
-import { SPORT_META, formatTimeRange, getScoringPreset } from '../lib/sports';
+import {
+  SPORT_META,
+  formatCompactTimeRange,
+  formatTimeRange,
+  getCourtDisplayLabel,
+  getScoringPreset,
+} from '../lib/sports';
 import type {
   GuestPlayer,
   Match,
@@ -620,19 +626,29 @@ export function MeetDetailPage() {
 
   async function handleStartMatch(match: Match, court: number) {
     if (!meet) return;
+    const courtLabel = getCourtDisplayLabel(
+      meet.sport,
+      court,
+      meet.courtBookings
+    );
     const conflict = getMatchConflicts(match, scheduleHistory);
     if (conflict.hasConflict) {
       setError(
         `Cannot start: ${conflict.busyPlayers
-          .map((p) => `${p.playerName} is still on ${SPORT_META[meet.sport].venueUnit} ${p.court}`)
+          .map(
+            (p) =>
+              `${p.playerName} is still on ${getCourtDisplayLabel(
+                meet.sport,
+                p.court,
+                meet.courtBookings
+              )}`
+          )
           .join(', ')}.`
       );
       return;
     }
     if (scheduleHistory.occupiedCourts.has(court)) {
-      setError(
-        `${SPORT_META[meet.sport].venueUnit} ${court} already has an ongoing match.`
-      );
+      setError(`${courtLabel} already has an ongoing match.`);
       return;
     }
 
@@ -674,8 +690,8 @@ export function MeetDetailPage() {
         if (remainingAuto.length > 0 && (startedOutOfOrder || frontHasConflict)) {
           await runOopRecalculation(nextMatches, {
             noticeText: startedOutOfOrder
-              ? `Started on ${SPORT_META[meet.sport].venueUnit} ${court} & auto-updated next OOP.`
-              : `Started on ${SPORT_META[meet.sport].venueUnit} ${court} & cleared busy-player conflict in next OOP.`,
+              ? `Started on ${courtLabel} & auto-updated next OOP.`
+              : `Started on ${courtLabel} & cleared busy-player conflict in next OOP.`,
           });
         }
       }
@@ -774,7 +790,11 @@ export function MeetDetailPage() {
     const action = evaluateOopAfterComplete(nextMatches, activeCourtsCount);
     if (action.type === 'recalculate') {
       await runOopRecalculation(nextMatches, {
-        noticeText: `${SPORT_META[meet.sport].venueUnit} ${match.court} opened — next OOP auto-adjusted around busy players.`,
+        noticeText: `${getCourtDisplayLabel(
+          meet.sport,
+          match.court,
+          meet.courtBookings
+        )} opened — next OOP auto-adjusted around busy players.`,
       });
     } else if (action.type === 'reassign_court') {
       await reassignMatchCourt(action.matchId, action.court);
@@ -1106,6 +1126,21 @@ export function MeetDetailPage() {
               {formatTimeRange(meet.startHour, meet.durationHours)}
             </span>
           </div>
+          {meet.courtBookings && meet.courtBookings.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              {meet.courtBookings.map((cb) => (
+                <span
+                  key={cb.id}
+                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50/80 px-2 py-0.5 text-[11px] font-bold text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300"
+                >
+                  <span>{cb.courtLabel}</span>
+                  <span className="font-semibold text-emerald-700/80 dark:text-emerald-400/80">
+                    {formatCompactTimeRange(cb.startHour, cb.durationHours)}
+                  </span>
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="mt-4 flex items-center justify-between gap-3 border-t border-slate-100 pt-3 dark:border-slate-800">
@@ -1428,7 +1463,12 @@ export function MeetDetailPage() {
                         ).map((courtNum) => {
                           const liveMatch =
                             scheduleHistory.occupiedCourts.get(courtNum);
-                          const unit = SPORT_META[meet.sport].venueUnit;
+                          const courtLabel = getCourtDisplayLabel(
+                            meet.sport,
+                            courtNum,
+                            meet.courtBookings
+                          );
+                          const booking = meet.courtBookings?.[courtNum - 1];
                           return (
                             <div
                               key={courtNum}
@@ -1439,8 +1479,8 @@ export function MeetDetailPage() {
                               }`}
                             >
                               <div className="flex items-center justify-between gap-1">
-                                <span className="text-xs font-extrabold text-slate-900 dark:text-slate-100">
-                                  {unit} {courtNum}
+                                <span className="truncate text-xs font-extrabold text-slate-900 dark:text-slate-100">
+                                  {courtLabel}
                                 </span>
                                 {liveMatch ? (
                                   <span className="inline-flex items-center gap-1 rounded-full bg-sky-600 px-2 py-0.5 text-[10px] font-bold text-white">
@@ -1453,6 +1493,14 @@ export function MeetDetailPage() {
                                   </span>
                                 )}
                               </div>
+                              {booking && (
+                                <p className="mt-0.5 text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                                  {formatCompactTimeRange(
+                                    booking.startHour,
+                                    booking.durationHours
+                                  )}
+                                </p>
+                              )}
                               {liveMatch ? (
                                 <p className="mt-1.5 truncate text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                                   {liveMatch.teamA.playerNames.join(' & ')} vs{' '}
@@ -1504,6 +1552,7 @@ export function MeetDetailPage() {
                             canStartAndScore={canStartAndScore}
                             currentUserId={user?.uid ?? ''}
                             showRoundBadge
+                            courtBookings={meet.courtBookings}
                             actionBusy={oopBusy}
                             onReturnToQueue={handleReturnToQueue}
                             onComplete={handleCompleteMatch}
@@ -1542,6 +1591,7 @@ export function MeetDetailPage() {
                             showRoundBadge
                             conflicts={getMatchConflicts(m, scheduleHistory)}
                             availableCourts={availableCourts}
+                            courtBookings={meet.courtBookings}
                             compactScoreEntry={compactScheduledScores}
                             actionBusy={oopBusy}
                             canMoveUp={idx > 0}
@@ -1578,6 +1628,7 @@ export function MeetDetailPage() {
                             canStartAndScore={canStartAndScore}
                             currentUserId={user?.uid ?? ''}
                             showRoundBadge
+                            courtBookings={meet.courtBookings}
                             actionBusy={oopBusy}
                           />
                         ))}
@@ -1625,6 +1676,7 @@ export function MeetDetailPage() {
                                   ? availableCourts
                                   : undefined
                               }
+                              courtBookings={meet.courtBookings}
                               compactScoreEntry={compactScheduledScores}
                               actionBusy={oopBusy}
                               canMoveUp={
