@@ -219,26 +219,26 @@ export function MeetChatPanel({
     !sending && !encodingPhoto && (Boolean(text.trim()) || Boolean(encodedPhoto));
 
   return (
-    <div className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
+    <div className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900">
       {/* Chat Header */}
-      <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 px-4 py-2.5">
-        <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-600">
-          <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />
+      <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 px-4 py-2.5 dark:border-slate-800 dark:bg-slate-800/70">
+        <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+          <MessageCircle className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
           Meet Chat
         </div>
-        <span className="text-[11px] font-medium text-slate-400">
+        <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500">
           {messages.length} message{messages.length === 1 ? '' : 's'}
         </span>
       </div>
 
       {/* Message Stream */}
-      <div className="max-h-[55vh] min-h-[260px] space-y-3 overflow-y-auto bg-slate-50/50 px-3.5 py-3">
+      <div className="max-h-[55vh] min-h-[260px] space-y-3 overflow-y-auto bg-slate-50/50 px-3.5 py-3 dark:bg-slate-950/50">
         {messages.length >= messageLimit && (
           <div className="flex justify-center">
             <button
               type="button"
               onClick={() => setMessageLimit((prev) => prev + DEFAULT_CHAT_PAGE_SIZE)}
-              className="rounded-full border border-slate-200 bg-white px-3 py-1 text-[11px] font-bold text-slate-600 shadow-2xs hover:bg-slate-50"
+              className="rounded-full border border-slate-200 bg-white px-3 py-1 text-[11px] font-bold text-slate-600 shadow-2xs hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
             >
               Load earlier messages
             </button>
@@ -247,18 +247,18 @@ export function MeetChatPanel({
 
         {loading ? (
           <div className="space-y-2.5 py-4">
-            <div className="h-12 w-3/4 animate-pulse rounded-2xl bg-slate-200/70" />
-            <div className="ml-auto h-12 w-2/3 animate-pulse rounded-2xl bg-emerald-100/70" />
+            <div className="h-12 w-3/4 animate-pulse rounded-2xl bg-slate-200/70 dark:bg-slate-800" />
+            <div className="ml-auto h-12 w-2/3 animate-pulse rounded-2xl bg-emerald-100/70 dark:bg-emerald-950/60" />
           </div>
         ) : messages.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-10 text-center">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500">
               <MessageCircle className="h-5 w-5" />
             </div>
-            <p className="mt-2.5 text-sm font-bold text-slate-700">
+            <p className="mt-2.5 text-sm font-bold text-slate-700 dark:text-slate-200">
               No messages yet
             </p>
-            <p className="mt-0.5 max-w-xs text-xs text-slate-500">
+            <p className="mt-0.5 max-w-xs text-xs text-slate-500 dark:text-slate-400">
               Coordinate court numbers, payment QR, or share match photos in
               Standard or Full HD.
             </p>
@@ -278,7 +278,7 @@ export function MeetChatPanel({
               <div key={msg.id} className="space-y-2">
                 {showDayDivider && (
                   <div className="flex justify-center">
-                    <span className="rounded-full bg-slate-200/80 px-2.5 py-0.5 text-[10px] font-bold text-slate-600">
+                    <span className="rounded-full bg-slate-200/80 px-2.5 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-400">
                       {formatMessageDay(msg.createdAt)}
                     </span>
                   </div>
@@ -289,15 +289,15 @@ export function MeetChatPanel({
                     isMine ? 'items-end' : 'items-start'
                   }`}
                 >
-                  <div className="mb-0.5 flex items-center gap-1 px-1 text-[10px] font-semibold text-slate-500">
+                  <div className="mb-0.5 flex items-center gap-1 px-1 text-[10px] font-semibold text-slate-500 dark:text-slate-400">
                     <span>{isMine ? 'You' : msg.senderName}</span>
                     {isSenderHost && (
-                      <span className="inline-flex items-center gap-0.5 rounded bg-amber-100 px-1 py-0.2 text-[9px] font-bold text-amber-800">
+                      <span className="inline-flex items-center gap-0.5 rounded bg-amber-100 px-1 py-0.2 text-[9px] font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
                         <Crown className="h-2.5 w-2.5" />
                         Host
                       </span>
                     )}
-                    <span className="text-slate-400">
+                    <span className="text-slate-400 dark:text-slate-500">
                       · {formatMessageTime(msg.createdAt)}
                     </span>
                   </div>
@@ -306,7 +306,7 @@ export function MeetChatPanel({
                     className={`group relative max-w-[85%] rounded-2xl px-3 py-2 text-xs shadow-2xs ${
                       isMine
                         ? 'rounded-tr-sm bg-emerald-600 text-white'
-                        : 'rounded-tl-sm border border-slate-200 bg-white text-slate-800'
+                        : 'rounded-tl-sm border border-slate-200 bg-white text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100'
                     }`}
                   >
                     {msg.imageDataUrl && (
@@ -361,16 +361,16 @@ export function MeetChatPanel({
 
       {/* Error Banner */}
       {error && (
-        <div className="border-t border-rose-100 bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-700">
+        <div className="border-t border-rose-100 bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/60 dark:text-rose-300">
           {error}
         </div>
       )}
 
       {/* Photo Preview & Quality Selector (Standard vs Full HD) */}
       {selectedFile && (
-        <div className="space-y-2 border-t border-slate-200 bg-slate-50 px-3.5 py-2.5">
+        <div className="space-y-2 border-t border-slate-200 bg-slate-50 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-800/60">
           <div className="flex items-start gap-3">
-            <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
               {encodedPhoto ? (
                 <img
                   src={encodedPhoto.dataUrl}
@@ -378,7 +378,7 @@ export function MeetChatPanel({
                   className="h-full w-full object-cover"
                 />
               ) : (
-                <div className="flex h-full w-full items-center justify-center text-slate-400">
+                <div className="flex h-full w-full items-center justify-center text-slate-400 dark:text-slate-500">
                   <Loader2 className="h-5 w-5 animate-spin" />
                 </div>
               )}
@@ -386,14 +386,14 @@ export function MeetChatPanel({
 
             <div className="min-w-0 flex-1 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="truncate text-xs font-bold text-slate-800">
+                <span className="truncate text-xs font-bold text-slate-800 dark:text-slate-200">
                   {selectedFile.name}
                 </span>
                 <button
                   type="button"
                   onClick={clearSelectedPhoto}
                   aria-label="Remove photo"
-                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-200 text-slate-600 hover:bg-slate-300"
+                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-200 text-slate-600 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-300 dark:hover:bg-slate-600"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -412,7 +412,7 @@ export function MeetChatPanel({
                       className={`rounded-lg border px-2 py-1 text-left transition ${
                         active
                           ? 'border-emerald-600 bg-emerald-600 text-white'
-                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800'
                       }`}
                     >
                       <div className="text-[11px] font-bold">
@@ -420,7 +420,7 @@ export function MeetChatPanel({
                       </div>
                       <div
                         className={`text-[9px] ${
-                          active ? 'text-emerald-100' : 'text-slate-400'
+                          active ? 'text-emerald-100' : 'text-slate-400 dark:text-slate-500'
                         }`}
                       >
                         {preset.description}
@@ -430,7 +430,7 @@ export function MeetChatPanel({
                 })}
               </div>
 
-              <div className="text-[10px] font-medium text-slate-500">
+              <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
                 {encodingPhoto
                   ? 'Optimizing photo...'
                   : encodedPhoto
@@ -447,7 +447,7 @@ export function MeetChatPanel({
       {/* Composer */}
       <form
         onSubmit={handleSend}
-        className="flex items-center gap-2 border-t border-slate-200 bg-white p-2.5"
+        className="flex items-center gap-2 border-t border-slate-200 bg-white p-2.5 dark:border-slate-800 dark:bg-slate-900"
       >
         <input
           ref={fileInputRef}
@@ -462,7 +462,7 @@ export function MeetChatPanel({
           onClick={() => fileInputRef.current?.click()}
           disabled={sending}
           aria-label="Attach photo"
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600 transition hover:bg-slate-100 disabled:opacity-50"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600 transition hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
         >
           <ImagePlus className="h-5 w-5" />
         </button>
@@ -475,7 +475,7 @@ export function MeetChatPanel({
             selectedFile ? 'Add a caption (optional)...' : 'Message this meet...'
           }
           maxLength={2000}
-          className="h-11 min-w-0 flex-1 rounded-xl border border-slate-300 px-3 text-sm font-medium text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
+          className="h-11 min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:ring-emerald-900/60"
         />
 
         <button

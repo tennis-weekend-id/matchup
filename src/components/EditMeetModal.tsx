@@ -133,13 +133,13 @@ export function EditMeetModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 px-0 pb-0 pt-[env(safe-area-inset-top)] sm:items-center sm:px-4 sm:pb-4 sm:pt-[max(1rem,env(safe-area-inset-top))]">
-      <div className="flex max-h-[92vh] w-full max-w-lg flex-col rounded-t-3xl bg-white shadow-xl sm:rounded-3xl">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 px-0 pb-0 pt-[env(safe-area-inset-top)] sm:items-center sm:px-4 sm:pb-4 sm:pt-[max(1rem,env(safe-area-inset-top))] dark:bg-black/75">
+      <div className="flex max-h-[92vh] w-full max-w-lg flex-col rounded-t-3xl bg-white shadow-xl sm:rounded-3xl dark:border dark:border-slate-800 dark:bg-slate-900">
         {/* Header */}
-        <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-5 py-4">
+        <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-5 py-4 dark:border-slate-800">
           <div>
-            <h2 className="text-lg font-extrabold text-slate-900">Edit Meet</h2>
-            <p className="text-xs text-slate-500">
+            <h2 className="text-lg font-extrabold text-slate-900 dark:text-slate-100">Edit Meet</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Update schedule, venue, scoring preset, or add players
             </p>
           </div>
@@ -147,7 +147,7 @@ export function EditMeetModal({
             type="button"
             onClick={onClose}
             aria-label="Close edit meet"
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200"
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
           >
             <X className="h-5 w-5" />
           </button>
@@ -161,11 +161,11 @@ export function EditMeetModal({
           {/* Sport Selector */}
           <div>
             <div className="flex items-center justify-between gap-2">
-              <label className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              <label className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Sport
               </label>
               {sportLocked && (
-                <span className="text-[10px] font-semibold text-slate-400">
+                <span className="text-[10px] font-semibold text-slate-400 dark:text-slate-500">
                   Locked (matches already exist)
                 </span>
               )}
@@ -183,7 +183,7 @@ export function EditMeetModal({
                     className={`flex min-h-[44px] items-center justify-center rounded-xl border px-2 py-2 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-45 ${
                       active
                         ? meta.activePillClass
-                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
                     }`}
                   >
                     {meta.label}
@@ -194,11 +194,11 @@ export function EditMeetModal({
           </div>
 
           {/* Title & Venue */}
-          <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/50 p-3.5">
+          <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/50 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
             <div>
               <label
                 htmlFor="edit-meet-title"
-                className="text-xs font-semibold text-slate-700"
+                className="text-xs font-semibold text-slate-700 dark:text-slate-300"
               >
                 Meet Title
               </label>
@@ -208,7 +208,7 @@ export function EditMeetModal({
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
+                className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:ring-emerald-900/60"
               />
             </div>
 
@@ -221,20 +221,20 @@ export function EditMeetModal({
           </div>
 
           {/* Schedule */}
-          <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/50 p-3.5">
-            <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500">
+          <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/50 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
+            <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               <Clock className="h-3.5 w-3.5" />
               Date &amp; Time
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
+            <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
+              <div className="flex min-w-0 flex-col gap-1">
                 <label
                   htmlFor="edit-meet-date"
-                  className="flex items-center gap-1 text-xs font-semibold text-slate-700"
+                  className="flex items-center gap-1 text-xs font-semibold leading-4 text-slate-700 dark:text-slate-300"
                 >
-                  <Calendar className="h-3.5 w-3.5 text-slate-400" />
-                  Date
+                  <Calendar className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-slate-500" />
+                  <span>Date</span>
                 </label>
                 <input
                   id="edit-meet-date"
@@ -242,22 +242,23 @@ export function EditMeetModal({
                   required
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
-                  className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
+                  className="block h-11 w-full min-w-0 max-w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:ring-emerald-900/60"
                 />
               </div>
 
-              <div>
+              <div className="flex min-w-0 flex-col gap-1">
                 <label
                   htmlFor="edit-start-hour"
-                  className="text-xs font-semibold text-slate-700"
+                  className="flex items-center gap-1 text-xs font-semibold leading-4 text-slate-700 dark:text-slate-300"
                 >
-                  Start Time (24h)
+                  <Clock className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-slate-500" />
+                  <span>Start Time (24h)</span>
                 </label>
                 <select
                   id="edit-start-hour"
                   value={startHour}
                   onChange={(e) => setStartHour(Number(e.target.value))}
-                  className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
+                  className="block h-11 w-full min-w-0 max-w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:ring-emerald-900/60"
                 >
                   {WHOLE_HOURS.map((h) => (
                     <option key={h.value} value={h.value}>
@@ -269,7 +270,7 @@ export function EditMeetModal({
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-slate-700">
+              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                 Duration
               </label>
               <div className="mt-1.5 grid grid-cols-4 gap-2">
@@ -280,28 +281,28 @@ export function EditMeetModal({
                     onClick={() => setDurationHours(hrs)}
                     className={`min-h-[42px] rounded-xl border text-xs font-bold transition ${
                       durationHours === hrs
-                        ? 'border-slate-900 bg-slate-900 text-white'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                        ? 'border-slate-900 bg-slate-900 text-white dark:border-emerald-500 dark:bg-emerald-600 dark:text-white'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
                     }`}
                   >
                     {hrs}h
                   </button>
                 ))}
               </div>
-              <p className="mt-1.5 text-[11px] font-medium text-emerald-700">
+              <p className="mt-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
                 Scheduled slot: {formatTimeRange(startHour, durationHours)}
               </p>
             </div>
           </div>
 
           {/* Scoring Preset (Always Editable) */}
-          <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/50 p-3.5">
+          <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/50 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
             <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              <div className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Scoring Preset
               </div>
               {scheduledMatchCount > 0 && scoringPresetId !== meet.scoringPresetId && (
-                <span className="text-[10px] font-semibold text-emerald-700">
+                <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
                   Syncs to {scheduledMatchCount} unplayed match
                   {scheduledMatchCount === 1 ? '' : 'es'}
                 </span>
@@ -309,7 +310,7 @@ export function EditMeetModal({
             </div>
 
             {activeLegacyPreset && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] font-medium text-amber-800">
+              <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] font-medium text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-300">
                 Current legacy preset: <strong>{activeLegacyPreset.label}</strong>
                 . Select an updated preset below to switch.
               </div>
@@ -325,14 +326,14 @@ export function EditMeetModal({
                     onClick={() => setScoringPresetId(p.id)}
                     className={`w-full rounded-xl border p-2.5 text-left transition ${
                       selected
-                        ? 'border-emerald-500 bg-emerald-50/80 ring-1 ring-emerald-500'
-                        : 'border-slate-200 bg-white hover:bg-slate-50'
+                        ? 'border-emerald-500 bg-emerald-50/80 ring-1 ring-emerald-500 dark:bg-emerald-950/50'
+                        : 'border-slate-200 bg-white hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800/70 dark:hover:bg-slate-800'
                     }`}
                   >
-                    <div className="text-xs font-bold text-slate-900">
+                    <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
                       {p.label}
                     </div>
-                    <div className="text-[11px] text-slate-500">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
                       {p.description}
                     </div>
                   </button>
@@ -344,7 +345,7 @@ export function EditMeetModal({
               <div className={`space-y-2 rounded-xl p-3 ${padelMeta.softSurfaceClass}`}>
                 {scoringPresetId === 'pad_americano' ? (
                   <div>
-                    <label className="text-xs font-semibold text-slate-700">
+                    <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                       Points Target per Match
                     </label>
                     <div className="mt-1.5 grid grid-cols-4 gap-2">
@@ -356,7 +357,7 @@ export function EditMeetModal({
                           className={`min-h-[38px] rounded-lg border text-xs font-bold ${
                             padelTargetPoints === pts
                               ? padelMeta.activeOptionClass
-                              : 'border-slate-200 bg-white text-slate-700'
+                              : 'border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
                           }`}
                         >
                           {pts} pts
@@ -365,13 +366,13 @@ export function EditMeetModal({
                     </div>
                   </div>
                 ) : (
-                  <div className="flex flex-wrap gap-4 text-xs font-semibold text-slate-700">
+                  <div className="flex flex-wrap gap-4 text-xs font-semibold text-slate-700 dark:text-slate-300">
                     <label className="flex items-center gap-2">
                       <input
                         type="checkbox"
                         checked={padelGoldenPoint}
                         onChange={(e) => setPadelGoldenPoint(e.target.checked)}
-                        className={`h-4 w-4 rounded border-slate-300 ${padelMeta.checkboxClass}`}
+                        className={`h-4 w-4 rounded border-slate-300 dark:border-slate-600 ${padelMeta.checkboxClass}`}
                       />
                       Golden Point
                     </label>
@@ -380,7 +381,7 @@ export function EditMeetModal({
                         type="checkbox"
                         checked={padelTiebreak}
                         onChange={(e) => setPadelTiebreak(e.target.checked)}
-                        className={`h-4 w-4 rounded border-slate-300 ${padelMeta.checkboxClass}`}
+                        className={`h-4 w-4 rounded border-slate-300 dark:border-slate-600 ${padelMeta.checkboxClass}`}
                       />
                       Tiebreak at 6-6
                     </label>
@@ -391,26 +392,26 @@ export function EditMeetModal({
           </div>
 
           {/* Max Players */}
-          <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/50 p-3.5">
+          <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/50 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
             <MaxPlayersSlider
               id="edit-max-players"
               value={maxPlayers}
               onChange={setMaxPlayers}
             />
             {projectedWaitlist > 0 ? (
-              <p className="text-[11px] font-semibold text-amber-700">
+              <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
                 {projectedTotalParticipants} total participants → {projectedWaitlist} on waitlist.
               </p>
             ) : maxPlayers > meet.maxPlayers &&
               currentTotalParticipants > meet.maxPlayers ? (
-              <p className="text-[11px] font-semibold text-emerald-700">
+              <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                 Increasing capacity will auto-promote waitlisted players.
               </p>
             ) : null}
           </div>
 
           {/* Add Registered Players */}
-          <div className="rounded-2xl border border-slate-200 bg-slate-50/50 p-3.5">
+          <div className="rounded-2xl border border-slate-200 bg-slate-50/50 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
             <RegisteredUserPicker
               mode="select"
               users={registeredUsers}
@@ -425,7 +426,7 @@ export function EditMeetModal({
           </div>
 
           {error && (
-            <div className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+            <div className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
               {error}
             </div>
           )}
@@ -436,7 +437,7 @@ export function EditMeetModal({
               type="button"
               onClick={onClose}
               disabled={saving}
-              className="min-h-[48px] flex-1 rounded-xl border border-slate-200 bg-white px-4 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              className="min-h-[48px] flex-1 rounded-xl border border-slate-200 bg-white px-4 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
               Cancel
             </button>

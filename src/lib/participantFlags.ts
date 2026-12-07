@@ -13,25 +13,29 @@ export const PRESET_PARTICIPANT_FLAGS: PresetParticipantFlag[] = [
   {
     id: 'paid',
     label: 'PAID',
-    badgeClass: 'border-emerald-300 bg-emerald-100 text-emerald-800',
+    badgeClass:
+      'border-emerald-300 bg-emerald-100 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300',
     activeButtonClass: 'border-emerald-500 bg-emerald-600 text-white',
   },
   {
     id: 'confirmed',
     label: 'Confirmed',
-    badgeClass: 'border-sky-300 bg-sky-100 text-sky-800',
+    badgeClass:
+      'border-sky-300 bg-sky-100 text-sky-800 dark:border-sky-800 dark:bg-sky-950/70 dark:text-sky-300',
     activeButtonClass: 'border-sky-600 bg-sky-600 text-white',
   },
   {
     id: 'late',
     label: 'Late',
-    badgeClass: 'border-amber-300 bg-amber-100 text-amber-800',
+    badgeClass:
+      'border-amber-300 bg-amber-100 text-amber-800 dark:border-amber-800 dark:bg-amber-950/70 dark:text-amber-300',
     activeButtonClass: 'border-amber-500 bg-amber-500 text-white',
   },
   {
     id: 'balls',
     label: 'Balls',
-    badgeClass: 'border-violet-300 bg-violet-100 text-violet-800',
+    badgeClass:
+      'border-violet-300 bg-violet-100 text-violet-800 dark:border-violet-800 dark:bg-violet-950/70 dark:text-violet-300',
     activeButtonClass: 'border-violet-600 bg-violet-600 text-white',
   },
 ];
@@ -104,7 +108,8 @@ export function getFlagDisplay(flag: string): {
   return {
     id: normalized,
     label: normalized,
-    badgeClass: 'border-teal-200 bg-teal-50 text-teal-800',
+    badgeClass:
+      'border-teal-200 bg-teal-50 text-teal-800 dark:border-teal-800 dark:bg-teal-950/70 dark:text-teal-300',
     isPreset: false,
   };
 }

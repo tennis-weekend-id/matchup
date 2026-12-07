@@ -326,14 +326,14 @@ export function MatchGeneratorModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 px-0 pb-0 pt-[env(safe-area-inset-top)] sm:items-center sm:px-4 sm:pb-4 sm:pt-[max(1rem,env(safe-area-inset-top))]">
-      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 shadow-xl sm:rounded-3xl">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 px-0 pb-0 pt-[env(safe-area-inset-top)] sm:items-center sm:px-4 sm:pb-4 sm:pt-[max(1rem,env(safe-area-inset-top))] dark:bg-black/75">
+      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 shadow-xl sm:rounded-3xl dark:border dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h2 className="text-lg font-extrabold text-slate-900">
+            <h2 className="text-lg font-extrabold text-slate-900 dark:text-slate-100">
               Match Generator
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               {joinedPlayers.length} joined players ready in lobby
             </p>
           </div>
@@ -341,7 +341,7 @@ export function MatchGeneratorModal({
             type="button"
             onClick={onClose}
             aria-label="Close match generator"
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200"
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
           >
             <X className="h-5 w-5" />
           </button>
@@ -349,7 +349,7 @@ export function MatchGeneratorModal({
 
         {/* Format Toggle */}
         <div className="mt-4">
-          <label className="text-xs font-bold uppercase tracking-wider text-slate-500">
+          <label className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             1. Format
           </label>
           <div className="mt-1.5 grid grid-cols-2 gap-2">
@@ -358,8 +358,8 @@ export function MatchGeneratorModal({
               onClick={() => handleFormatChange('singles')}
               className={`min-h-[44px] rounded-xl border px-3 py-2 text-sm font-bold transition ${
                 format === 'singles'
-                  ? 'border-slate-900 bg-slate-900 text-white'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  ? 'border-slate-900 bg-slate-900 text-white dark:border-emerald-500 dark:bg-emerald-600'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
               }`}
             >
               Singles (1v1)
@@ -369,8 +369,8 @@ export function MatchGeneratorModal({
               onClick={() => handleFormatChange('doubles')}
               className={`min-h-[44px] rounded-xl border px-3 py-2 text-sm font-bold transition ${
                 format === 'doubles'
-                  ? 'border-slate-900 bg-slate-900 text-white'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  ? 'border-slate-900 bg-slate-900 text-white dark:border-emerald-500 dark:bg-emerald-600'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
               }`}
             >
               Doubles (2v2)
@@ -380,10 +380,10 @@ export function MatchGeneratorModal({
 
         {/* Generation Mode */}
         <div className="mt-4">
-          <label className="text-xs font-bold uppercase tracking-wider text-slate-500">
+          <label className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             2. Generation Mode
           </label>
-          <div className="mt-1.5 grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1">
+          <div className="mt-1.5 grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
             <button
               type="button"
               onClick={() => {
@@ -392,8 +392,8 @@ export function MatchGeneratorModal({
               }}
               className={`min-h-[40px] rounded-lg px-2 text-xs font-bold transition ${
                 mode === 'round_robin'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600'
+                  ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                  : 'text-slate-600 dark:text-slate-400'
               }`}
             >
               Round Robin
@@ -407,8 +407,8 @@ export function MatchGeneratorModal({
               }}
               className={`min-h-[40px] rounded-lg px-2 text-xs font-bold transition disabled:opacity-40 ${
                 mode === 'fixed_partner'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600'
+                  ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                  : 'text-slate-600 dark:text-slate-400'
               }`}
             >
               Fixed Partner
@@ -421,8 +421,8 @@ export function MatchGeneratorModal({
               }}
               className={`min-h-[40px] rounded-lg px-2 text-xs font-bold transition ${
                 mode === 'manual'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600'
+                  ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                  : 'text-slate-600 dark:text-slate-400'
               }`}
             >
               Manual
@@ -431,7 +431,7 @@ export function MatchGeneratorModal({
         </div>
 
         {joinedPlayers.length < minPlayersNeeded ? (
-          <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs font-medium text-amber-800">
+          <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs font-medium text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-300">
             Need at least <strong>{minPlayersNeeded}</strong> joined players for{' '}
             {format === 'singles' ? 'Singles (1v1)' : 'Doubles (2v2)'}. Currently{' '}
             {joinedPlayers.length} joined.
@@ -441,7 +441,7 @@ export function MatchGeneratorModal({
           <div className="mt-4 space-y-3">
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="text-xs font-semibold text-slate-600">
+                <label className="text-xs font-semibold text-slate-600 dark:text-slate-400">
                   Round
                 </label>
                 <input
@@ -450,11 +450,11 @@ export function MatchGeneratorModal({
                   max={30}
                   value={manualRound}
                   onChange={(e) => setManualRound(Math.max(1, Number(e.target.value)))}
-                  className="mt-1 h-11 w-full rounded-xl border border-slate-300 px-3 text-sm font-semibold"
+                  className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
               <div>
-                <label className="text-xs font-semibold text-slate-600">
+                <label className="text-xs font-semibold text-slate-600 dark:text-slate-400">
                   {sportMeta.venueUnit} #
                 </label>
                 <input
@@ -470,13 +470,13 @@ export function MatchGeneratorModal({
                       )
                     )
                   }
-                  className="mt-1 h-11 w-full rounded-xl border border-slate-300 px-3 text-sm font-semibold"
+                  className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3 space-y-2">
-              <div className="text-xs font-bold text-slate-700">Team A</div>
+            <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-800/50">
+              <div className="text-xs font-bold text-slate-700 dark:text-slate-300">Team A</div>
               {Array.from({ length: format === 'singles' ? 1 : 2 }).map((_, idx) => (
                 <select
                   key={`a-${idx}`}
@@ -488,7 +488,7 @@ export function MatchGeneratorModal({
                       return next;
                     })
                   }
-                  className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900"
+                  className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   <option value="">Select Player {idx + 1}</option>
                   {joinedPlayers.map((p) => (
@@ -500,8 +500,8 @@ export function MatchGeneratorModal({
               ))}
             </div>
 
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3 space-y-2">
-              <div className="text-xs font-bold text-slate-700">Team B</div>
+            <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-800/50">
+              <div className="text-xs font-bold text-slate-700 dark:text-slate-300">Team B</div>
               {Array.from({ length: format === 'singles' ? 1 : 2 }).map((_, idx) => (
                 <select
                   key={`b-${idx}`}
@@ -513,7 +513,7 @@ export function MatchGeneratorModal({
                       return next;
                     })
                   }
-                  className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900"
+                  className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   <option value="">Select Player {idx + 1}</option>
                   {joinedPlayers.map((p) => (
@@ -526,7 +526,7 @@ export function MatchGeneratorModal({
             </div>
 
             {error && (
-              <p className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+              <p className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
                 {error}
               </p>
             )}
@@ -545,13 +545,13 @@ export function MatchGeneratorModal({
           <div className="mt-4 space-y-4">
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="text-xs font-semibold text-slate-600">
+                <label className="text-xs font-semibold text-slate-600 dark:text-slate-400">
                   Active {sportMeta.venueUnitPlural}
                 </label>
                 <select
                   value={selectedCourts}
                   onChange={(e) => setCourtsCount(Number(e.target.value))}
-                  className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold"
+                  className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   {Array.from(
                     { length: maxSelectableCourts },
@@ -566,13 +566,13 @@ export function MatchGeneratorModal({
 
               {mode === 'round_robin' ? (
                 <div>
-                  <label className="text-xs font-semibold text-slate-600">
+                  <label className="text-xs font-semibold text-slate-600 dark:text-slate-400">
                     Rounds
                   </label>
                   <select
                     value={roundsCount}
                     onChange={(e) => setRoundsCount(Number(e.target.value))}
-                    className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold"
+                    className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   >
                     {[1, 2, 3, 4, 5, 6, 7, 8, 10, 12].map((r) => (
                       <option key={r} value={r}>
@@ -583,7 +583,7 @@ export function MatchGeneratorModal({
                 </div>
               ) : (
                 <div>
-                  <label className="text-xs font-semibold text-slate-600">
+                  <label className="text-xs font-semibold text-slate-600 dark:text-slate-400">
                     Rounds
                   </label>
                   <select
@@ -595,7 +595,7 @@ export function MatchGeneratorModal({
                           : Number(e.target.value)
                       )
                     }
-                    className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold"
+                    className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   >
                     <option value="full">
                       Full Cycle ({singleCycleFixedRounds || 1} rd)
@@ -611,7 +611,7 @@ export function MatchGeneratorModal({
             </div>
 
             {selectedCourts > playableCourts && (
-              <p className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-medium text-slate-600">
+              <p className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-medium text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
                 Up to <strong>{playableCourts}</strong> simultaneous{' '}
                 {playableCourts === 1 ? 'match' : 'matches'} with{' '}
                 {joinedPlayers.length} joined players;{' '}
@@ -624,17 +624,17 @@ export function MatchGeneratorModal({
             )}
 
             {mode === 'fixed_partner' && (
-              <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50 p-3">
+              <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-800/50">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
-                    <Users className="h-4 w-4 text-emerald-600" />
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-300">
+                    <Users className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                     Fixed Teams ({fixedTeams.length})
                   </div>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={handleRandomizeFixedTeams}
-                      className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-2xs ring-1 ring-slate-200 hover:bg-slate-100"
+                      className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-2xs ring-1 ring-slate-200 hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-700"
                     >
                       <Shuffle className="h-3.5 w-3.5" />
                       Randomize
@@ -643,7 +643,7 @@ export function MatchGeneratorModal({
                       <button
                         type="button"
                         onClick={() => setFixedTeams([])}
-                        className="text-xs font-semibold text-rose-600 hover:text-rose-700"
+                        className="text-xs font-semibold text-rose-600 hover:text-rose-700 dark:text-rose-400"
                       >
                         Clear
                       </button>
@@ -656,7 +656,7 @@ export function MatchGeneratorModal({
                     {fixedTeams.map((t, idx) => (
                       <li
                         key={t.id}
-                        className="flex items-center justify-between rounded-xl bg-white px-3 py-2 text-xs font-semibold text-slate-800 ring-1 ring-slate-200"
+                        className="flex items-center justify-between rounded-xl bg-white px-3 py-2 text-xs font-semibold text-slate-800 ring-1 ring-slate-200 dark:bg-slate-900 dark:text-slate-100 dark:ring-slate-700"
                       >
                         <span>
                           Team {idx + 1}: {t.players[0].displayName} &amp;{' '}
@@ -665,7 +665,7 @@ export function MatchGeneratorModal({
                         <button
                           type="button"
                           onClick={() => removeFixedTeam(t.id)}
-                          className="text-slate-400 hover:text-rose-600"
+                          className="text-slate-400 hover:text-rose-600 dark:text-slate-500 dark:hover:text-rose-400"
                         >
                           <X className="h-4 w-4" />
                         </button>
@@ -675,15 +675,15 @@ export function MatchGeneratorModal({
                 )}
 
                 {unassignedPlayers.length >= 2 && (
-                  <div className="space-y-2 border-t border-slate-200 pt-2">
-                    <div className="text-[11px] font-semibold text-slate-500">
+                  <div className="space-y-2 border-t border-slate-200 pt-2 dark:border-slate-700">
+                    <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                       Manually Pair Unassigned Players ({unassignedPlayers.length})
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <select
                         value={manualTeamP1}
                         onChange={(e) => setManualTeamP1(e.target.value)}
-                        className="h-10 rounded-xl border border-slate-300 bg-white px-2 text-xs font-medium"
+                        className="h-10 rounded-xl border border-slate-300 bg-white px-2 text-xs font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                       >
                         <option value="">Player 1</option>
                         {unassignedPlayers.map((p) => (
@@ -695,7 +695,7 @@ export function MatchGeneratorModal({
                       <select
                         value={manualTeamP2}
                         onChange={(e) => setManualTeamP2(e.target.value)}
-                        className="h-10 rounded-xl border border-slate-300 bg-white px-2 text-xs font-medium"
+                        className="h-10 rounded-xl border border-slate-300 bg-white px-2 text-xs font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                       >
                         <option value="">Player 2</option>
                         {unassignedPlayers
@@ -710,7 +710,7 @@ export function MatchGeneratorModal({
                     <button
                       type="button"
                       onClick={handleAddFixedTeam}
-                      className="w-full rounded-xl border border-slate-300 bg-white py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                      className="w-full rounded-xl border border-slate-300 bg-white py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                     >
                       + Add Fixed Team
                     </button>
@@ -718,7 +718,7 @@ export function MatchGeneratorModal({
                 )}
 
                 {unassignedPlayers.length === 1 && (
-                  <p className="text-[11px] text-amber-700">
+                  <p className="text-[11px] text-amber-700 dark:text-amber-400">
                     Odd player count: <strong>{unassignedPlayers[0].displayName}</strong>{' '}
                     is unassigned.
                   </p>
@@ -727,19 +727,19 @@ export function MatchGeneratorModal({
             )}
 
             {existingRoundCount > 0 && (
-              <label className="flex items-center gap-2.5 rounded-xl bg-slate-50 px-3 py-2.5 text-xs font-medium text-slate-700">
+              <label className="flex items-center gap-2.5 rounded-xl bg-slate-50 px-3 py-2.5 text-xs font-medium text-slate-700 dark:bg-slate-800/60 dark:text-slate-300">
                 <input
                   type="checkbox"
                   checked={replaceScheduled}
                   onChange={(e) => setReplaceScheduled(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                  className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 dark:border-slate-600"
                 />
                 Replace unplayed scheduled matches (keeps ongoing &amp; completed)
               </label>
             )}
 
             {previewResult && previewResult.matches.length > 0 && (
-              <div className="space-y-1 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-900">
+              <div className="space-y-1 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-900 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-200">
                 <div className="font-bold">
                   Preview: {previewResult.matches.length} matches across{' '}
                   {Math.max(...previewResult.matches.map((m) => m.round))}{' '}
@@ -747,7 +747,7 @@ export function MatchGeneratorModal({
                     ? 'round'
                     : 'rounds'}
                 </div>
-                <p className="text-emerald-700">
+                <p className="text-emerald-700 dark:text-emerald-300">
                   {format === 'doubles' && mode === 'round_robin'
                     ? 'Rotating partners & opponents with balanced sit-out rotation and live OOP support.'
                     : previewResult.cyclesCompleted &&
@@ -756,7 +756,7 @@ export function MatchGeneratorModal({
                     : 'All-play-all round robin with balanced sit-outs.'}
                 </p>
                 {seedHistory.committedMatchCount > 0 && (
-                  <p className="font-semibold text-emerald-800">
+                  <p className="font-semibold text-emerald-800 dark:text-emerald-300">
                     Remembers {seedHistory.committedMatchCount} played/ongoing{' '}
                     {seedHistory.committedMatchCount === 1 ? 'match' : 'matches'}{' '}
                     to avoid repeating combinations.
@@ -766,7 +766,7 @@ export function MatchGeneratorModal({
             )}
 
             {error && (
-              <p className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+              <p className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
                 {error}
               </p>
             )}

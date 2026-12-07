@@ -5,6 +5,7 @@ import {
   Check,
   Clock,
   Crown,
+  FileDown,
   Flag,
   MapPin,
   MessageCircle,
@@ -80,6 +81,7 @@ import {
   isMeetHost,
   isMeetRosterLocked,
 } from '../lib/permissions';
+import { downloadMeetScorePdf } from '../lib/pdfExport';
 import {
   subscribeGuests,
   subscribeRegisteredUsers,
@@ -357,7 +359,7 @@ export function MeetDetailPage() {
   if (loading) {
     return (
       <div className="mx-auto max-w-lg px-4 pb-24 pt-6">
-        <div className="h-48 animate-pulse rounded-2xl bg-white" />
+        <div className="h-48 animate-pulse rounded-2xl bg-white dark:bg-slate-900" />
       </div>
     );
   }
@@ -365,10 +367,12 @@ export function MeetDetailPage() {
   if (!meet) {
     return (
       <div className="mx-auto max-w-lg px-4 pb-24 pt-8 text-center">
-        <p className="text-sm font-bold text-slate-700">Meet not found.</p>
+        <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
+          Meet not found.
+        </p>
         <Link
           to="/"
-          className="mt-4 inline-flex min-h-[44px] items-center rounded-xl bg-slate-900 px-4 text-xs font-bold text-white"
+          className="mt-4 inline-flex min-h-[44px] items-center rounded-xl bg-slate-900 px-4 text-xs font-bold text-white dark:bg-emerald-600"
         >
           Back to Meets
         </Link>
@@ -769,6 +773,23 @@ export function MeetDetailPage() {
     }
   }
 
+  function handleExportPdf() {
+    if (!meet || meet.status !== 'completed') return;
+    setError(null);
+    try {
+      const filename = downloadMeetScorePdf({
+        meet,
+        matches,
+        guestLinks,
+      });
+      setNotice(`Exported score report (${filename}).`);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to export PDF report.'
+      );
+    }
+  }
+
   function renderParticipantRow(
     p: Participant,
     badgeLabel: string,
@@ -786,37 +807,37 @@ export function MeetDetailPage() {
             <span
               className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
                 isWaitlistRow
-                  ? 'bg-amber-100 text-amber-800'
-                  : 'bg-emerald-100 text-emerald-800'
+                  ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+                  : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
               }`}
             >
               {badgeLabel}
             </span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="truncate text-sm font-semibold text-slate-900">
+                <span className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
                   {p.displayName}
                 </span>
                 {p.id === meet?.hostId && (
-                  <span className="inline-flex items-center gap-0.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                  <span className="inline-flex items-center gap-0.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
                     <Crown className="h-2.5 w-2.5" />
                     Host
                   </span>
                 )}
                 {p.id === user?.uid && (
-                  <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                  <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
                     You
                   </span>
                 )}
                 {p.isGuestWalkIn ? (
-                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">
+                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
                     Guest
                   </span>
                 ) : (
                   p.id !== user?.uid &&
                   p.id !== meet?.hostId && (
-                    <span className="inline-flex items-center gap-0.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
-                      <UserCheck className="h-2.5 w-2.5 text-emerald-600" />
+                    <span className="inline-flex items-center gap-0.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                      <UserCheck className="h-2.5 w-2.5 text-emerald-600 dark:text-emerald-400" />
                       Registered
                     </span>
                   )
@@ -860,7 +881,7 @@ export function MeetDetailPage() {
                 className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-[10px] font-extrabold transition disabled:opacity-50 ${
                   isPaid
                     ? 'border-emerald-500 bg-emerald-600 text-white hover:bg-emerald-700'
-                    : 'border-slate-200 bg-white text-slate-500 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700'
+                    : 'border-slate-200 bg-white text-slate-500 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:border-emerald-700 dark:hover:bg-emerald-950/60 dark:hover:text-emerald-300'
                 }`}
               >
                 {isPaid && <Check className="h-3 w-3 stroke-[3]" />}
@@ -877,8 +898,8 @@ export function MeetDetailPage() {
                 aria-label={`Manage flags for ${p.displayName}`}
                 className={`flex h-8 w-8 items-center justify-center rounded-lg border transition ${
                   flagTrayOpen
-                    ? 'border-slate-900 bg-slate-900 text-white'
-                    : 'border-slate-200 bg-white text-slate-400 hover:bg-slate-100 hover:text-slate-700'
+                    ? 'border-slate-900 bg-slate-900 text-white dark:border-emerald-500 dark:bg-emerald-600'
+                    : 'border-slate-200 bg-white text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-200'
                 }`}
               >
                 <Flag className="h-3.5 w-3.5" />
@@ -889,7 +910,7 @@ export function MeetDetailPage() {
                 onClick={() => handleRemovePlayer(p.id)}
                 disabled={busy}
                 aria-label={`Remove ${p.displayName}`}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:text-slate-500 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
               >
                 <UserMinus className="h-4 w-4" />
               </button>
@@ -899,7 +920,7 @@ export function MeetDetailPage() {
 
         {/* Expandable Flag Tray for Host */}
         {isHost && flagTrayOpen && (
-          <div className="mt-2.5 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+          <div className="mt-2.5 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-700 dark:bg-slate-800/70">
             <div className="flex flex-wrap gap-1.5">
               {PRESET_PARTICIPANT_FLAGS.map((presetFlag) => {
                 const active = hasParticipantFlag(p, presetFlag.id);
@@ -912,7 +933,7 @@ export function MeetDetailPage() {
                     className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-bold transition disabled:opacity-50 ${
                       active
                         ? presetFlag.activeButtonClass
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800'
                     }`}
                   >
                     {active && <Check className="h-3 w-3" />}
@@ -930,7 +951,7 @@ export function MeetDetailPage() {
                     type="button"
                     disabled={isUpdatingFlags}
                     onClick={() => handleToggleFlag(p.id, custom)}
-                    className="inline-flex h-7 items-center gap-1 rounded-lg border border-teal-300 bg-teal-600 px-2 text-[11px] font-bold text-white"
+                    className="inline-flex h-7 items-center gap-1 rounded-lg border border-teal-300 bg-teal-600 px-2 text-[11px] font-bold text-white dark:border-teal-700"
                   >
                     <span>{custom}</span>
                     <span className="text-teal-200">×</span>
@@ -948,12 +969,12 @@ export function MeetDetailPage() {
                 value={customFlagInput}
                 onChange={(e) => setCustomFlagInput(e.target.value)}
                 placeholder="Custom flag (e.g. Need Racket)..."
-                className="h-8 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium focus:border-emerald-500 focus:outline-none"
+                className="h-8 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
               />
               <button
                 type="submit"
                 disabled={isUpdatingFlags || !customFlagInput.trim()}
-                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-slate-900 px-2.5 text-[11px] font-bold text-white disabled:opacity-40"
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-slate-900 px-2.5 text-[11px] font-bold text-white disabled:opacity-40 dark:bg-emerald-600"
               >
                 <Plus className="h-3 w-3" />
                 Add
@@ -971,7 +992,7 @@ export function MeetDetailPage() {
       <div className="flex items-center justify-between gap-2">
         <Link
           to="/"
-          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-white px-3 text-xs font-bold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"
+          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-white px-3 text-xs font-bold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-800 dark:hover:bg-slate-800"
         >
           <ArrowLeft className="h-4 w-4" />
           Meets
@@ -983,7 +1004,7 @@ export function MeetDetailPage() {
               aria-label="Meet status"
               value={meet.status}
               onChange={(e) => handleStatusChange(e.target.value as MeetStatus)}
-              className="h-10 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-bold text-slate-800"
+              className="h-10 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-bold text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
             >
               <option value="upcoming">Upcoming</option>
               <option value="live">Live</option>
@@ -997,7 +1018,7 @@ export function MeetDetailPage() {
                 setShowEditMeet(true);
               }}
               aria-label="Edit meet"
-              className="inline-flex h-10 items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              className="inline-flex h-10 items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
             >
               <Pencil className="h-3.5 w-3.5" />
               Edit
@@ -1006,7 +1027,7 @@ export function MeetDetailPage() {
               type="button"
               onClick={handleDeleteMeet}
               aria-label="Delete meet"
-              className="flex h-10 w-10 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100"
+              className="flex h-10 w-10 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100 dark:border-rose-800/70 dark:bg-rose-950/60 dark:text-rose-400 dark:hover:bg-rose-950"
             >
               <Trash2 className="h-4 w-4" />
             </button>
@@ -1015,10 +1036,10 @@ export function MeetDetailPage() {
       </div>
 
       {/* Meet Summary Card */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-xs">
+      <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap items-center gap-1.5">
           <SportBadge sport={meet.sport} />
-          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
+          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
             {preset?.label}
           </span>
           {meet.sport === 'padel' && meet.padelGoldenPoint && (
@@ -1038,59 +1059,69 @@ export function MeetDetailPage() {
             )}
         </div>
 
-        <h1 className="mt-2.5 text-xl font-black tracking-tight text-slate-900">
+        <h1 className="mt-2.5 text-xl font-black tracking-tight text-slate-900 dark:text-slate-100">
           {meet.title}
         </h1>
-        <p className="mt-0.5 text-xs font-medium text-slate-500">
+        <p className="mt-0.5 text-xs font-medium text-slate-500 dark:text-slate-400">
           Hosted by {meet.hostName}
         </p>
 
-        <div className="mt-3 space-y-1.5 text-xs text-slate-600">
+        <div className="mt-3 space-y-1.5 text-xs text-slate-600 dark:text-slate-400">
           <div className="flex items-center gap-2">
-            <MapPin className="h-4 w-4 shrink-0 text-slate-400" />
+            <MapPin className="h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500" />
             <span>{meet.clubName}</span>
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <span className="inline-flex items-center gap-1.5">
-              <Calendar className="h-4 w-4 text-slate-400" />
+              <Calendar className="h-4 w-4 text-slate-400 dark:text-slate-500" />
               {meet.date}
             </span>
-            <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
-              <Clock className="h-4 w-4 text-slate-400" />
+            <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-200">
+              <Clock className="h-4 w-4 text-slate-400 dark:text-slate-500" />
               {formatTimeRange(meet.startHour, meet.durationHours)}
             </span>
           </div>
         </div>
 
-        <div className="mt-4 flex items-center justify-between gap-3 border-t border-slate-100 pt-3">
+        <div className="mt-4 flex items-center justify-between gap-3 border-t border-slate-100 pt-3 dark:border-slate-800">
           <div>
-            <div className="flex items-center gap-1.5 text-sm font-extrabold text-slate-900">
-              <Users className="h-4 w-4 text-emerald-600" />
+            <div className="flex items-center gap-1.5 text-sm font-extrabold text-slate-900 dark:text-slate-100">
+              <Users className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
               {joined.length} / {meet.maxPlayers} Joined
             </div>
             {waitlist.length > 0 && (
-              <p className="text-[11px] font-semibold text-amber-700">
+              <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
                 {waitlist.length} on Waitlist (auto-promotes)
               </p>
             )}
           </div>
 
           {isRosterLocked ? (
-            <span
-              className={`inline-flex min-h-[44px] items-center rounded-xl border px-4 text-xs font-bold ${
-                isJoined
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={handleExportPdf}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-xs font-bold text-white shadow-2xs transition hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+              >
+                <FileDown className="h-4 w-4" />
+                Export PDF
+              </button>
+              <span
+                className={`inline-flex min-h-[44px] items-center rounded-xl border px-3.5 text-xs font-bold ${
+                  isJoined
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                    : isWaitlisted
+                    ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                    : 'border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                }`}
+              >
+                {isJoined
+                  ? 'Joined'
                   : isWaitlisted
-                  ? 'border-amber-200 bg-amber-50 text-amber-800'
-                  : 'border-slate-200 bg-slate-100 text-slate-600'
-              }`}
-            >
-              {isJoined
-                ? 'Joined'
-                : isWaitlisted
-                ? `Waitlist #${waitlistIdx + 1}`
-                : 'Meet Completed'}
-            </span>
+                  ? `Waitlist #${waitlistIdx + 1}`
+                  : 'Completed'}
+              </span>
+            </div>
           ) : (
             <button
               type="button"
@@ -1098,9 +1129,9 @@ export function MeetDetailPage() {
               onClick={handleJoinOrLeave}
               className={`min-h-[44px] rounded-xl px-4 text-xs font-bold transition disabled:opacity-60 ${
                 isJoined
-                  ? 'border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                  ? 'border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-950'
                   : isWaitlisted
-                  ? 'border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                  ? 'border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300 dark:hover:bg-amber-950'
                   : joined.length >= meet.maxPlayers
                   ? 'bg-amber-500 text-white hover:bg-amber-600'
                   : 'bg-emerald-600 text-white hover:bg-emerald-700'
@@ -1119,19 +1150,19 @@ export function MeetDetailPage() {
       </section>
 
       {notice && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300">
           {notice}
         </div>
       )}
 
       {error && (
-        <div className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+        <div className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
           {error}
         </div>
       )}
 
       {/* Section Tabs (4 tabs including Chat with Unread Red Dot) */}
-      <div className="grid grid-cols-4 gap-1 rounded-2xl bg-slate-200/70 p-1">
+      <div className="grid grid-cols-4 gap-1 rounded-2xl bg-slate-200/70 p-1 dark:bg-slate-800">
         {(
           [
             { id: 'roster', label: `Roster (${joined.length})` },
@@ -1146,8 +1177,8 @@ export function MeetDetailPage() {
             onClick={() => selectTab(tab.id)}
             className={`relative flex min-h-[42px] items-center justify-center gap-1 rounded-xl px-1 text-[11px] font-bold transition ${
               activeTab === tab.id
-                ? 'bg-white text-slate-900 shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
             {tab.id === 'chat' && <MessageCircle className="h-3.5 w-3.5" />}
@@ -1166,7 +1197,7 @@ export function MeetDetailPage() {
       {activeTab === 'roster' && (
         <div className="space-y-4">
           {isHost && (
-            <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+            <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
               {/* 1-Tap Quick-Add Registered Users */}
               <RegisteredUserPicker
                 mode="quick-add"
@@ -1177,7 +1208,7 @@ export function MeetDetailPage() {
                 busy={busy}
               />
 
-              <div className="h-px bg-slate-100" />
+              <div className="h-px bg-slate-100 dark:bg-slate-800" />
 
               <button
                 type="button"
@@ -1186,7 +1217,7 @@ export function MeetDetailPage() {
                   setError(null);
                   setShowPlayerPicker(true);
                 }}
-                className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100"
+                className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-950"
               >
                 <Users className="h-4 w-4" />
                 Browse All Players &amp; Guests (Multi-Select)
@@ -1198,12 +1229,12 @@ export function MeetDetailPage() {
                   value={guestName}
                   onChange={(e) => setGuestName(e.target.value)}
                   placeholder="Quick add walk-in guest name..."
-                  className="h-10 min-w-0 flex-1 rounded-xl border border-slate-300 px-3 text-xs font-medium focus:border-emerald-500 focus:outline-none"
+                  className="h-10 min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 text-xs font-medium text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
                 />
                 <button
                   type="submit"
                   disabled={busy || !guestName.trim()}
-                  className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-3 text-xs font-bold text-white disabled:opacity-50"
+                  className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-3 text-xs font-bold text-white disabled:opacity-50 dark:bg-emerald-600"
                 >
                   <UserPlus className="h-3.5 w-3.5" />
                   Add Guest
@@ -1213,17 +1244,17 @@ export function MeetDetailPage() {
           )}
 
           {/* Joined Roster */}
-          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
-            <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 px-4 py-2.5">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 px-4 py-2.5 dark:border-slate-800 dark:bg-slate-800/70">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Active Roster ({joined.length} / {meet.maxPlayers})
               </span>
               {joined.length > 0 && (
                 <span
                   className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
                     paidJoinedCount === joined.length
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : 'bg-slate-200/80 text-slate-700'
+                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                      : 'bg-slate-200/80 text-slate-700 dark:bg-slate-700 dark:text-slate-200'
                   }`}
                 >
                   {paidJoinedCount === joined.length && (
@@ -1234,11 +1265,11 @@ export function MeetDetailPage() {
               )}
             </div>
             {joined.length === 0 ? (
-              <p className="px-4 py-6 text-center text-xs text-slate-500">
+              <p className="px-4 py-6 text-center text-xs text-slate-500 dark:text-slate-400">
                 No players joined yet. Tap Join Meet above!
               </p>
             ) : (
-              <ul className="divide-y divide-slate-100">
+              <ul className="divide-y divide-slate-100 dark:divide-slate-800">
                 {joined.map((p, idx) =>
                   renderParticipantRow(p, String(idx + 1), false)
                 )}
@@ -1248,11 +1279,11 @@ export function MeetDetailPage() {
 
           {/* Waitlist */}
           {waitlist.length > 0 && (
-            <div className="overflow-hidden rounded-2xl border border-amber-200 bg-white shadow-2xs">
-              <div className="border-b border-amber-100 bg-amber-50 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-amber-800">
+            <div className="overflow-hidden rounded-2xl border border-amber-200 bg-white shadow-2xs dark:border-amber-800/70 dark:bg-slate-900">
+              <div className="border-b border-amber-100 bg-amber-50 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-300">
                 Waitlist Queue ({waitlist.length})
               </div>
-              <ul className="divide-y divide-amber-50">
+              <ul className="divide-y divide-amber-50 dark:divide-amber-950/50">
                 {waitlist.map((p, idx) =>
                   renderParticipantRow(p, `W${idx + 1}`, true)
                 )}
@@ -1268,19 +1299,19 @@ export function MeetDetailPage() {
             <button
               type="button"
               onClick={() => setShowGenerator(true)}
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-slate-900 px-4 text-sm font-bold text-white shadow-xs transition hover:bg-slate-800"
+              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-slate-900 px-4 text-sm font-bold text-white shadow-xs transition hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
             >
-              <Sparkles className="h-4 w-4 text-emerald-400" />
+              <Sparkles className="h-4 w-4 text-emerald-400 dark:text-white" />
               Generate / Add Matches
             </button>
           )}
 
           {matches.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-10 text-center">
-              <p className="text-sm font-bold text-slate-700">
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-10 text-center dark:border-slate-700 dark:bg-slate-900">
+              <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
                 No matches generated yet
               </p>
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                 {isHost
                   ? 'Tap "Generate / Add Matches" to create Singles or Doubles rounds.'
                   : 'Waiting for the host to generate matches.'}
@@ -1289,15 +1320,15 @@ export function MeetDetailPage() {
           ) : (
             <div className="space-y-4">
               {/* View & Live OOP Controls Bar */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-2xs">
-                <div className="inline-flex rounded-xl bg-slate-100 p-0.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+                <div className="inline-flex rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800">
                   <button
                     type="button"
                     onClick={() => setMatchesView('oop')}
                     className={`min-h-[34px] rounded-lg px-2.5 text-xs font-bold transition ${
                       matchesView === 'oop'
-                        ? 'bg-white text-slate-900 shadow-2xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
                     }`}
                   >
                     Order of Play
@@ -1307,8 +1338,8 @@ export function MeetDetailPage() {
                     onClick={() => setMatchesView('rounds')}
                     className={`min-h-[34px] rounded-lg px-2.5 text-xs font-bold transition ${
                       matchesView === 'rounds'
-                        ? 'bg-white text-slate-900 shadow-2xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
                     }`}
                   >
                     By Round
@@ -1324,8 +1355,8 @@ export function MeetDetailPage() {
                       title="Automatically adjust next Order of Play when skipping, starting out-of-order, or completing a court with conflicts"
                       className={`inline-flex h-8 items-center gap-1 rounded-xl border px-2.5 text-[11px] font-bold transition disabled:opacity-50 ${
                         autoAdjustOop
-                          ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                          : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100'
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-950'
+                          : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700'
                       }`}
                     >
                       <Zap className="h-3 w-3" />
@@ -1336,7 +1367,7 @@ export function MeetDetailPage() {
                       disabled={oopBusy}
                       onClick={handleManualRecalculateOop}
                       title="Recalculate upcoming scheduled matches using played & ongoing history"
-                      className="inline-flex h-8 items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 text-[11px] font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+                      className="inline-flex h-8 items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 text-[11px] font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                     >
                       <RefreshCw
                         className={`h-3 w-3 ${oopBusy ? 'animate-spin' : ''}`}
@@ -1353,10 +1384,10 @@ export function MeetDetailPage() {
                   {(activeCourtsCount > 1 || inProgressMatches.length > 0) && (
                     <section className="space-y-2">
                       <div className="flex items-center justify-between px-1">
-                        <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                        <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                           Live {SPORT_META[meet.sport].venueUnitPlural} ({inProgressMatches.length}/{activeCourtsCount} active)
                         </h2>
-                        <span className="text-[11px] font-semibold text-slate-400">
+                        <span className="text-[11px] font-semibold text-slate-400 dark:text-slate-500">
                           {scheduleHistory.busyPlayerIds.size} on court ·{' '}
                           {Math.max(
                             0,
@@ -1378,12 +1409,12 @@ export function MeetDetailPage() {
                               key={courtNum}
                               className={`rounded-2xl border p-2.5 transition ${
                                 liveMatch
-                                  ? 'border-sky-200 bg-sky-50/70'
-                                  : 'border-emerald-200 bg-emerald-50/50'
+                                  ? 'border-sky-200 bg-sky-50/70 dark:border-sky-800/70 dark:bg-sky-950/40'
+                                  : 'border-emerald-200 bg-emerald-50/50 dark:border-emerald-800/70 dark:bg-emerald-950/35'
                               }`}
                             >
                               <div className="flex items-center justify-between gap-1">
-                                <span className="text-xs font-extrabold text-slate-900">
+                                <span className="text-xs font-extrabold text-slate-900 dark:text-slate-100">
                                   {unit} {courtNum}
                                 </span>
                                 {liveMatch ? (
@@ -1392,13 +1423,13 @@ export function MeetDetailPage() {
                                     LIVE
                                   </span>
                                 ) : (
-                                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
                                     OPEN
                                   </span>
                                 )}
                               </div>
                               {liveMatch ? (
-                                <p className="mt-1.5 truncate text-[11px] font-semibold text-slate-700">
+                                <p className="mt-1.5 truncate text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                                   {liveMatch.teamA.playerNames.join(' & ')} vs{' '}
                                   {liveMatch.teamB.playerNames.join(' & ')}
                                 </p>
@@ -1415,7 +1446,7 @@ export function MeetDetailPage() {
                                   Start Next Ready
                                 </button>
                               ) : (
-                                <p className="mt-1.5 text-[11px] font-medium text-slate-500">
+                                <p className="mt-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
                                   {scheduledMatches.length > 0
                                     ? 'Waiting for ready players'
                                     : 'No queued matches'}
@@ -1432,10 +1463,10 @@ export function MeetDetailPage() {
                   {inProgressMatches.length > 0 && (
                     <section className="space-y-2.5">
                       <div className="flex items-center justify-between px-1">
-                        <h2 className="text-xs font-extrabold uppercase tracking-wider text-sky-700">
+                        <h2 className="text-xs font-extrabold uppercase tracking-wider text-sky-700 dark:text-sky-400">
                           On {SPORT_META[meet.sport].venueUnit} Now ({inProgressMatches.length})
                         </h2>
-                        <span className="text-[11px] font-semibold text-slate-400">
+                        <span className="text-[11px] font-semibold text-slate-400 dark:text-slate-500">
                           Enter score when finished
                         </span>
                       </div>
@@ -1461,10 +1492,10 @@ export function MeetDetailPage() {
                   {scheduledMatches.length > 0 && (
                     <section className="space-y-2.5">
                       <div className="flex items-center justify-between px-1">
-                        <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                        <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                           Up Next · Order of Play ({scheduledMatches.length})
                         </h2>
-                        <span className="text-[11px] font-semibold text-emerald-700">
+                        <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                           {
                             scheduledMatches.filter(
                               (m) =>
@@ -1509,7 +1540,7 @@ export function MeetDetailPage() {
                   {completedMatches.length > 0 && (
                     <section className="space-y-2.5">
                       <div className="flex items-center justify-between px-1">
-                        <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                        <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                           Completed ({completedMatches.length})
                         </h2>
                       </div>
@@ -1535,10 +1566,10 @@ export function MeetDetailPage() {
                   {matchesByRound.map(([roundNum, roundMatches]) => (
                     <div key={roundNum} className="space-y-2.5">
                       <div className="flex items-center justify-between px-1">
-                        <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                        <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                           Round {roundNum}
                         </h2>
-                        <span className="text-[11px] font-semibold text-slate-400">
+                        <span className="text-[11px] font-semibold text-slate-400 dark:text-slate-500">
                           {
                             roundMatches.filter((m) => m.status === 'completed')
                               .length
@@ -1604,21 +1635,21 @@ export function MeetDetailPage() {
       {activeTab === 'standings' && (
         <div className="space-y-3">
           <div className="flex items-center justify-between px-1">
-            <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+            <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Meet Standings
             </h2>
-            <span className="text-[11px] font-medium text-slate-400">
+            <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500">
               Ranked by Win % → Wins → Diff
             </span>
           </div>
-          <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-200/70 p-1">
+          <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-200/70 p-1 dark:bg-slate-800">
             <button
               type="button"
               onClick={() => setStandingsFormat('singles')}
               className={`min-h-[38px] rounded-xl text-xs font-bold transition ${
                 effectiveStandingsFormat === 'singles'
-                  ? 'bg-white text-slate-900 shadow-2xs'
-                  : 'text-slate-600'
+                  ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
+                  : 'text-slate-600 dark:text-slate-400'
               }`}
             >
               Singles (1v1) · {singlesCompletedCount}
@@ -1628,8 +1659,8 @@ export function MeetDetailPage() {
               onClick={() => setStandingsFormat('doubles')}
               className={`min-h-[38px] rounded-xl text-xs font-bold transition ${
                 effectiveStandingsFormat === 'doubles'
-                  ? 'bg-white text-slate-900 shadow-2xs'
-                  : 'text-slate-600'
+                  ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
+                  : 'text-slate-600 dark:text-slate-400'
               }`}
             >
               Doubles (2v2) · {doublesCompletedCount}

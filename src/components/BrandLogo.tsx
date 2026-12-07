@@ -18,7 +18,7 @@ export function BrandLogo({
     <img
       src="./icons/club-logo.png"
       alt="Tennis Weekend club logo"
-      className={`${SIZE_CLASSES[size]} shrink-0 rounded-full bg-white object-contain shadow-xs ring-1 ring-slate-200 ${className}`}
+      className={`${SIZE_CLASSES[size]} shrink-0 rounded-full bg-white object-contain shadow-xs ring-1 ring-slate-200 dark:ring-slate-700 ${className}`}
     />
   );
 }

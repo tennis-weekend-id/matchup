@@ -1,10 +1,21 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   html,
   body {
     overflow-x: hidden;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Prevent native mobile date inputs from overflowing grid cells or misaligning */
+  input[type="date"] {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  input[type="date"]::-webkit-date-and-time-value {
+    text-align: left;
   }
 }
 

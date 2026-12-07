@@ -138,31 +138,31 @@ export function LeaderboardPage() {
       <header className="flex items-center justify-between gap-2">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-xl font-black tracking-tight text-slate-900">
+            <h1 className="text-xl font-black tracking-tight text-slate-900 dark:text-slate-100">
               Leaderboard
             </h1>
-            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">
+            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
               Season {currentSeasonYear}
             </span>
           </div>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             {currentSeasonYear} Season (Jan 1 – Dec 31) · Win % → Wins → Diff
           </p>
         </div>
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300">
           <Award className="h-5 w-5" />
         </div>
       </header>
 
       {/* Overall vs Meet Scope Toggle */}
-      <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-200/70 p-1">
+      <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-200/70 p-1 dark:bg-slate-800">
         <button
           type="button"
           onClick={() => setScope('overall')}
           className={`min-h-[40px] rounded-xl text-xs font-bold transition ${
             scope === 'overall'
-              ? 'bg-white text-slate-900 shadow-2xs'
-              : 'text-slate-600'
+              ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
+              : 'text-slate-600 dark:text-slate-400'
           }`}
         >
           Overall Rankings
@@ -172,8 +172,8 @@ export function LeaderboardPage() {
           onClick={() => setScope('meet')}
           className={`min-h-[40px] rounded-xl text-xs font-bold transition ${
             scope === 'meet'
-              ? 'bg-white text-slate-900 shadow-2xs'
-              : 'text-slate-600'
+              ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
+              : 'text-slate-600 dark:text-slate-400'
           }`}
         >
           Meet Leaderboard
@@ -182,13 +182,13 @@ export function LeaderboardPage() {
 
       {scope === 'meet' && (
         <div>
-          <label className="text-xs font-semibold text-slate-600">
+          <label className="text-xs font-semibold text-slate-600 dark:text-slate-400">
             Select Meet
           </label>
           <select
             value={selectedMeetId}
             onChange={(e) => setSelectedMeetId(e.target.value)}
-            className="mt-1 h-11 w-full rounded-2xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-900"
+            className="mt-1 h-11 w-full rounded-2xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
           >
             {sportSeasonMeets.length === 0 ? (
               <option value="">
@@ -218,7 +218,7 @@ export function LeaderboardPage() {
               className={`min-h-[38px] shrink-0 rounded-full border px-3.5 text-xs font-bold transition ${
                 active
                   ? meta.activePillClass
-                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
               }`}
             >
               {meta.label}
@@ -228,14 +228,14 @@ export function LeaderboardPage() {
       </div>
 
       {/* Singles (1v1) vs Doubles (2v2) Toggle */}
-      <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-200/70 p-1">
+      <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-200/70 p-1 dark:bg-slate-800">
         <button
           type="button"
           onClick={() => setFormatFilter('singles')}
           className={`min-h-[40px] rounded-xl text-xs font-bold transition ${
             formatFilter === 'singles'
-              ? 'bg-white text-slate-900 shadow-2xs'
-              : 'text-slate-600'
+              ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
+              : 'text-slate-600 dark:text-slate-400'
           }`}
         >
           Singles (1v1) · {singlesCount}
@@ -245,8 +245,8 @@ export function LeaderboardPage() {
           onClick={() => setFormatFilter('doubles')}
           className={`min-h-[40px] rounded-xl text-xs font-bold transition ${
             formatFilter === 'doubles'
-              ? 'bg-white text-slate-900 shadow-2xs'
-              : 'text-slate-600'
+              ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
+              : 'text-slate-600 dark:text-slate-400'
           }`}
         >
           Doubles (2v2) · {doublesCount}
@@ -254,30 +254,30 @@ export function LeaderboardPage() {
       </div>
 
       {/* Summary & Guest Filter */}
-      <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs">
-        <div className="font-semibold text-slate-600">
+      <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-900">
+        <div className="font-semibold text-slate-600 dark:text-slate-400">
           {rows.length} players · {completedCount} completed matches
         </div>
-        <label className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
-          <Filter className="h-3.5 w-3.5 text-slate-400" />
+        <label className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300">
+          <Filter className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
           <input
             type="checkbox"
             checked={includeGuests}
             onChange={(e) => setIncludeGuests(e.target.checked)}
-            className="h-4 w-4 rounded border-slate-300 text-emerald-600"
+            className="h-4 w-4 rounded border-slate-300 text-emerald-600 dark:border-slate-600"
           />
           Walk-in Guests
         </label>
       </div>
 
       {error && (
-        <div className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+        <div className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
           {error}
         </div>
       )}
 
       {loading ? (
-        <div className="h-48 animate-pulse rounded-2xl bg-white" />
+        <div className="h-48 animate-pulse rounded-2xl bg-white dark:bg-slate-900" />
       ) : (
         <LeaderboardTable
           rows={rows}

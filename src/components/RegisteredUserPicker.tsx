@@ -61,32 +61,32 @@ export function RegisteredUserPicker(props: RegisteredUserPickerProps) {
     return (
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
-            <UserCheck className="h-3.5 w-3.5 text-emerald-600" />
+          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
+            <UserCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
             Quick-Add Registered Players
           </div>
-          <span className="text-[10px] font-semibold text-slate-400">
+          <span className="text-[10px] font-semibold text-slate-400 dark:text-slate-500">
             {availableUsers.length} available
           </span>
         </div>
 
         <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search registered player to add immediately..."
-            className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-8 pr-3 text-xs font-medium text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none"
+            className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-8 pr-3 text-xs font-medium text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-900"
           />
         </div>
 
         {registeredUsers.length === 0 ? (
-          <p className="text-[11px] text-slate-400">
+          <p className="text-[11px] text-slate-400 dark:text-slate-500">
             No registered users found yet.
           </p>
         ) : availableUsers.length === 0 ? (
-          <p className="text-[11px] text-slate-500">
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
             {term
               ? 'No matching registered player outside this meet.'
               : 'All registered players are already in this meet.'}
@@ -98,18 +98,18 @@ export function RegisteredUserPicker(props: RegisteredUserPickerProps) {
               return (
                 <li
                   key={u.uid}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-2.5 py-2"
+                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-2.5 py-2 dark:border-slate-800 dark:bg-slate-800/50"
                 >
                   <div className="flex min-w-0 items-center gap-2">
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-[10px] font-extrabold text-emerald-400">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-[10px] font-extrabold text-emerald-400 dark:bg-slate-800 dark:ring-1 dark:ring-slate-700">
                       {getInitials(u.displayName)}
                     </span>
                     <div className="min-w-0">
-                      <div className="truncate text-xs font-bold text-slate-900">
+                      <div className="truncate text-xs font-bold text-slate-900 dark:text-slate-100">
                         {u.displayName}
                       </div>
                       {u.email && (
-                        <div className="truncate text-[10px] text-slate-400">
+                        <div className="truncate text-[10px] text-slate-400 dark:text-slate-500">
                           {u.email}
                         </div>
                       )}
@@ -139,7 +139,7 @@ export function RegisteredUserPicker(props: RegisteredUserPickerProps) {
               );
             })}
             {availableUsers.length > visibleUsers.length && (
-              <li className="text-center text-[10px] font-medium text-slate-400">
+              <li className="text-center text-[10px] font-medium text-slate-400 dark:text-slate-500">
                 +{availableUsers.length - visibleUsers.length} more — search above or browse full player list
               </li>
             )}
@@ -192,16 +192,16 @@ export function RegisteredUserPicker(props: RegisteredUserPickerProps) {
     <div className="space-y-2.5">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500">
-            <UserCheck className="h-3.5 w-3.5 text-emerald-600" />
+          <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <UserCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
             {title ?? 'Pre-Add Registered Players'}
           </div>
           {subtitle && (
-            <p className="mt-0.5 text-[11px] text-slate-500">{subtitle}</p>
+            <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">{subtitle}</p>
           )}
         </div>
         {selected.length > 0 && (
-          <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
+          <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
             +{selected.length} selected
           </span>
         )}
@@ -216,7 +216,7 @@ export function RegisteredUserPicker(props: RegisteredUserPickerProps) {
               onClick={() =>
                 onChange(selected.filter((p) => p.id !== item.id))
               }
-              className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-900 hover:bg-emerald-200"
+              className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-900 hover:bg-emerald-200 dark:bg-emerald-950/70 dark:text-emerald-300 dark:hover:bg-emerald-900/70"
             >
               <span>{item.displayName}</span>
               <X className="h-3 w-3" />
@@ -226,18 +226,18 @@ export function RegisteredUserPicker(props: RegisteredUserPickerProps) {
       )}
 
       <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
         <input
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search registered players..."
-          className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-8 pr-3 text-xs font-medium text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none"
+          className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-8 pr-3 text-xs font-medium text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-900"
         />
       </div>
 
       {selectableUsers.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-slate-200 px-3 py-3 text-center text-[11px] text-slate-500">
+        <p className="rounded-xl border border-dashed border-slate-200 px-3 py-3 text-center text-[11px] text-slate-500 dark:border-slate-700 dark:text-slate-400">
           {term
             ? 'No matching registered players.'
             : 'No additional registered players available to add.'}
@@ -253,20 +253,20 @@ export function RegisteredUserPicker(props: RegisteredUserPickerProps) {
                   onClick={() => toggleUser(u)}
                   className={`flex w-full items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-left transition ${
                     active
-                      ? 'border-emerald-500 bg-emerald-50/70'
-                      : 'border-slate-200 bg-white hover:bg-slate-50'
+                      ? 'border-emerald-500 bg-emerald-50/70 dark:border-emerald-500 dark:bg-emerald-950/50'
+                      : 'border-slate-200 bg-white hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800/70 dark:hover:bg-slate-800'
                   }`}
                 >
                   <div className="flex min-w-0 items-center gap-2">
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-[10px] font-extrabold text-emerald-400">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-[10px] font-extrabold text-emerald-400 dark:bg-slate-800 dark:ring-1 dark:ring-slate-700">
                       {getInitials(u.displayName)}
                     </span>
                     <div className="min-w-0">
-                      <div className="truncate text-xs font-bold text-slate-900">
+                      <div className="truncate text-xs font-bold text-slate-900 dark:text-slate-100">
                         {u.displayName}
                       </div>
                       {u.email && (
-                        <div className="truncate text-[10px] text-slate-400">
+                        <div className="truncate text-[10px] text-slate-400 dark:text-slate-500">
                           {u.email}
                         </div>
                       )}
@@ -276,7 +276,7 @@ export function RegisteredUserPicker(props: RegisteredUserPickerProps) {
                     className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition ${
                       active
                         ? 'border-emerald-600 bg-emerald-600 text-white'
-                        : 'border-slate-300 bg-white'
+                        : 'border-slate-300 bg-white dark:border-slate-600 dark:bg-slate-900'
                     }`}
                   >
                     {active && <Check className="h-3 w-3" />}
@@ -289,7 +289,7 @@ export function RegisteredUserPicker(props: RegisteredUserPickerProps) {
       )}
 
       {waitlistOverflow > 0 && (
-        <p className="text-[11px] font-semibold text-amber-700">
+        <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
           {waitlistOverflow} player(s) exceed current max capacity ({maxPlayers}) and will be placed on the waitlist.
         </p>
       )}

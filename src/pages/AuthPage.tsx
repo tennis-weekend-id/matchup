@@ -2,6 +2,7 @@ import { useState, type SubmitEvent } from 'react';
 import { LogIn, UserPlus, Zap } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
 import { InstallBanner } from '../components/InstallBanner';
+import { ThemeToggleButton } from '../components/ThemeToggleButton';
 import { useAuth } from '../contexts/AuthContext';
 import { formatAuthError, isPopupCancelledError } from '../lib/authHelpers';
 
@@ -129,41 +130,44 @@ export function AuthPage() {
   }
 
   return (
-    <div className="pt-safe min-h-screen bg-slate-50 px-4">
+    <div className="pt-safe min-h-screen bg-slate-50 px-4 dark:bg-slate-950">
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-x-0 top-0 z-40 h-[env(safe-area-inset-top)] bg-slate-50/90 backdrop-blur-md"
+        className="pointer-events-none fixed inset-x-0 top-0 z-40 h-[env(safe-area-inset-top)] bg-slate-50/90 backdrop-blur-md dark:bg-slate-950/90"
       />
       <div className="mx-auto max-w-md space-y-5 pt-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
         {/* Brand Header */}
-        <div className="flex items-center gap-3.5 pt-2">
-          <BrandLogo size="lg" />
-          <div>
-            <div className="flex flex-wrap items-baseline gap-1.5">
-              <h1 className="text-2xl font-black tracking-tight text-slate-900">
-                MatchUp
-              </h1>
-              <span className="text-xs font-bold text-emerald-700">
-                by Tennis Weekend
-              </span>
+        <div className="flex items-center justify-between gap-3 pt-2">
+          <div className="flex items-center gap-3.5">
+            <BrandLogo size="lg" />
+            <div>
+              <div className="flex flex-wrap items-baseline gap-1.5">
+                <h1 className="text-2xl font-black tracking-tight text-slate-900 dark:text-slate-100">
+                  MatchUp
+                </h1>
+                <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                  by Tennis Weekend
+                </span>
+              </div>
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                Table Tennis · Tennis · Padel Meet Organizer
+              </p>
             </div>
-            <p className="text-xs font-medium text-slate-500">
-              Table Tennis · Tennis · Padel Meet Organizer
-            </p>
           </div>
+          <ThemeToggleButton />
         </div>
 
         {/* PWA Install Instructions Banner */}
         <InstallBanner />
 
         {/* Social + Email / Password Card */}
-        <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs">
+        <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
           <div className="space-y-2.5">
             <button
               type="button"
               disabled={isBusy}
               onClick={() => handleOAuthLogin('google')}
-              className="flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-xl border border-slate-300 bg-white px-4 text-sm font-bold text-slate-800 transition hover:bg-slate-50 disabled:opacity-60"
+              className="flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-xl border border-slate-300 bg-white px-4 text-sm font-bold text-slate-800 transition hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
             >
               <GoogleIcon />
               {oauthProviderLoading === 'google'
@@ -175,7 +179,7 @@ export function AuthPage() {
               type="button"
               disabled={isBusy}
               onClick={() => handleOAuthLogin('apple')}
-              className="flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-xl bg-black px-4 text-sm font-bold text-white transition hover:bg-slate-900 disabled:opacity-60"
+              className="flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-xl bg-black px-4 text-sm font-bold text-white transition hover:bg-slate-900 disabled:opacity-60 dark:border dark:border-slate-700"
             >
               <AppleIcon />
               {oauthProviderLoading === 'apple'
@@ -185,20 +189,20 @@ export function AuthPage() {
           </div>
 
           {(oauthError || redirectError) && (
-            <div className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+            <div className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
               {oauthError || redirectError}
             </div>
           )}
 
           <div className="my-4 flex items-center gap-3">
-            <div className="h-px flex-1 bg-slate-200" />
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
               or use email
             </span>
-            <div className="h-px flex-1 bg-slate-200" />
+            <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
           </div>
 
-          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1">
+          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
             <button
               type="button"
               onClick={() => {
@@ -207,8 +211,8 @@ export function AuthPage() {
               }}
               className={`min-h-[40px] rounded-lg text-xs font-bold transition ${
                 mode === 'signin'
-                  ? 'bg-white text-slate-900 shadow-2xs'
-                  : 'text-slate-600'
+                  ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
+                  : 'text-slate-600 dark:text-slate-400'
               }`}
             >
               Sign In
@@ -221,8 +225,8 @@ export function AuthPage() {
               }}
               className={`min-h-[40px] rounded-lg text-xs font-bold transition ${
                 mode === 'signup'
-                  ? 'bg-white text-slate-900 shadow-2xs'
-                  : 'text-slate-600'
+                  ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
+                  : 'text-slate-600 dark:text-slate-400'
               }`}
             >
               Create Account
@@ -232,7 +236,7 @@ export function AuthPage() {
           <form onSubmit={handleEmailSubmit} className="mt-4 space-y-3">
             {mode === 'signup' && (
               <div>
-                <label className="text-xs font-semibold text-slate-600">
+                <label className="text-xs font-semibold text-slate-600 dark:text-slate-400">
                   Player Name
                 </label>
                 <input
@@ -241,13 +245,13 @@ export function AuthPage() {
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   placeholder="e.g. Steven"
-                  className="mt-1 h-11 w-full rounded-xl border border-slate-300 px-3 text-sm font-medium focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
+                  className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:ring-emerald-900/60"
                 />
               </div>
             )}
 
             <div>
-              <label className="text-xs font-semibold text-slate-600">
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-400">
                 Email
               </label>
               <input
@@ -256,12 +260,12 @@ export function AuthPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="mt-1 h-11 w-full rounded-xl border border-slate-300 px-3 text-sm font-medium focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
+                className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:ring-emerald-900/60"
               />
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-slate-600">
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-400">
                 Password
               </label>
               <input
@@ -271,12 +275,12 @@ export function AuthPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Min. 6 characters"
-                className="mt-1 h-11 w-full rounded-xl border border-slate-300 px-3 text-sm font-medium focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
+                className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:ring-emerald-900/60"
               />
             </div>
 
             {error && (
-              <div className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+              <div className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
                 {error}
               </div>
             )}
@@ -284,7 +288,7 @@ export function AuthPage() {
             <button
               type="submit"
               disabled={isBusy}
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-bold text-white transition hover:bg-slate-800 disabled:opacity-60"
+              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-bold text-white transition hover:bg-slate-800 disabled:opacity-60 dark:bg-emerald-600 dark:hover:bg-emerald-500"
             >
               {mode === 'signin' ? (
                 <>
@@ -302,14 +306,14 @@ export function AuthPage() {
         </div>
 
         {/* Quick Guest Login */}
-        <div className="rounded-3xl border border-emerald-200 bg-emerald-50/70 p-5">
+        <div className="rounded-3xl border border-emerald-200 bg-emerald-50/70 p-5 dark:border-emerald-800/70 dark:bg-emerald-950/40">
           <div className="flex items-center gap-2">
-            <Zap className="h-4 w-4 text-emerald-700" />
-            <h2 className="text-sm font-bold text-slate-900">
+            <Zap className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
+            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
               Quick Guest Access
             </h2>
           </div>
-          <p className="mt-1 text-xs text-slate-600">
+          <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
             Jump right into a meet lobby without creating a password.
           </p>
 
@@ -319,7 +323,7 @@ export function AuthPage() {
               value={guestName}
               onChange={(e) => setGuestName(e.target.value)}
               placeholder="Your name (e.g. Alex)"
-              className="h-11 min-w-0 flex-1 rounded-xl border border-emerald-300 bg-white px-3 text-sm font-medium focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
+              className="h-11 min-w-0 flex-1 rounded-xl border border-emerald-300 bg-white px-3 text-sm font-medium text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200 dark:border-emerald-800 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:ring-emerald-900/60"
             />
             <button
               type="submit"
