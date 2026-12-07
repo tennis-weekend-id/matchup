@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildCourtScheduleContext,
   buildScheduleHistory,
+  estimateSessionScheduleSummary,
   evaluateOopAfterComplete,
   getAvailableCourts,
+  getCourtSlotAvailabilities,
   getMatchConflicts,
   getMatchPlayerIds,
   getMatchSignature,
+  getOpenCourtsForSchedule,
   inferCourtsCount,
   recalculateRemainingOop,
 } from '../scheduleEngine';
+import { buildGmt7StartsAtMs } from '../meetStatus';
 import { pairKey } from '../matchGenerator';
 import type { Match, Participant } from '../../types';
 
@@ -517,5 +522,167 @@ describe('scheduleEngine', () => {
     expect(inferCourtsCount([], 10, 32, 'doubles', 'padel')).toBe(6);
     expect(inferCourtsCount([], undefined, 32, 'doubles', 'table_tennis')).toBe(8);
     expect(inferCourtsCount([], 10, 32, 'doubles', 'table_tennis')).toBe(10);
+  });
+
+  it('schedules early single-court rounds before staggered second court opens based on preset duration', () => {
+    const players = makePlayers(8);
+    const meetBase = {
+      date: '2026-12-07',
+      startHour: 9,
+      durationHours: 3 as const,
+      startsAtMs: buildGmt7StartsAtMs('2026-12-07', 9),
+      padelTargetPoints: 24,
+      courtBookings: [
+        { id: 'c2', courtLabel: 'Court 2', startHour: 9, durationHours: 3 },
+        { id: 'c3', courtLabel: 'Court 3', startHour: 10, durationHours: 2 },
+      ],
+    };
+
+    // Game to 4 (~15 min): 4 single-court rounds on Court 2 (09:00..10:00), then both courts from Round 5
+    const beforeStartMs = buildGmt7StartsAtMs('2026-12-07', 8);
+    const fastSchedule = buildCourtScheduleContext(
+      { ...meetBase, scoringPresetId: 'ten_club_4' },
+      2,
+      beforeStartMs
+    )!;
+    const fastSummary = estimateSessionScheduleSummary(fastSchedule);
+    expect(fastSummary.staggered).toBe(true);
+    expect(fastSummary.preFullCourtsRounds).toBe(4);
+    expect(fastSummary.totalRounds).toBe(12);
+
+    const fastDrafts = recalculateRemainingOop({
+      players,
+      allMatches: [],
+      courtsCount: 2,
+      format: 'doubles',
+      generationMode: 'round_robin',
+      targetScheduledCount: Number.POSITIVE_INFINITY,
+      maxRounds: 6,
+      courtSchedule: fastSchedule,
+      rng: seededRng(10),
+    });
+
+    // R1..R4: 1 match each on slot 1 (Court 2); R5..R6: 2 matches each on slot 1 & 2
+    expect(fastDrafts).toHaveLength(8);
+    expect(fastDrafts.slice(0, 4).map((d) => [d.round, d.court])).toEqual([
+      [1, 1],
+      [2, 1],
+      [3, 1],
+      [4, 1],
+    ]);
+    expect(fastDrafts.slice(4).map((d) => [d.round, d.court])).toEqual([
+      [5, 1],
+      [5, 2],
+      [6, 1],
+      [6, 2],
+    ]);
+    // Simultaneous R5 matches on Court 2 & Court 3 have zero player overlap
+    const r5A = getMatchPlayerIds(fastDrafts[4]);
+    const r5B = getMatchPlayerIds(fastDrafts[5]);
+    expect(new Set([...r5A, ...r5B]).size).toBe(8);
+
+    // Game to 6 (~25 min): Match 3 starts at 09:50 on Court 2 (09:50-10:15),
+    // so Match 4 at 10:00 on Court 3 picks the 4 free players while Court 2 is still busy
+    const set6Schedule = buildCourtScheduleContext(
+      { ...meetBase, scoringPresetId: 'ten_set_6' },
+      2,
+      beforeStartMs
+    )!;
+    const set6Drafts = recalculateRemainingOop({
+      players,
+      allMatches: [],
+      courtsCount: 2,
+      format: 'doubles',
+      generationMode: 'round_robin',
+      targetScheduledCount: Number.POSITIVE_INFINITY,
+      maxRounds: 4,
+      courtSchedule: set6Schedule,
+      rng: seededRng(11),
+    });
+    expect(set6Drafts).toHaveLength(4);
+    expect(set6Drafts.map((d) => [d.round, d.court])).toEqual([
+      [1, 1], // 09:00
+      [2, 1], // 09:25
+      [3, 1], // 09:50..10:15
+      [4, 2], // 10:00..10:25
+    ]);
+    const m3Ids = getMatchPlayerIds(set6Drafts[2]);
+    const m4Ids = getMatchPlayerIds(set6Drafts[3]);
+    expect(new Set([...m3Ids, ...m4Ids]).size).toBe(8);
+  });
+
+  it('tracks live court open/upcoming/ended states and keeps Auto-OOP court-aware at 09:30 vs 10:00', () => {
+    const players = makePlayers(8);
+    const meetBase = {
+      date: '2026-12-07',
+      startHour: 9,
+      durationHours: 3 as const,
+      startsAtMs: buildGmt7StartsAtMs('2026-12-07', 9),
+      scoringPresetId: 'ten_club_4' as const,
+      courtBookings: [
+        { id: 'c2', courtLabel: 'Court 2', startHour: 9, durationHours: 3 },
+        { id: 'c3', courtLabel: 'Court 3', startHour: 10, durationHours: 2 },
+      ],
+    };
+
+    // At 09:30, slot 1 (Court 2) is open/occupied while slot 2 (Court 3) is upcoming
+    const at0930 = buildGmt7StartsAtMs('2026-12-07', 9) + 30 * 60_000;
+    const sched0930 = buildCourtScheduleContext(meetBase, 2, at0930)!;
+    const liveOnCt2 = makeMatch({
+      id: 'm-live',
+      court: 1,
+      order: 1,
+      status: 'in_progress',
+      startedAt: at0930 - 5 * 60_000,
+      teamAIds: ['p1', 'p2'],
+      teamBIds: ['p3', 'p4'],
+    });
+    const nextReady = makeMatch({
+      id: 'm-next',
+      court: 1,
+      order: 2,
+      status: 'scheduled',
+      teamAIds: ['p5', 'p6'],
+      teamBIds: ['p7', 'p8'],
+    });
+
+    const occupied = new Map<number, Match>([[1, liveOnCt2]]);
+    expect(getCourtSlotAvailabilities(2, occupied, sched0930)).toEqual([
+      { court: 1, state: 'occupied' },
+      {
+        court: 2,
+        state: 'upcoming',
+        opensAtMs: buildGmt7StartsAtMs('2026-12-07', 10),
+      },
+    ]);
+    expect(getOpenCourtsForSchedule(2, occupied, sched0930)).toEqual([]);
+
+    // Completing m-live at 09:30 opens slot 1 only, keeping m-next stable on slot 1
+    const afterComplete0930 = evaluateOopAfterComplete(
+      [{ ...liveOnCt2, status: 'completed' }, nextReady],
+      2,
+      sched0930
+    );
+    expect(afterComplete0930).toEqual({ type: 'noop' });
+
+    // At 10:00, both courts are open
+    const at1000 = buildGmt7StartsAtMs('2026-12-07', 10);
+    const sched1000 = buildCourtScheduleContext(meetBase, 2, at1000)!;
+    expect(getOpenCourtsForSchedule(2, new Map(), sched1000)).toEqual([1, 2]);
+
+    // Recalculating at 09:30 keeps next matches on slot 1 before slot 2 opens at 10:00
+    const midDrafts = recalculateRemainingOop({
+      players,
+      allMatches: [liveOnCt2, nextReady],
+      courtsCount: 2,
+      format: 'doubles',
+      generationMode: 'round_robin',
+      targetScheduledCount: 3,
+      courtSchedule: sched0930,
+      rng: seededRng(12),
+    });
+    expect(midDrafts).toHaveLength(3);
+    // At 09:40 (live finishes) -> slot 1, 09:55 -> slot 1, 10:00 -> slot 2!
+    expect(midDrafts.map((d) => d.court)).toEqual([1, 1, 2]);
   });
 });

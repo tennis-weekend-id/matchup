@@ -129,6 +129,7 @@ export interface ScoringPreset {
   defaultTarget: number;
   unitLabel: string;
   allowDraw: boolean;
+  estimatedMinutes: number;
 }
 
 export const SCORING_PRESETS: Record<ScoringPresetId, ScoringPreset> = {
@@ -143,6 +144,7 @@ export const SCORING_PRESETS: Record<ScoringPresetId, ScoringPreset> = {
     defaultTarget: 11,
     unitLabel: 'Game',
     allowDraw: false,
+    estimatedMinutes: 10,
   },
   tt_bo3_11: {
     id: 'tt_bo3_11',
@@ -155,6 +157,7 @@ export const SCORING_PRESETS: Record<ScoringPresetId, ScoringPreset> = {
     defaultTarget: 11,
     unitLabel: 'Game',
     allowDraw: false,
+    estimatedMinutes: 15,
   },
   tt_bo5_11: {
     id: 'tt_bo5_11',
@@ -167,6 +170,7 @@ export const SCORING_PRESETS: Record<ScoringPresetId, ScoringPreset> = {
     defaultTarget: 11,
     unitLabel: 'Game',
     allowDraw: false,
+    estimatedMinutes: 25,
   },
   ten_club_4: {
     id: 'ten_club_4',
@@ -179,6 +183,7 @@ export const SCORING_PRESETS: Record<ScoringPresetId, ScoringPreset> = {
     defaultTarget: 4,
     unitLabel: 'Games',
     allowDraw: false,
+    estimatedMinutes: 15,
   },
   ten_total_5: {
     id: 'ten_total_5',
@@ -191,6 +196,7 @@ export const SCORING_PRESETS: Record<ScoringPresetId, ScoringPreset> = {
     defaultTarget: 5,
     unitLabel: 'Games',
     allowDraw: false,
+    estimatedMinutes: 15,
   },
   ten_set_6: {
     id: 'ten_set_6',
@@ -203,6 +209,7 @@ export const SCORING_PRESETS: Record<ScoringPresetId, ScoringPreset> = {
     defaultTarget: 6,
     unitLabel: 'Games',
     allowDraw: false,
+    estimatedMinutes: 25,
   },
   pad_americano: {
     id: 'pad_americano',
@@ -215,6 +222,7 @@ export const SCORING_PRESETS: Record<ScoringPresetId, ScoringPreset> = {
     defaultTarget: 24,
     unitLabel: 'Points',
     allowDraw: true,
+    estimatedMinutes: 15,
   },
   pad_set_6: {
     id: 'pad_set_6',
@@ -227,6 +235,7 @@ export const SCORING_PRESETS: Record<ScoringPresetId, ScoringPreset> = {
     defaultTarget: 6,
     unitLabel: 'Set',
     allowDraw: false,
+    estimatedMinutes: 25,
   },
   pad_bo3_6: {
     id: 'pad_bo3_6',
@@ -239,6 +248,7 @@ export const SCORING_PRESETS: Record<ScoringPresetId, ScoringPreset> = {
     defaultTarget: 6,
     unitLabel: 'Set',
     allowDraw: false,
+    estimatedMinutes: 45,
   },
 };
 
@@ -254,6 +264,7 @@ const LEGACY_SCORING_PRESETS: Record<string, ScoringPreset> = {
     defaultTarget: 8,
     unitLabel: 'Pro-Set',
     allowDraw: false,
+    estimatedMinutes: 35,
   },
   ten_bo3_6: {
     id: 'ten_bo3_6' as ScoringPresetId,
@@ -266,6 +277,7 @@ const LEGACY_SCORING_PRESETS: Record<string, ScoringPreset> = {
     defaultTarget: 6,
     unitLabel: 'Set',
     allowDraw: false,
+    estimatedMinutes: 50,
   },
   tt_total_games: {
     id: 'tt_total_games' as ScoringPresetId,
@@ -278,6 +290,7 @@ const LEGACY_SCORING_PRESETS: Record<string, ScoringPreset> = {
     defaultTarget: 3,
     unitLabel: 'Games',
     allowDraw: true,
+    estimatedMinutes: 15,
   },
 };
 
@@ -288,6 +301,22 @@ export function getScoringPreset(
     SCORING_PRESETS[presetId as ScoringPresetId] ??
     LEGACY_SCORING_PRESETS[presetId]
   );
+}
+
+/**
+ * Returns the estimated average match duration (in minutes) for a scoring
+ * preset, used for time-aware court scheduling across staggered court hours.
+ */
+export function getEstimatedMatchMinutes(
+  presetId: ScoringPresetId | string,
+  padelTargetPoints?: number
+): number {
+  if (presetId === 'pad_americano' && padelTargetPoints) {
+    if (padelTargetPoints <= 16) return 12;
+    if (padelTargetPoints <= 24) return 15;
+    return 20;
+  }
+  return getScoringPreset(presetId)?.estimatedMinutes ?? 20;
 }
 
 export function getPresetsForSport(sport: Sport): ScoringPreset[] {

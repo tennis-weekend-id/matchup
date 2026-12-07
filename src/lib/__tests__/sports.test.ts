@@ -10,6 +10,7 @@ import {
   formatTimeRange,
   getCourtDisplayLabel,
   getDefaultPresetForSport,
+  getEstimatedMatchMinutes,
   getMaxGenerationCourts,
   getPresetsForSport,
   getScoringPreset,
@@ -288,5 +289,14 @@ describe('court booking helpers', () => {
         { startHour: 13, durationHours: 3 },
       ])
     ).toEqual({ startHour: 13, durationHours: 3 });
+  });
+
+  it('provides estimated match durations by scoring preset', () => {
+    expect(getEstimatedMatchMinutes('ten_club_4')).toBe(15);
+    expect(getEstimatedMatchMinutes('ten_total_5')).toBe(15);
+    expect(getEstimatedMatchMinutes('ten_set_6')).toBe(25);
+    expect(getEstimatedMatchMinutes('pad_americano', 16)).toBe(12);
+    expect(getEstimatedMatchMinutes('pad_americano', 24)).toBe(15);
+    expect(getEstimatedMatchMinutes('pad_americano', 32)).toBe(20);
   });
 });

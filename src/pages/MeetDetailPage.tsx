@@ -46,13 +46,15 @@ import {
   updateMeetScheduleConfig,
 } from '../lib/matchService';
 import {
+  buildCourtScheduleContext,
   buildScheduleHistory,
   evaluateOopAfterComplete,
-  getAvailableCourts,
+  getCourtSlotAvailabilities,
   getMatchConflicts,
   getMatchOrder,
   getMatchPlayerIds,
   getMatchSignature,
+  getOpenCourtsForSchedule,
   inferCourtsCount,
   recalculateRemainingOop,
 } from '../lib/scheduleEngine';
@@ -94,6 +96,7 @@ import {
 import {
   SPORT_META,
   formatCompactTimeRange,
+  formatHour,
   formatTimeRange,
   getCourtDisplayLabel,
   getScoringPreset,
@@ -296,9 +299,32 @@ export function MeetDetailPage() {
     [matches, joined]
   );
 
+  const courtSchedule = useMemo(
+    () =>
+      meet
+        ? buildCourtScheduleContext(meet, activeCourtsCount, nowMs)
+        : undefined,
+    [meet, activeCourtsCount, nowMs]
+  );
+
+  const courtAvailabilities = useMemo(
+    () =>
+      getCourtSlotAvailabilities(
+        activeCourtsCount,
+        scheduleHistory.occupiedCourts,
+        courtSchedule
+      ),
+    [activeCourtsCount, scheduleHistory.occupiedCourts, courtSchedule]
+  );
+
   const availableCourts = useMemo(
-    () => getAvailableCourts(activeCourtsCount, scheduleHistory.occupiedCourts),
-    [activeCourtsCount, scheduleHistory.occupiedCourts]
+    () =>
+      getOpenCourtsForSchedule(
+        activeCourtsCount,
+        scheduleHistory.occupiedCourts,
+        courtSchedule
+      ),
+    [activeCourtsCount, scheduleHistory.occupiedCourts, courtSchedule]
   );
 
   const nextReadyMatch = useMemo(
@@ -572,6 +598,11 @@ export function MeetDetailPage() {
       format: fmt,
       generationMode: genMode,
       targetScheduledCount: targetAuto.length,
+      courtSchedule: buildCourtScheduleContext(
+        meet,
+        activeCourtsCount,
+        Date.now()
+      ),
       fixedTeamPlayerIds: meet.scheduleConfig?.fixedTeamPlayerIds,
       deferPlayerIds: options?.deferPlayerIds,
       deferMatchSignature: options?.deferMatchSignature,
@@ -679,9 +710,18 @@ export function MeetDetailPage() {
             (m) => m.status === 'scheduled' && m.generationMode !== 'manual'
           )
           .sort((a, b) => getMatchOrder(a) - getMatchOrder(b));
+        const nextSchedule = buildCourtScheduleContext(
+          meet,
+          activeCourtsCount,
+          now
+        );
         const nextOpenCount = Math.max(
           1,
-          getAvailableCourts(activeCourtsCount, nextHistory.occupiedCourts).length
+          getOpenCourtsForSchedule(
+            activeCourtsCount,
+            nextHistory.occupiedCourts,
+            nextSchedule
+          ).length
         );
         const frontHasConflict = remainingAuto
           .slice(0, nextOpenCount)
@@ -787,7 +827,11 @@ export function MeetDetailPage() {
         : m
     );
 
-    const action = evaluateOopAfterComplete(nextMatches, activeCourtsCount);
+    const action = evaluateOopAfterComplete(
+      nextMatches,
+      activeCourtsCount,
+      buildCourtScheduleContext(meet, activeCourtsCount, now)
+    );
     if (action.type === 'recalculate') {
       await runOopRecalculation(nextMatches, {
         noticeText: `${getCourtDisplayLabel(
@@ -1457,10 +1501,8 @@ export function MeetDetailPage() {
                         </span>
                       </div>
                       <div className="grid grid-cols-2 gap-2">
-                        {Array.from(
-                          { length: activeCourtsCount },
-                          (_, i) => i + 1
-                        ).map((courtNum) => {
+                        {courtAvailabilities.map((slot) => {
+                          const courtNum = slot.court;
                           const liveMatch =
                             scheduleHistory.occupiedCourts.get(courtNum);
                           const courtLabel = getCourtDisplayLabel(
@@ -1469,12 +1511,16 @@ export function MeetDetailPage() {
                             meet.courtBookings
                           );
                           const booking = meet.courtBookings?.[courtNum - 1];
+                          const isUpcoming = slot.state === 'upcoming';
+                          const isEnded = slot.state === 'ended';
                           return (
                             <div
                               key={courtNum}
                               className={`rounded-2xl border p-2.5 transition ${
                                 liveMatch
                                   ? 'border-sky-200 bg-sky-50/70 dark:border-sky-800/70 dark:bg-sky-950/40'
+                                  : isUpcoming || isEnded
+                                  ? 'border-slate-200 bg-slate-50/80 dark:border-slate-800 dark:bg-slate-900/70'
                                   : 'border-emerald-200 bg-emerald-50/50 dark:border-emerald-800/70 dark:bg-emerald-950/35'
                               }`}
                             >
@@ -1486,6 +1532,19 @@ export function MeetDetailPage() {
                                   <span className="inline-flex items-center gap-1 rounded-full bg-sky-600 px-2 py-0.5 text-[10px] font-bold text-white">
                                     <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
                                     LIVE
+                                  </span>
+                                ) : isUpcoming && booking ? (
+                                  <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                                    Opens {formatHour(booking.startHour)}
+                                  </span>
+                                ) : isEnded && booking ? (
+                                  <span className="shrink-0 rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-400">
+                                    Ended{' '}
+                                    {formatHour(
+                                      (booking.startHour +
+                                        booking.durationHours) %
+                                        24
+                                    )}
                                   </span>
                                 ) : (
                                   <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
@@ -1513,10 +1572,18 @@ export function MeetDetailPage() {
                                   onClick={() =>
                                     handleStartMatch(nextReadyMatch, courtNum)
                                   }
-                                  className="mt-1.5 inline-flex h-7 w-full items-center justify-center gap-1 rounded-lg bg-emerald-600 px-2 text-[11px] font-bold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                                  className={`mt-1.5 inline-flex h-7 w-full items-center justify-center gap-1 rounded-lg px-2 text-[11px] font-bold transition disabled:opacity-50 ${
+                                    isUpcoming || isEnded
+                                      ? 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+                                      : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                                  }`}
                                 >
                                   <Play className="h-3 w-3 fill-current" />
-                                  Start Next Ready
+                                  {isUpcoming
+                                    ? 'Start Early'
+                                    : isEnded
+                                    ? 'Use Overtime'
+                                    : 'Start Next Ready'}
                                 </button>
                               ) : (
                                 <p className="mt-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">

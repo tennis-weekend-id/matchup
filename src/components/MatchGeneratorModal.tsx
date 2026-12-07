@@ -9,12 +9,19 @@ import {
   type FixedTeam,
 } from '../lib/matchGenerator';
 import { createManualMatch, saveGeneratedMatches } from '../lib/matchService';
-import { buildScheduleHistory, getMatchOrder } from '../lib/scheduleEngine';
+import {
+  buildCourtScheduleContext,
+  buildScheduleHistory,
+  estimateSessionScheduleSummary,
+  getMatchOrder,
+  recalculateRemainingOop,
+} from '../lib/scheduleEngine';
 import {
   SPORT_META,
   clampGenerationCourts,
   formatCompactTimeRange,
   getCourtDisplayLabel,
+  getEstimatedMatchMinutes,
   getMaxGenerationCourts,
   getSelectableGenerationCourts,
 } from '../lib/sports';
@@ -147,9 +154,72 @@ export function MatchGeneratorModal({
     [fixedTeams.length, playableCourts]
   );
 
+  const courtSchedule = useMemo(
+    () => buildCourtScheduleContext(meet, playableCourts),
+    [meet, playableCourts]
+  );
+
+  const sessionSummary = useMemo(
+    () =>
+      courtSchedule ? estimateSessionScheduleSummary(courtSchedule) : null,
+    [courtSchedule]
+  );
+
+  const estimatedMatchMinutes = getEstimatedMatchMinutes(
+    meet.scoringPresetId,
+    meet.padelTargetPoints
+  );
+
+  const roundOptions = useMemo(() => {
+    const base = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12];
+    if (
+      sessionSummary?.staggered &&
+      sessionSummary.totalRounds >= 1 &&
+      !base.includes(sessionSummary.totalRounds)
+    ) {
+      return [...base, sessionSummary.totalRounds].sort((a, b) => a - b);
+    }
+    return base;
+  }, [sessionSummary]);
+
   const previewResult = useMemo(() => {
     if (joinedPlayers.length < minPlayersNeeded) return null;
     try {
+      if (sessionSummary?.staggered && courtSchedule) {
+        if (mode === 'fixed_partner' && format === 'doubles' && fixedTeams.length < 2) {
+          return null;
+        }
+        const targetRounds =
+          mode === 'fixed_partner'
+            ? fixedRoundsOption === 'full'
+              ? singleCycleFixedRounds
+              : fixedRoundsOption
+            : roundsCount;
+        const drafts = recalculateRemainingOop({
+          players: joinedPlayers,
+          allMatches: replaceScheduled ? lockedMatches : matches,
+          courtsCount: playableCourts,
+          format,
+          generationMode: mode === 'fixed_partner' ? 'fixed_partner' : 'round_robin',
+          targetScheduledCount: Number.POSITIVE_INFINITY,
+          maxRounds: Math.max(1, targetRounds),
+          courtSchedule,
+          fixedTeamPlayerIds:
+            mode === 'fixed_partner'
+              ? fixedTeams.map(
+                  (t) => [t.players[0].id, t.players[1].id] as [string, string]
+                )
+              : undefined,
+        });
+        return {
+          matches: drafts.map((m) => ({
+            ...m,
+            round: Math.max(1, m.round - lockedMaxRound),
+          })),
+          sitOutsByRound: {},
+        };
+      }
+
       if (mode === 'round_robin') {
         if (format === 'singles') {
           return generateSinglesRoundRobin(joinedPlayers, playableCourts, {
@@ -185,7 +255,14 @@ export function MatchGeneratorModal({
     roundsCount,
     fixedTeams,
     fixedRoundsOption,
+    singleCycleFixedRounds,
     seedHistory,
+    sessionSummary,
+    courtSchedule,
+    replaceScheduled,
+    lockedMatches,
+    matches,
+    lockedMaxRound,
   ]);
 
   const assignedInFixedTeams = useMemo(
@@ -623,9 +700,13 @@ export function MatchGeneratorModal({
                     onChange={(e) => setRoundsCount(Number(e.target.value))}
                     className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   >
-                    {[1, 2, 3, 4, 5, 6, 7, 8, 10, 12].map((r) => (
+                    {roundOptions.map((r) => (
                       <option key={r} value={r}>
                         {r} {r === 1 ? 'Round' : 'Rounds'}
+                        {sessionSummary?.staggered &&
+                        r === sessionSummary.totalRounds
+                          ? ' (Booked Span)'
+                          : ''}
                       </option>
                     ))}
                   </select>
@@ -660,18 +741,32 @@ export function MatchGeneratorModal({
             </div>
 
             {meet.courtBookings && meet.courtBookings.length > 0 && (
-              <p className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[11px] font-medium text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-300">
-                Using booked {sportMeta.venueUnitPlural.toLowerCase()}:{' '}
-                <strong>
-                  {Array.from({ length: selectedCourts }, (_, i) =>
-                    getCourtDisplayLabel(
-                      meet.sport,
-                      i + 1,
-                      meet.courtBookings
-                    )
-                  ).join(', ')}
-                </strong>
-              </p>
+              <div className="space-y-1 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[11px] font-medium text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-300">
+                <p>
+                  Using booked {sportMeta.venueUnitPlural.toLowerCase()}:{' '}
+                  <strong>
+                    {Array.from({ length: selectedCourts }, (_, i) =>
+                      getCourtDisplayLabel(
+                        meet.sport,
+                        i + 1,
+                        meet.courtBookings
+                      )
+                    ).join(', ')}
+                  </strong>
+                </p>
+                {sessionSummary?.staggered && (
+                  <p className="text-emerald-700 dark:text-emerald-400">
+                    Time-aware OOP (~{estimatedMatchMinutes} min/match): first{' '}
+                    <strong>{sessionSummary.preFullCourtsRounds}</strong>{' '}
+                    {sessionSummary.preFullCourtsRounds === 1
+                      ? 'round'
+                      : 'rounds'}{' '}
+                    on early {sportMeta.venueUnit.toLowerCase()}s before all{' '}
+                    {playableCourts}{' '}
+                    {sportMeta.venueUnitPlural.toLowerCase()} open.
+                  </p>
+                )}
+              </div>
             )}
 
             {selectedCourts > playableCourts && (

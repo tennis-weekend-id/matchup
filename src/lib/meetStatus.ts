@@ -114,7 +114,7 @@ export function sortActiveMeets(meets: Meet[], nowMs = Date.now()): Meet[] {
 export function getNextStatusTransitionDelayMs(
   meets: Array<
     Pick<Meet, 'status' | 'startsAtMs'> &
-      Partial<Pick<Meet, 'date' | 'startHour'>>
+      Partial<Pick<Meet, 'date' | 'startHour' | 'courtBookings'>>
   >,
   nowMs = Date.now()
 ): number {
@@ -122,10 +122,23 @@ export function getNextStatusTransitionDelayMs(
   let nextDelay = Math.max(1_000, msToNextMinute);
 
   for (const meet of meets) {
-    if (meet.status !== 'upcoming') continue;
-    const startsAt = getMeetStartsAtMs(meet);
-    if (startsAt > nowMs) {
-      nextDelay = Math.min(nextDelay, Math.max(1_000, startsAt - nowMs));
+    if (meet.status === 'upcoming') {
+      const startsAt = getMeetStartsAtMs(meet);
+      if (startsAt > nowMs) {
+        nextDelay = Math.min(nextDelay, Math.max(1_000, startsAt - nowMs));
+      }
+    }
+    if (meet.status !== 'completed' && meet.date && meet.courtBookings) {
+      for (const cb of meet.courtBookings) {
+        const cbStart = buildGmt7StartsAtMs(meet.date, cb.startHour);
+        const cbEnd = cbStart + cb.durationHours * HOUR_MS;
+        if (cbStart > nowMs) {
+          nextDelay = Math.min(nextDelay, Math.max(1_000, cbStart - nowMs));
+        }
+        if (cbEnd > nowMs) {
+          nextDelay = Math.min(nextDelay, Math.max(1_000, cbEnd - nowMs));
+        }
+      }
     }
   }
 

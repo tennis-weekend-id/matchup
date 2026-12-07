@@ -5,11 +5,21 @@ import {
   type GeneratedMatchDraft,
   type MatchHistorySeed,
 } from './matchGenerator';
-import { getMaxGenerationCourts } from './sports';
+import {
+  buildGmt7StartsAtMs,
+  getMeetEndsAtMs,
+  getMeetStartsAtMs,
+  HOUR_MS,
+} from './meetStatus';
+import {
+  getEstimatedMatchMinutes,
+  getMaxGenerationCourts,
+} from './sports';
 import type {
   GenerationMode,
   Match,
   MatchFormat,
+  Meet,
   Participant,
   Sport,
 } from '../types';
@@ -190,6 +200,260 @@ export function getMatchConflicts(
   };
 }
 
+export interface CourtTimeWindow {
+  court: number;
+  startsAtMs: number;
+  endsAtMs: number;
+}
+
+export interface CourtScheduleContext {
+  windows: CourtTimeWindow[];
+  matchDurationMs: number;
+  nowMs: number;
+}
+
+export type CourtAvailabilityState = 'occupied' | 'open' | 'upcoming' | 'ended';
+
+export interface CourtSlotAvailability {
+  court: number;
+  state: CourtAvailabilityState;
+  opensAtMs?: number;
+  endsAtMs?: number;
+}
+
+export interface SessionScheduleSummary {
+  totalRounds: number;
+  preFullCourtsRounds: number;
+  staggered: boolean;
+}
+
+export function hasStaggeredCourtWindows(
+  windows: readonly CourtTimeWindow[]
+): boolean {
+  if (windows.length < 2) return false;
+  const first = windows[0];
+  return windows.some(
+    (w) => w.startsAtMs !== first.startsAtMs || w.endsAtMs !== first.endsAtMs
+  );
+}
+
+/**
+ * Builds a time-aware court schedule context from a meet's optional
+ * `courtBookings` and its scoring preset's estimated match duration.
+ */
+export function buildCourtScheduleContext(
+  meet: Pick<
+    Meet,
+    | 'date'
+    | 'startHour'
+    | 'durationHours'
+    | 'startsAtMs'
+    | 'scoringPresetId'
+    | 'padelTargetPoints'
+    | 'courtBookings'
+  >,
+  courtsCount: number,
+  nowMs = Date.now()
+): CourtScheduleContext | undefined {
+  if (!meet.courtBookings || meet.courtBookings.length === 0) {
+    return undefined;
+  }
+
+  const safeCourts = Math.max(1, Math.trunc(courtsCount));
+  const meetStartMs = getMeetStartsAtMs(meet);
+  const meetEndMs = getMeetEndsAtMs(meet);
+  const windows: CourtTimeWindow[] = [];
+
+  for (let c = 1; c <= safeCourts; c++) {
+    const booking = meet.courtBookings[c - 1];
+    if (booking) {
+      const startsAtMs = buildGmt7StartsAtMs(meet.date, booking.startHour);
+      const endsAtMs = startsAtMs + booking.durationHours * HOUR_MS;
+      windows.push({ court: c, startsAtMs, endsAtMs });
+    } else {
+      windows.push({
+        court: c,
+        startsAtMs: meetStartMs,
+        endsAtMs: meetEndMs,
+      });
+    }
+  }
+
+  const matchMinutes = getEstimatedMatchMinutes(
+    meet.scoringPresetId,
+    meet.padelTargetPoints
+  );
+
+  return {
+    windows,
+    matchDurationMs: Math.max(1, matchMinutes) * 60_000,
+    nowMs,
+  };
+}
+
+/**
+ * Computes per-court availability (`occupied`, `open`, `upcoming`, `ended`)
+ * at `courtSchedule.nowMs`. Before the first court opens, courts starting at
+ * the earliest hour are treated as ready while later courts show `upcoming`.
+ * After all booked windows end, unoccupied courts reopen for overtime play.
+ */
+export function getCourtSlotAvailabilities(
+  courtsCount: number,
+  occupiedCourts: ReadonlyMap<number, Match>,
+  courtSchedule?: CourtScheduleContext
+): CourtSlotAvailability[] {
+  const safeCount = Math.max(1, Math.trunc(courtsCount));
+  if (!courtSchedule || courtSchedule.windows.length === 0) {
+    return Array.from({ length: safeCount }, (_, i) => {
+      const court = i + 1;
+      return {
+        court,
+        state: occupiedCourts.has(court) ? 'occupied' : 'open',
+      };
+    });
+  }
+
+  const relevant = courtSchedule.windows.filter(
+    (w) => w.court >= 1 && w.court <= safeCount
+  );
+  if (relevant.length === 0) {
+    return Array.from({ length: safeCount }, (_, i) => {
+      const court = i + 1;
+      return {
+        court,
+        state: occupiedCourts.has(court) ? 'occupied' : 'open',
+      };
+    });
+  }
+
+  const minStartMs = Math.min(...relevant.map((w) => w.startsAtMs));
+  const maxEndMs = Math.max(...relevant.map((w) => w.endsAtMs));
+  const windowMap = new Map(relevant.map((w) => [w.court, w]));
+  const nowMs = courtSchedule.nowMs;
+  const effectiveNowMs = nowMs < minStartMs ? minStartMs : nowMs;
+  const overtimeAllOpen = nowMs >= maxEndMs;
+
+  const result: CourtSlotAvailability[] = [];
+  for (let c = 1; c <= safeCount; c++) {
+    if (occupiedCourts.has(c)) {
+      result.push({ court: c, state: 'occupied' });
+      continue;
+    }
+    const w = windowMap.get(c);
+    if (!w || overtimeAllOpen) {
+      result.push({ court: c, state: 'open' });
+      continue;
+    }
+    if (effectiveNowMs < w.startsAtMs) {
+      result.push({ court: c, state: 'upcoming', opensAtMs: w.startsAtMs });
+    } else if (effectiveNowMs >= w.endsAtMs) {
+      result.push({ court: c, state: 'ended', endsAtMs: w.endsAtMs });
+    } else {
+      result.push({ court: c, state: 'open' });
+    }
+  }
+
+  return result;
+}
+
+export function getOpenCourtsForSchedule(
+  courtsCount: number,
+  occupiedCourts: ReadonlyMap<number, Match>,
+  courtSchedule?: CourtScheduleContext
+): number[] {
+  if (!courtSchedule) {
+    return getAvailableCourts(courtsCount, occupiedCourts);
+  }
+  const slots = getCourtSlotAvailabilities(
+    courtsCount,
+    occupiedCourts,
+    courtSchedule
+  );
+  return slots.filter((s) => s.state === 'open').map((s) => s.court);
+}
+
+/**
+ * Estimates how many wave rounds fit within the booked court windows based on
+ * the preset's match duration, plus how many rounds occur before all courts open.
+ */
+export function estimateSessionScheduleSummary(
+  courtSchedule: CourtScheduleContext,
+  maxRoundsCap = 20
+): SessionScheduleSummary {
+  const windows = courtSchedule.windows;
+  if (windows.length === 0) {
+    return { totalRounds: 4, preFullCourtsRounds: 0, staggered: false };
+  }
+
+  const minStartMs = Math.min(...windows.map((w) => w.startsAtMs));
+  const maxEndMs = Math.max(...windows.map((w) => w.endsAtMs));
+  const maxOpenStartMs = Math.max(...windows.map((w) => w.startsAtMs));
+  const staggered = hasStaggeredCourtWindows(windows);
+  const matchDurationMs = Math.max(60_000, courtSchedule.matchDurationMs);
+
+  interface SimEvent {
+    court: number;
+    timeMs: number;
+    kind: 'open' | 'finish';
+  }
+
+  const idleCourts: number[] = [];
+  const events: SimEvent[] = [];
+  const windowMap = new Map(windows.map((w) => [w.court, w]));
+
+  for (const w of windows) {
+    if (w.startsAtMs <= minStartMs && w.endsAtMs > minStartMs) {
+      idleCourts.push(w.court);
+    } else if (w.startsAtMs > minStartMs) {
+      events.push({ court: w.court, timeMs: w.startsAtMs, kind: 'open' });
+    }
+  }
+  idleCourts.sort((a, b) => a - b);
+
+  let simClockMs = minStartMs;
+  let totalRounds = 0;
+  let preFullCourtsRounds = 0;
+
+  while (totalRounds < maxRoundsCap && simClockMs < maxEndMs) {
+    if (idleCourts.length > 0) {
+      const startingCourts = idleCourts.splice(0, idleCourts.length);
+      totalRounds += 1;
+      if (staggered && simClockMs < maxOpenStartMs) {
+        preFullCourtsRounds += 1;
+      }
+      for (const court of startingCourts) {
+        events.push({
+          court,
+          timeMs: simClockMs + matchDurationMs,
+          kind: 'finish',
+        });
+      }
+      continue;
+    }
+
+    if (events.length === 0) break;
+    events.sort((a, b) => a.timeMs - b.timeMs || a.court - b.court);
+    const nextTime = events[0].timeMs;
+    if (nextTime >= maxEndMs) break;
+    simClockMs = Math.max(simClockMs, nextTime);
+
+    while (events.length > 0 && events[0].timeMs <= simClockMs) {
+      const ev = events.shift()!;
+      const w = windowMap.get(ev.court);
+      if (w && simClockMs < w.endsAtMs && !idleCourts.includes(ev.court)) {
+        idleCourts.push(ev.court);
+      }
+    }
+    idleCourts.sort((a, b) => a - b);
+  }
+
+  return {
+    totalRounds: Math.max(1, totalRounds),
+    preFullCourtsRounds,
+    staggered,
+  };
+}
+
 export function getAvailableCourts(
   courtsCount: number,
   occupiedCourts: ReadonlyMap<number, Match>
@@ -285,6 +549,8 @@ export interface RecalculateOopParams {
   format: MatchFormat;
   generationMode: Exclude<GenerationMode, 'manual'>;
   targetScheduledCount?: number;
+  maxRounds?: number;
+  courtSchedule?: CourtScheduleContext;
   fixedTeamPlayerIds?: readonly [string, string][];
   deferPlayerIds?: ReadonlySet<string>;
   deferMatchSignature?: string;
@@ -718,10 +984,12 @@ export function recalculateRemainingOop(
   const drafts: GeneratedMatchDraft[] = [];
   let isFirstSlot = true;
 
-  const pushDraft = (court: number, picked: PickedMatch) => {
+  const pushDraft = (court: number, picked: PickedMatch, roundOverride?: number) => {
     const idx = drafts.length;
     drafts.push({
-      round: lockedMaxRound + 1 + Math.floor(idx / effectiveCourts),
+      round:
+        roundOverride ??
+        lockedMaxRound + 1 + Math.floor(idx / effectiveCourts),
       court,
       order: allocateNextOrder(),
       format,
@@ -730,6 +998,179 @@ export function recalculateRemainingOop(
       teamB: picked.teamB,
     });
   };
+
+  if (
+    params.courtSchedule &&
+    params.courtSchedule.windows.length > 0 &&
+    (hasStaggeredCourtWindows(params.courtSchedule.windows) ||
+      params.maxRounds !== undefined)
+  ) {
+    const { windows, matchDurationMs, nowMs } = params.courtSchedule;
+    const safeMatchDurationMs = Math.max(60_000, matchDurationMs);
+    const windowMap = new Map(
+      windows
+        .filter((w) => w.court >= 1 && w.court <= effectiveCourts)
+        .map((w) => [w.court, w])
+    );
+    const relevantWindows = Array.from(windowMap.values());
+    const minStartMs =
+      relevantWindows.length > 0
+        ? Math.min(...relevantWindows.map((w) => w.startsAtMs))
+        : nowMs;
+    const maxEndMs =
+      relevantWindows.length > 0
+        ? Math.max(...relevantWindows.map((w) => w.endsAtMs))
+        : nowMs + safeMatchDurationMs;
+
+    const overtimeAllOpen = nowMs >= maxEndMs;
+    let simClockMs = overtimeAllOpen ? nowMs : Math.max(nowMs, minStartMs);
+
+    interface SimCourtEvent {
+      kind: 'finish' | 'open';
+      court: number;
+      timeMs: number;
+      playerIds: string[];
+    }
+
+    const events: SimCourtEvent[] = [];
+    const idleCourts: number[] = [];
+
+    for (let c = 1; c <= effectiveCourts; c++) {
+      const liveMatch = baseHistory.occupiedCourts.get(c);
+      if (liveMatch) {
+        const expectedEnd =
+          (liveMatch.startedAt ?? simClockMs) + safeMatchDurationMs;
+        events.push({
+          kind: 'finish',
+          court: c,
+          timeMs: Math.max(simClockMs + 60_000, expectedEnd),
+          playerIds: getMatchPlayerIds(liveMatch),
+        });
+        continue;
+      }
+
+      const w = windowMap.get(c);
+      if (overtimeAllOpen || !w || (simClockMs >= w.startsAtMs && simClockMs < w.endsAtMs)) {
+        idleCourts.push(c);
+      } else if (simClockMs < w.startsAtMs) {
+        events.push({
+          kind: 'open',
+          court: c,
+          timeMs: w.startsAtMs,
+          playerIds: [],
+        });
+      }
+    }
+    idleCourts.sort((a, b) => a - b);
+
+    let waveRound = lockedMaxRound;
+    let overtimeReopened = overtimeAllOpen;
+
+    while (drafts.length < targetCount) {
+      if (
+        params.maxRounds !== undefined &&
+        waveRound >= lockedMaxRound + params.maxRounds
+      ) {
+        break;
+      }
+
+      if (idleCourts.length > 0) {
+        const nextWaveRound = waveRound + 1;
+        const remainingIdle: number[] = [];
+        let assignedInWave = 0;
+
+        for (const court of idleCourts) {
+          if (drafts.length >= targetCount) {
+            remainingIdle.push(court);
+            continue;
+          }
+          const freePlayers = players.filter((p) => !simBusyIds.has(p.id));
+          const picked = selectMatchForPool(freePlayers, isFirstSlot);
+          if (!picked) {
+            remainingIdle.push(court);
+            continue;
+          }
+
+          commitSimulatedMatch(picked);
+          pushDraft(court, picked, nextWaveRound);
+          events.push({
+            kind: 'finish',
+            court,
+            timeMs: simClockMs + safeMatchDurationMs,
+            playerIds: [...picked.teamA.playerIds, ...picked.teamB.playerIds],
+          });
+          isFirstSlot = false;
+          assignedInWave += 1;
+        }
+
+        idleCourts.splice(0, idleCourts.length, ...remainingIdle);
+        if (assignedInWave > 0) {
+          waveRound = nextWaveRound;
+          if (drafts.length >= targetCount) break;
+          if (
+            params.maxRounds !== undefined &&
+            waveRound >= lockedMaxRound + params.maxRounds
+          ) {
+            break;
+          }
+          // If more idle courts remain but players weren't available, fall through to advance clock
+          if (events.length === 0) break;
+        } else if (events.length === 0) {
+          break;
+        }
+      }
+
+      if (events.length === 0) {
+        if (!overtimeReopened) {
+          overtimeReopened = true;
+          for (let c = 1; c <= effectiveCourts; c++) {
+            if (!idleCourts.includes(c)) idleCourts.push(c);
+          }
+          idleCourts.sort((a, b) => a - b);
+          continue;
+        }
+        break;
+      }
+
+      events.sort((a, b) => {
+        if (a.timeMs !== b.timeMs) return a.timeMs - b.timeMs;
+        if (a.kind !== b.kind) return a.kind === 'finish' ? -1 : 1;
+        return a.court - b.court;
+      });
+
+      const nextTime = events[0].timeMs;
+      simClockMs = Math.max(simClockMs, nextTime);
+      if (simClockMs >= maxEndMs) {
+        overtimeReopened = true;
+      }
+
+      while (events.length > 0 && events[0].timeMs <= simClockMs) {
+        const ev = events.shift()!;
+        if (ev.kind === 'finish') {
+          for (const pid of ev.playerIds) {
+            simBusyIds.delete(pid);
+          }
+          const w = windowMap.get(ev.court);
+          if (
+            overtimeReopened ||
+            !w ||
+            simClockMs < w.endsAtMs
+          ) {
+            if (!idleCourts.includes(ev.court)) {
+              idleCourts.push(ev.court);
+            }
+          }
+        } else {
+          if (!idleCourts.includes(ev.court)) {
+            idleCourts.push(ev.court);
+          }
+        }
+      }
+      idleCourts.sort((a, b) => a - b);
+    }
+
+    return drafts;
+  }
 
   // Step 1: Immediately assign conflict-free matches to currently open courts
   const openCourts = getAvailableCourts(
@@ -792,10 +1233,15 @@ export type CompleteOopAction =
  */
 export function evaluateOopAfterComplete(
   updatedMatches: readonly Match[],
-  courtsCount: number
+  courtsCount: number,
+  courtSchedule?: CourtScheduleContext
 ): CompleteOopAction {
   const history = buildScheduleHistory(updatedMatches);
-  const openCourts = getAvailableCourts(courtsCount, history.occupiedCourts);
+  const openCourts = getOpenCourtsForSchedule(
+    courtsCount,
+    history.occupiedCourts,
+    courtSchedule
+  );
   if (openCourts.length === 0) return { type: 'noop' };
 
   const scheduledAuto = updatedMatches

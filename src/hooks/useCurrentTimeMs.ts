@@ -9,7 +9,7 @@ import type { Meet } from '../types';
 export function useCurrentTimeMs(
   meets: Array<
     Pick<Meet, 'status' | 'startsAtMs'> &
-      Partial<Pick<Meet, 'date' | 'startHour'>>
+      Partial<Pick<Meet, 'date' | 'startHour' | 'courtBookings'>>
   > = []
 ): number {
   const [nowMs, setNowMs] = useState(() => Date.now());
