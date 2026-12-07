@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
   canDeleteGuest,
+  canDeleteOrAssignCoHosts,
   canDeleteUserProfile,
   canLinkGuestToAnyUser,
   canLinkGuestToSelf,
   canManageMeet,
   canManageMeetMatches,
+  canRenameGuest,
   canSelfJoinOrLeaveMeet,
   canStartAndScoreMatch,
   canUnlinkGuest,
+  isMeetCoHost,
   isMeetHost,
   isMeetMember,
   isMeetRosterLocked,
@@ -139,5 +142,31 @@ describe('super admin permissions', () => {
     expect(canDeleteUserProfile('andy-uid', superAdminUid)).toBe(true);
     expect(canDeleteUserProfile(superAdminUid, superAdminUid)).toBe(false);
     expect(canDeleteUserProfile('budi-uid', 'andy-uid')).toBe(false);
+  });
+});
+
+describe('co-host and guest rename permissions', () => {
+  const meetWithCoHost = {
+    hostId: 'andy-uid',
+    coHostIds: ['citra-uid'],
+    participantUids: ['andy-uid', 'budi-uid', 'citra-uid'],
+  };
+
+  it('grants co-host match and meet management rights without allowing meet deletion or co-host assignment', () => {
+    expect(isMeetCoHost(meetWithCoHost, 'citra-uid')).toBe(true);
+    expect(isMeetCoHost(meetWithCoHost, 'budi-uid')).toBe(false);
+    expect(canManageMeet(meetWithCoHost, 'citra-uid')).toBe(true);
+    expect(canManageMeetMatches(meetWithCoHost, 'citra-uid')).toBe(true);
+    expect(canStartAndScoreMatch(meetWithCoHost, 'citra-uid')).toBe(true);
+    expect(canDeleteOrAssignCoHosts(meetWithCoHost, 'citra-uid')).toBe(false);
+    expect(canDeleteOrAssignCoHosts(meetWithCoHost, 'andy-uid')).toBe(true);
+  });
+
+  it('allows guest creator or super admin to rename a guest', () => {
+    const guest = { createdBy: 'andy-uid' };
+    expect(canRenameGuest(guest, 'andy-uid')).toBe(true);
+    expect(canRenameGuest(guest, '6Y5diCvRaRWB4Kujtk656B1J7hE3')).toBe(true);
+    expect(canRenameGuest(guest, 'budi-uid')).toBe(false);
+    expect(canRenameGuest(null, 'andy-uid')).toBe(false);
   });
 });

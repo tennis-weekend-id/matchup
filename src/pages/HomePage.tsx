@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Calendar,
   Clock,
@@ -13,7 +13,7 @@ import { BrandLogo } from '../components/BrandLogo';
 import { InstallBanner } from '../components/InstallBanner';
 import { MeetSearchAndDateFilter } from '../components/MeetSearchAndDateFilter';
 import { SportBadge } from '../components/SportBadge';
-import { ThemeToggleButton } from '../components/ThemeToggleButton';
+import { useAppData } from '../contexts/AppDataContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useChatReads } from '../contexts/ChatReadsContext';
 import { useCurrentTimeMs } from '../hooks/useCurrentTimeMs';
@@ -26,7 +26,6 @@ import {
   sortActiveMeets,
 } from '../lib/meetStatus';
 import { isMeetRosterLocked } from '../lib/permissions';
-import { subscribeGuests } from '../lib/playerService';
 import {
   SPORTS,
   SPORT_META,
@@ -34,10 +33,11 @@ import {
   formatTimeRange,
   getScoringPreset,
 } from '../lib/sports';
-import type { GuestPlayer, Meet, Sport } from '../types';
+import type { Meet, Sport } from '../types';
 
 export function HomePage() {
   const { user, profile } = useAuth();
+  const { guests } = useAppData();
   const { meets, meetsLoading, meetsError, isMeetUnread } = useChatReads();
   const [actionError, setActionError] = useState<string | null>(null);
   const [meetTab, setMeetTab] = useState<'active' | 'completed'>('active');
@@ -46,13 +46,8 @@ export function HomePage() {
   const [search, setSearch] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
-  const [guests, setGuests] = useState<GuestPlayer[]>([]);
   const [busyMeetId, setBusyMeetId] = useState<string | null>(null);
   const nowMs = useCurrentTimeMs(meets);
-
-  useEffect(() => {
-    return subscribeGuests(setGuests, () => {});
-  }, []);
 
   const linkedGuestIds = useMemo(() => {
     if (!user?.uid) return new Set<string>();
@@ -209,7 +204,6 @@ export function HomePage() {
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <ThemeToggleButton />
           <Link
             to="/create"
             className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700"

@@ -521,6 +521,29 @@ export function evaluateMatchScore(
         error: `Each ${preset.unitLabel.toLowerCase()} must have a winner (no tied ${preset.unitLabel.toLowerCase()}s).`,
       };
     }
+    if (
+      presetId === 'tt_single_11' ||
+      presetId === 'tt_bo3_11' ||
+      presetId === 'tt_bo5_11'
+    ) {
+      const high = Math.max(s.a, s.b);
+      const diff = Math.abs(s.a - s.b);
+      if (high < 11) {
+        return {
+          valid: false,
+          error: 'Table Tennis game winner must reach at least 11 points.',
+        };
+      }
+      if (diff < 2 || (high > 11 && diff !== 2)) {
+        return {
+          valid: false,
+          error:
+            high > 11
+              ? 'Deuce games in Table Tennis must end with a 2-point lead (e.g. 12-10, 14-12).'
+              : 'Table Tennis games must be won by at least 2 points (e.g. 11-9).',
+        };
+      }
+    }
     if (s.a > s.b) teamASetsWon += 1;
     else teamBSetsWon += 1;
 
@@ -554,6 +577,65 @@ export function evaluateMatchScore(
       winner: teamASetsWon > teamBSetsWon ? 'A' : 'B',
     },
   };
+}
+
+/**
+ * Returns a non-blocking soft warning if an otherwise valid score looks unusual
+ * for the selected scoring preset (e.g. Padel Americano total != target points).
+ */
+export function getScoreWarning(
+  presetId: ScoringPresetId | string,
+  sets: SetScore[],
+  options?: { padelTargetPoints?: number }
+): string | null {
+  if (sets.length === 0) return null;
+  const first = sets[0];
+  if (first.a === 0 && first.b === 0) return null;
+
+  if (presetId === 'pad_americano') {
+    const target = options?.padelTargetPoints ?? 24;
+    const total = first.a + first.b;
+    if (total !== target) {
+      return `Combined points = ${total} (meet target is ${target}). Double-check before saving.`;
+    }
+    return null;
+  }
+
+  if (presetId === 'ten_total_5') {
+    const total = first.a + first.b;
+    if (total !== 5) {
+      return `Total games = ${total} (expected 5 games total, e.g. 3-2 or 4-1).`;
+    }
+    return null;
+  }
+
+  if (presetId === 'ten_club_4') {
+    const high = Math.max(first.a, first.b);
+    if (high !== 4) {
+      return `Game to 4 usually ends with the winner at 4 games.`;
+    }
+    return null;
+  }
+
+  if (
+    presetId === 'ten_set_6' ||
+    presetId === 'pad_set_6' ||
+    presetId === 'pad_bo3_6'
+  ) {
+    for (const s of sets) {
+      if (s.a === 0 && s.b === 0) continue;
+      const high = Math.max(s.a, s.b);
+      const low = Math.min(s.a, s.b);
+      const isStandard =
+        (high === 6 && low <= 4) ||
+        (high === 7 && (low === 5 || low === 6));
+      if (!isStandard) {
+        return `Score ${s.a}-${s.b} is outside standard 6-game set endings (6-0..6-4, 7-5, 7-6).`;
+      }
+    }
+  }
+
+  return null;
 }
 
 export function formatScoreSummary(score: MatchScore): string {

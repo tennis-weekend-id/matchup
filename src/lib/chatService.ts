@@ -14,7 +14,7 @@ import { db } from './firebase';
 import { encodeChatPhoto, type EncodedChatPhoto } from './imageUpload';
 import type { ChatMessage, ChatPhotoQuality, Meet } from '../types';
 
-export const DEFAULT_CHAT_PAGE_SIZE = 40;
+export const DEFAULT_CHAT_PAGE_SIZE = 20;
 const LOCAL_READS_PREFIX = 'matchup_chat_reads_v1_';
 
 function getLocalStorageKey(uid: string): string {

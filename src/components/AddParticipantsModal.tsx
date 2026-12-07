@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type SubmitEvent } from 'react';
+import { useMemo, useState, type SubmitEvent } from 'react';
 import {
   Check,
   Search,
@@ -7,6 +7,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { useAppData } from '../contexts/AppDataContext';
 import {
   buildGuestId,
   buildPlayerDirectory,
@@ -18,12 +19,8 @@ import {
   splitRoster,
   type ParticipantInput,
 } from '../lib/meetService';
-import {
-  createOrGetGuest,
-  subscribeGuests,
-  subscribeRegisteredUsers,
-} from '../lib/playerService';
-import type { GuestPlayer, Meet, PlayerDirectoryEntry, UserProfile } from '../types';
+import { createOrGetGuest } from '../lib/playerService';
+import type { Meet, PlayerDirectoryEntry } from '../types';
 
 type PickerFilter = 'all' | 'registered' | 'guests';
 
@@ -46,9 +43,9 @@ export function AddParticipantsModal({
   currentUserId: string;
   onClose: () => void;
 }) {
-  const [users, setUsers] = useState<UserProfile[]>([]);
-  const [guests, setGuests] = useState<GuestPlayer[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { users, guests, loadingUsers, loadingGuests, directoryError } =
+    useAppData();
+  const loading = loadingUsers && loadingGuests;
   const [filter, setFilter] = useState<PickerFilter>('registered');
   const [search, setSearch] = useState('');
   const [newGuestName, setNewGuestName] = useState('');
@@ -58,50 +55,8 @@ export function AddParticipantsModal({
   const [creatingGuest, setCreatingGuest] = useState(false);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let loadedUsers = false;
-    let loadedGuests = false;
-    const markDone = () => {
-      if (loadedUsers || loadedGuests) setLoading(false);
-    };
-
-    const unsubUsers = subscribeRegisteredUsers(
-      (list) => {
-        setUsers(list);
-        loadedUsers = true;
-        markDone();
-      },
-      (err) => {
-        setError(err.message);
-        loadedUsers = true;
-        markDone();
-      }
-    );
-
-    const unsubGuests = subscribeGuests(
-      (list) => {
-        setGuests(list);
-        loadedGuests = true;
-        markDone();
-      },
-      (err) => {
-        setError(
-          err.message.includes('permission')
-            ? 'Guest list unavailable until firestore.rules is deployed. You can still select registered players.'
-            : err.message
-        );
-        loadedGuests = true;
-        markDone();
-      }
-    );
-
-    return () => {
-      unsubUsers();
-      unsubGuests();
-    };
-  }, []);
+  const [localError, setError] = useState<string | null>(null);
+  const error = localError ?? directoryError;
 
   const { joined, waitlist } = useMemo(() => splitRoster(meet), [meet]);
 

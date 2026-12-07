@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -6,6 +6,7 @@ import {
   ChevronUp,
   ClipboardEdit,
   Lock,
+  Minus,
   Play,
   Plus,
   SkipForward,
@@ -25,9 +26,26 @@ import {
   formatScoreSummary,
   getCourtDisplayLabel,
   getDefaultPresetForSport,
+  getScoreWarning,
   getScoringPreset,
 } from '../lib/sports';
 import type { CourtBooking, Match, MatchScore, SetScore } from '../types';
+
+interface DraftSetScore {
+  a: string;
+  b: string;
+}
+
+function toDraftSets(sets: SetScore[]): DraftSetScore[] {
+  return sets.map((s) => ({ a: String(s.a), b: String(s.b) }));
+}
+
+function toNumericSets(drafts: DraftSetScore[]): SetScore[] {
+  return drafts.map((d) => ({
+    a: d.a === '' ? 0 : Math.min(99, Math.max(0, Number(d.a) || 0)),
+    b: d.b === '' ? 0 : Math.min(99, Math.max(0, Number(d.b) || 0)),
+  }));
+}
 
 function createInitialSets(match: Match): SetScore[] {
   if (match.score?.sets && match.score.sets.length > 0) {
@@ -50,6 +68,7 @@ export function MatchCard({
   conflicts,
   availableCourts,
   courtBookings,
+  padelTargetPoints,
   compactScoreEntry = false,
   actionBusy = false,
   canMoveUp = false,
@@ -70,6 +89,7 @@ export function MatchCard({
   conflicts?: MatchConflictInfo;
   availableCourts?: number[];
   courtBookings?: readonly CourtBooking[];
+  padelTargetPoints?: number;
   compactScoreEntry?: boolean;
   actionBusy?: boolean;
   canMoveUp?: boolean;
@@ -85,7 +105,9 @@ export function MatchCard({
   const preset =
     getScoringPreset(match.scoringPresetId) ??
     getScoringPreset(getDefaultPresetForSport(match.sport))!;
-  const [sets, setSets] = useState<SetScore[]>(() => createInitialSets(match));
+  const [draftSets, setDraftSets] = useState<DraftSetScore[]>(() =>
+    toDraftSets(createInitialSets(match))
+  );
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [scoreExpanded, setScoreExpanded] = useState<boolean>(
@@ -101,7 +123,7 @@ export function MatchCard({
   const [selectedCourt, setSelectedCourt] = useState<number>(preferredStartCourt);
 
   useEffect(() => {
-    setSets(createInitialSets(match));
+    setDraftSets(toDraftSets(createInitialSets(match)));
     setError(null);
   }, [match.id, match.status, match.updatedAt]);
 
@@ -114,6 +136,15 @@ export function MatchCard({
       setScoreExpanded(true);
     }
   }, [match.status, compactScoreEntry]);
+
+  const numericSets = useMemo(() => toNumericSets(draftSets), [draftSets]);
+  const scoreWarning = useMemo(
+    () =>
+      getScoreWarning(match.scoringPresetId, numericSets, {
+        padelTargetPoints,
+      }),
+    [match.scoringPresetId, numericSets, padelTargetPoints]
+  );
 
   const isCompleted = match.status === 'completed';
   const isInProgress = match.status === 'in_progress';
@@ -131,24 +162,51 @@ export function MatchCard({
 
   function updateSetValue(index: number, side: 'a' | 'b', raw: string) {
     const cleaned = raw.replace(/\D/g, '');
-    const num = cleaned === '' ? 0 : Math.min(99, Number(cleaned));
-    setSets((prev) =>
-      prev.map((s, idx) => (idx === index ? { ...s, [side]: num } : s))
+    const nextVal =
+      cleaned === '' ? '' : String(Math.min(99, Number(cleaned)));
+    setDraftSets((prev) =>
+      prev.map((s, idx) => (idx === index ? { ...s, [side]: nextVal } : s))
     );
     setError(null);
   }
 
+  function normalizeSetOnBlur(index: number, side: 'a' | 'b') {
+    setDraftSets((prev) =>
+      prev.map((s, idx) =>
+        idx === index && s[side] === '' ? { ...s, [side]: '0' } : s
+      )
+    );
+  }
+
+  function stepSetValue(index: number, side: 'a' | 'b', delta: number) {
+    setDraftSets((prev) =>
+      prev.map((s, idx) => {
+        if (idx !== index) return s;
+        const curr = s[side] === '' ? 0 : Number(s[side]) || 0;
+        const next = Math.min(99, Math.max(0, curr + delta));
+        return { ...s, [side]: String(next) };
+      })
+    );
+    setError(null);
+  }
+
+  function applyQuickScore(a: number, b: number) {
+    setDraftSets([{ a: String(a), b: String(b) }]);
+    setError(null);
+  }
+
   function addSetRow() {
-    if (sets.length >= preset.maxSets) return;
-    setSets((prev) => [...prev, { a: 0, b: 0 }]);
+    if (draftSets.length >= preset.maxSets) return;
+    setDraftSets((prev) => [...prev, { a: '0', b: '0' }]);
   }
 
   function removeLastSetRow() {
-    if (sets.length <= 1) return;
-    setSets((prev) => prev.slice(0, -1));
+    if (draftSets.length <= 1) return;
+    setDraftSets((prev) => prev.slice(0, -1));
   }
 
   async function handleSaveScore() {
+    const sets = toNumericSets(draftSets);
     const result = evaluateMatchScore(match.scoringPresetId, sets);
     if (!result.valid || !result.score) {
       setError(result.error ?? 'Invalid score.');
@@ -183,6 +241,15 @@ export function MatchCard({
   }
 
   async function handleDelete() {
+    if (
+      !window.confirm(
+        `Delete this match (${match.teamA.playerNames.join(
+          ' & '
+        )} vs ${match.teamB.playerNames.join(' & ')})?`
+      )
+    ) {
+      return;
+    }
     setSaving(true);
     try {
       await deleteMatch(match.id);
@@ -471,55 +538,166 @@ export function MatchCard({
           <div className="mt-3 space-y-2.5">
             {canOperate ? (
               <>
-                <div className="space-y-1.5">
-                  {sets.map((s, idx) => (
+                <div className="space-y-2">
+                  {draftSets.map((s, idx) => (
                     <div
                       key={idx}
-                      className="grid grid-cols-[4.5rem_minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2"
+                      className="grid grid-cols-[3.5rem_minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5"
                     >
                       <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                         {preset.mode === 'total'
                           ? preset.unitLabel
                           : `${preset.unitLabel} ${idx + 1}`}
                       </span>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        pattern="[0-9]*"
-                        aria-label={`Team A ${preset.unitLabel} ${idx + 1}`}
-                        value={s.a}
-                        onChange={(e) => updateSetValue(idx, 'a', e.target.value)}
-                        className="h-11 w-full rounded-xl border border-slate-300 bg-white px-2 text-center text-base font-bold text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:ring-emerald-900/60"
-                      />
+                      <div className="flex items-center overflow-hidden rounded-xl border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-800">
+                        <button
+                          type="button"
+                          onClick={() => stepSetValue(idx, 'a', -1)}
+                          aria-label={`Decrease Team A ${preset.unitLabel} ${idx + 1}`}
+                          className="flex h-10 w-8 shrink-0 items-center justify-center text-slate-500 hover:bg-slate-100 active:bg-slate-200 dark:text-slate-400 dark:hover:bg-slate-700"
+                        >
+                          <Minus className="h-3.5 w-3.5" />
+                        </button>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          pattern="[0-9]*"
+                          aria-label={`Team A ${preset.unitLabel} ${idx + 1}`}
+                          value={s.a}
+                          onFocus={(e) => e.target.select()}
+                          onBlur={() => normalizeSetOnBlur(idx, 'a')}
+                          onChange={(e) => updateSetValue(idx, 'a', e.target.value)}
+                          className="h-10 min-w-0 flex-1 bg-transparent px-1 text-center text-base font-bold text-slate-900 focus:outline-none dark:text-slate-100"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => stepSetValue(idx, 'a', 1)}
+                          aria-label={`Increase Team A ${preset.unitLabel} ${idx + 1}`}
+                          className="flex h-10 w-8 shrink-0 items-center justify-center text-slate-500 hover:bg-slate-100 active:bg-slate-200 dark:text-slate-400 dark:hover:bg-slate-700"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                       <span className="text-xs font-bold text-slate-400 dark:text-slate-500">:</span>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        pattern="[0-9]*"
-                        aria-label={`Team B ${preset.unitLabel} ${idx + 1}`}
-                        value={s.b}
-                        onChange={(e) => updateSetValue(idx, 'b', e.target.value)}
-                        className="h-11 w-full rounded-xl border border-slate-300 bg-white px-2 text-center text-base font-bold text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:ring-emerald-900/60"
-                      />
+                      <div className="flex items-center overflow-hidden rounded-xl border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-800">
+                        <button
+                          type="button"
+                          onClick={() => stepSetValue(idx, 'b', -1)}
+                          aria-label={`Decrease Team B ${preset.unitLabel} ${idx + 1}`}
+                          className="flex h-10 w-8 shrink-0 items-center justify-center text-slate-500 hover:bg-slate-100 active:bg-slate-200 dark:text-slate-400 dark:hover:bg-slate-700"
+                        >
+                          <Minus className="h-3.5 w-3.5" />
+                        </button>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          pattern="[0-9]*"
+                          aria-label={`Team B ${preset.unitLabel} ${idx + 1}`}
+                          value={s.b}
+                          onFocus={(e) => e.target.select()}
+                          onBlur={() => normalizeSetOnBlur(idx, 'b')}
+                          onChange={(e) => updateSetValue(idx, 'b', e.target.value)}
+                          className="h-10 min-w-0 flex-1 bg-transparent px-1 text-center text-base font-bold text-slate-900 focus:outline-none dark:text-slate-100"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => stepSetValue(idx, 'b', 1)}
+                          aria-label={`Increase Team B ${preset.unitLabel} ${idx + 1}`}
+                          className="flex h-10 w-8 shrink-0 items-center justify-center text-slate-500 hover:bg-slate-100 active:bg-slate-200 dark:text-slate-400 dark:hover:bg-slate-700"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
 
+                {/* Quick-score chips for common presets */}
+                {match.scoringPresetId === 'ten_club_4' && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        [4, 0],
+                        [4, 1],
+                        [4, 2],
+                        [4, 3],
+                        [3, 4],
+                        [2, 4],
+                        [1, 4],
+                        [0, 4],
+                      ] as const
+                    ).map(([a, b]) => (
+                      <button
+                        key={`${a}-${b}`}
+                        type="button"
+                        onClick={() => applyQuickScore(a, b)}
+                        className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                      >
+                        {a}-{b}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {match.scoringPresetId === 'ten_total_5' && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        [5, 0],
+                        [4, 1],
+                        [3, 2],
+                        [2, 3],
+                        [1, 4],
+                        [0, 5],
+                      ] as const
+                    ).map(([a, b]) => (
+                      <button
+                        key={`${a}-${b}`}
+                        type="button"
+                        onClick={() => applyQuickScore(a, b)}
+                        className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                      >
+                        {a}-{b}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {match.scoringPresetId === 'pad_americano' &&
+                  (() => {
+                    const target = padelTargetPoints ?? 24;
+                    const aVal = numericSets[0]?.a ?? 0;
+                    const bVal = numericSets[0]?.b ?? 0;
+                    const rem = target - aVal;
+                    if (aVal > 0 && aVal <= target && bVal !== rem) {
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => applyQuickScore(aVal, rem)}
+                          className="rounded-lg border border-cyan-200 bg-cyan-50 px-2.5 py-1 text-[11px] font-bold text-cyan-800 hover:bg-cyan-100 dark:border-cyan-800 dark:bg-cyan-950/60 dark:text-cyan-300"
+                        >
+                          Fill Team B = {rem} (of {target} pts)
+                        </button>
+                      );
+                    }
+                    return null;
+                  })()}
+
                 {preset.mode === 'sets' && preset.maxSets > 1 && (
                   <div className="flex items-center justify-between gap-2 text-xs">
-                    {sets.length < preset.maxSets ? (
+                    {draftSets.length < preset.maxSets ? (
                       <button
                         type="button"
                         onClick={addSetRow}
                         className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:text-emerald-800 dark:text-emerald-400 dark:hover:text-emerald-300"
                       >
                         <Plus className="h-3.5 w-3.5" />
-                        Add {preset.unitLabel} {sets.length + 1}
+                        Add {preset.unitLabel} {draftSets.length + 1}
                       </button>
                     ) : (
                       <span />
                     )}
-                    {sets.length > 1 && (
+                    {draftSets.length > 1 && (
                       <button
                         type="button"
                         onClick={removeLastSetRow}
@@ -529,6 +707,12 @@ export function MatchCard({
                       </button>
                     )}
                   </div>
+                )}
+
+                {scoreWarning && !error && (
+                  <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-300">
+                    {scoreWarning}
+                  </p>
                 )}
 
                 {error && (

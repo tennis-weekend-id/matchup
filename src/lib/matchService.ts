@@ -11,6 +11,7 @@ import {
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
+import { commitBatchOperations, type BatchOperation } from './batchUtils';
 import { db } from './firebase';
 import type { GeneratedMatchDraft } from './matchGenerator';
 import { getMatchOrder } from './scheduleEngine';
@@ -111,7 +112,7 @@ export async function saveGeneratedMatches(
   if (drafts.length === 0) return;
 
   const firestore = db;
-  const batch = writeBatch(firestore);
+  const ops: BatchOperation[] = [];
   const now = Date.now();
   const baseOrder = options?.orderOffset ?? 0;
 
@@ -123,7 +124,7 @@ export async function saveGeneratedMatches(
       const data = d.data() as Match;
       // Preserve both completed AND currently in_progress matches
       if (data.status === 'scheduled') {
-        batch.delete(d.ref);
+        ops.push((batch) => batch.delete(d.ref));
       }
     });
   }
@@ -149,17 +150,20 @@ export async function saveGeneratedMatches(
       createdAt: now,
       updatedAt: now,
     };
-    batch.set(newRef, payload);
+    ops.push((batch) => batch.set(newRef, payload));
   });
 
   if (options?.scheduleConfig) {
-    batch.update(doc(firestore, 'meets', meet.id), {
-      scheduleConfig: sanitizeScheduleConfig(options.scheduleConfig, meet.sport),
-      updatedAt: now,
-    });
+    const config = sanitizeScheduleConfig(options.scheduleConfig, meet.sport);
+    ops.push((batch) =>
+      batch.update(doc(firestore, 'meets', meet.id), {
+        scheduleConfig: config,
+        updatedAt: now,
+      })
+    );
   }
 
-  await batch.commit();
+  await commitBatchOperations(firestore, ops);
 }
 
 export async function createManualMatch(
@@ -264,7 +268,7 @@ export async function applyRecalculatedOop(
 ): Promise<void> {
   if (!db) throw new Error('Firestore is not configured.');
   const firestore = db;
-  const batch = writeBatch(firestore);
+  const ops: BatchOperation[] = [];
   const now = Date.now();
 
   const sortedExisting = [...existingAutoScheduled].sort(
@@ -275,16 +279,18 @@ export async function applyRecalculatedOop(
   for (let i = 0; i < overlap; i++) {
     const existing = sortedExisting[i];
     const draft = drafts[i];
-    batch.update(doc(firestore, 'matches', existing.id), {
-      round: draft.round,
-      court: draft.court,
-      order: draft.order ?? getMatchOrder(existing),
-      format: draft.format,
-      generationMode: draft.generationMode,
-      teamA: draft.teamA,
-      teamB: draft.teamB,
-      updatedAt: now,
-    });
+    ops.push((batch) =>
+      batch.update(doc(firestore, 'matches', existing.id), {
+        round: draft.round,
+        court: draft.court,
+        order: draft.order ?? getMatchOrder(existing),
+        format: draft.format,
+        generationMode: draft.generationMode,
+        teamA: draft.teamA,
+        teamB: draft.teamB,
+        updatedAt: now,
+      })
+    );
   }
 
   for (let i = overlap; i < drafts.length; i++) {
@@ -309,14 +315,15 @@ export async function applyRecalculatedOop(
       createdAt: now,
       updatedAt: now,
     };
-    batch.set(newRef, payload);
+    ops.push((batch) => batch.set(newRef, payload));
   }
 
   for (let i = overlap; i < sortedExisting.length; i++) {
-    batch.delete(doc(firestore, 'matches', sortedExisting[i].id));
+    const deleteId = sortedExisting[i].id;
+    ops.push((batch) => batch.delete(doc(firestore, 'matches', deleteId)));
   }
 
-  await batch.commit();
+  await commitBatchOperations(firestore, ops);
 }
 
 export async function updateMeetScheduleConfig(

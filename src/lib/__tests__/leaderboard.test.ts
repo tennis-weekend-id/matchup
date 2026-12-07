@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { buildGuestId, buildGuestLinkMap } from '../guestIdentity';
+import {
+  buildGuestId,
+  buildGuestLinkMap,
+  buildGuestNameMap,
+} from '../guestIdentity';
 import {
   computeLeaderboard,
+  computePlayerDetailStats,
   filterMatchesBySeason,
+  getAvailableSeasonYears,
   getCurrentSeasonYear,
   getMatchFormat,
 } from '../leaderboard';
@@ -297,5 +303,54 @@ describe('computeLeaderboard', () => {
     expect(u4Doubles?.mp).toBe(2);
     expect(u4Doubles?.wins).toBe(2);
     expect(u4Doubles?.winRate).toBe(100);
+  });
+
+  it('discovers available season years, reflects renamed guest names, and computes player detail stats', () => {
+    const guestId = buildGuestId('Bdui');
+    const guestNames = buildGuestNameMap([
+      { id: guestId, displayName: 'Budi Santoso' },
+    ]);
+
+    const m1 = makeMatch(
+      'm1',
+      'padel',
+      [guestId, 'u2'],
+      ['u3', 'u4'],
+      6,
+      3,
+      'A'
+    );
+    m1.teamA.playerNames = ['Bdui', 'Rina'];
+    m1.completedAt = Date.UTC(2025, 5, 1);
+
+    const m2 = makeMatch(
+      'm2',
+      'tennis',
+      [guestId],
+      ['u3'],
+      4,
+      6,
+      'B'
+    );
+    m2.teamA.playerNames = ['Bdui'];
+    m2.completedAt = Date.UTC(2026, 2, 1);
+
+    const seasons = getAvailableSeasonYears([m1, m2], undefined, 2026);
+    expect(seasons).toEqual([2026, 2025]);
+
+    const rows = computeLeaderboard([m1, m2], 'all', { guestNames });
+    const budiRow = rows.find((r) => r.playerId === guestId);
+    expect(budiRow?.displayName).toBe('Budi Santoso');
+
+    const detail = computePlayerDetailStats(guestId, [m1, m2], { guestNames });
+    expect(detail.sportBreakdown).toHaveLength(2);
+    expect(detail.topPartners[0]).toEqual({
+      partnerId: 'u2',
+      partnerName: 'Rina',
+      mp: 1,
+      wins: 1,
+      winRate: 100,
+    });
+    expect(detail.recentMatches[0].matchId).toBe('m2');
   });
 });

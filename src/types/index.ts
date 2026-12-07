@@ -98,6 +98,7 @@ export interface Meet {
   courtBookings?: CourtBooking[];
   hostId: string;
   hostName: string;
+  coHostIds?: string[];
   status: MeetStatus;
   participants: Participant[];
   participantUids: string[];

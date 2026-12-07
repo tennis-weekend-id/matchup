@@ -39,6 +39,22 @@ export function getMatchSeasonYear(
   return new Date(ts).getFullYear();
 }
 
+export function getAvailableSeasonYears(
+  matches: readonly Pick<Match, 'meetId' | 'completedAt' | 'createdAt' | 'status'>[],
+  meetDateById?: ReadonlyMap<string, string>,
+  currentYear: number = getCurrentSeasonYear()
+): number[] {
+  const years = new Set<number>([currentYear]);
+  for (const m of matches) {
+    if (m.status !== 'completed') continue;
+    const yr = getMatchSeasonYear(m, meetDateById);
+    if (Number.isInteger(yr) && yr >= 2000 && yr <= 2100) {
+      years.add(yr);
+    }
+  }
+  return Array.from(years).sort((a, b) => b - a);
+}
+
 export function filterMatchesBySeason(
   matches: Match[],
   seasonYear: number,
@@ -67,6 +83,7 @@ export function computeLeaderboard(
     formatFilter?: MatchFormat | 'all';
     includeWalkInGuests?: boolean;
     guestLinks?: ReadonlyMap<string, GuestLinkTarget>;
+    guestNames?: ReadonlyMap<string, string>;
     seasonYear?: number;
     meetDateById?: ReadonlyMap<string, string>;
   }
@@ -74,6 +91,7 @@ export function computeLeaderboard(
   const formatFilter = options?.formatFilter ?? 'all';
   const includeGuests = options?.includeWalkInGuests ?? true;
   const guestLinks = options?.guestLinks;
+  const guestNames = options?.guestNames;
   const seasonYear = options?.seasonYear;
   const meetDateById = options?.meetDateById;
   const statsMap = new Map<string, MutableStats>();
@@ -155,7 +173,12 @@ export function computeLeaderboard(
 
       playerIds.forEach((pid, idx) => {
         const rawName = playerNames[idx] || 'Player';
-        const resolved = resolveLeaderboardIdentity(pid, rawName, guestLinks);
+        const resolved = resolveLeaderboardIdentity(
+          pid,
+          rawName,
+          guestLinks,
+          guestNames
+        );
         if (!includeGuests && resolved.isWalkInGuest) return;
         if (seenInMatch.has(resolved.canonicalId)) return;
         seenInMatch.add(resolved.canonicalId);
@@ -164,7 +187,7 @@ export function computeLeaderboard(
           resolved.canonicalId,
           resolved.displayName,
           resolved.isWalkInGuest,
-          resolved.wasLinkedFromGuest
+          resolved.wasLinkedFromGuest || Boolean(guestNames?.has(pid))
         );
         entry.mp += 1;
         if (isWin) entry.wins += 1;
@@ -216,4 +239,186 @@ export function computeLeaderboard(
   });
 
   return rows;
+}
+
+export interface PlayerPartnerStat {
+  partnerId: string;
+  partnerName: string;
+  mp: number;
+  wins: number;
+  winRate: number;
+}
+
+export interface PlayerRecentMatchItem {
+  matchId: string;
+  meetId: string;
+  sport: Sport;
+  format: MatchFormat;
+  outcome: 'win' | 'loss' | 'draw';
+  scoreSummary: string;
+  partnerNames: string[];
+  opponentNames: string[];
+  timestamp: number;
+}
+
+export interface PlayerSportBreakdown {
+  sport: Sport;
+  mp: number;
+  wins: number;
+  losses: number;
+  draws: number;
+  diff: number;
+  winRate: number;
+}
+
+export interface PlayerDetailStats {
+  playerId: string;
+  sportBreakdown: PlayerSportBreakdown[];
+  topPartners: PlayerPartnerStat[];
+  recentMatches: PlayerRecentMatchItem[];
+}
+
+export function computePlayerDetailStats(
+  targetPlayerId: string,
+  matches: readonly Match[],
+  options?: {
+    sportFilter?: Sport | 'all';
+    formatFilter?: MatchFormat | 'all';
+    guestLinks?: ReadonlyMap<string, GuestLinkTarget>;
+    guestNames?: ReadonlyMap<string, string>;
+    seasonYear?: number;
+    meetDateById?: ReadonlyMap<string, string>;
+    maxRecent?: number;
+  }
+): PlayerDetailStats {
+  const sportFilter = options?.sportFilter ?? 'all';
+  const formatFilter = options?.formatFilter ?? 'all';
+  const guestLinks = options?.guestLinks;
+  const guestNames = options?.guestNames;
+  const seasonYear = options?.seasonYear;
+  const meetDateById = options?.meetDateById;
+  const maxRecent = options?.maxRecent ?? 15;
+
+  const sportMap = new Map<
+    Sport,
+    { mp: number; wins: number; losses: number; draws: number; diff: number }
+  >();
+  const partnerMap = new Map<
+    string,
+    { partnerId: string; partnerName: string; mp: number; wins: number }
+  >();
+  const recentMatches: PlayerRecentMatchItem[] = [];
+
+  for (const match of matches) {
+    if (match.status !== 'completed' || !match.score || !match.score.winner) {
+      continue;
+    }
+    if (sportFilter !== 'all' && match.sport !== sportFilter) continue;
+    const fmt = getMatchFormat(match);
+    if (formatFilter !== 'all' && fmt !== formatFilter) continue;
+    if (
+      seasonYear !== undefined &&
+      getMatchSeasonYear(match, meetDateById) !== seasonYear
+    ) {
+      continue;
+    }
+
+    const resolveSide = (ids: string[], names: string[]) =>
+      ids.map((id, idx) =>
+        resolveLeaderboardIdentity(
+          id,
+          names[idx] || 'Player',
+          guestLinks,
+          guestNames
+        )
+      );
+
+    const teamA = resolveSide(match.teamA.playerIds, match.teamA.playerNames);
+    const teamB = resolveSide(match.teamB.playerIds, match.teamB.playerNames);
+
+    const inA = teamA.some((p) => p.canonicalId === targetPlayerId);
+    const inB = teamB.some((p) => p.canonicalId === targetPlayerId);
+    if (!inA && !inB) continue;
+
+    const mySide: 'A' | 'B' = inA ? 'A' : 'B';
+    const myTeam = inA ? teamA : teamB;
+    const oppTeam = inA ? teamB : teamA;
+    const { winner, teamATotal, teamBTotal, sets } = match.score;
+    const outcome: 'win' | 'loss' | 'draw' =
+      winner === 'draw' ? 'draw' : winner === mySide ? 'win' : 'loss';
+    const scored = mySide === 'A' ? teamATotal : teamBTotal;
+    const conceded = mySide === 'A' ? teamBTotal : teamATotal;
+    const diff = scored - conceded;
+
+    const sp = sportMap.get(match.sport) ?? {
+      mp: 0,
+      wins: 0,
+      losses: 0,
+      draws: 0,
+      diff: 0,
+    };
+    sp.mp += 1;
+    if (outcome === 'win') sp.wins += 1;
+    else if (outcome === 'draw') sp.draws += 1;
+    else sp.losses += 1;
+    sp.diff += diff;
+    sportMap.set(match.sport, sp);
+
+    const partners = myTeam.filter((p) => p.canonicalId !== targetPlayerId);
+    for (const partner of partners) {
+      const existing = partnerMap.get(partner.canonicalId) ?? {
+        partnerId: partner.canonicalId,
+        partnerName: partner.displayName,
+        mp: 0,
+        wins: 0,
+      };
+      existing.mp += 1;
+      if (outcome === 'win') existing.wins += 1;
+      existing.partnerName = partner.displayName;
+      partnerMap.set(partner.canonicalId, existing);
+    }
+
+    const scoreSummary = sets
+      .map((s) => (mySide === 'A' ? `${s.a}-${s.b}` : `${s.b}-${s.a}`))
+      .join(', ');
+
+    recentMatches.push({
+      matchId: match.id,
+      meetId: match.meetId,
+      sport: match.sport,
+      format: fmt,
+      outcome,
+      scoreSummary,
+      partnerNames: partners.map((p) => p.displayName),
+      opponentNames: oppTeam.map((p) => p.displayName),
+      timestamp: match.completedAt ?? match.createdAt,
+    });
+  }
+
+  recentMatches.sort((a, b) => b.timestamp - a.timestamp);
+
+  const sportBreakdown: PlayerSportBreakdown[] = Array.from(
+    sportMap.entries()
+  )
+    .map(([sport, s]) => ({
+      sport,
+      ...s,
+      winRate: s.mp > 0 ? Number(((s.wins / s.mp) * 100).toFixed(1)) : 0,
+    }))
+    .sort((a, b) => b.mp - a.mp);
+
+  const topPartners: PlayerPartnerStat[] = Array.from(partnerMap.values())
+    .map((p) => ({
+      ...p,
+      winRate: p.mp > 0 ? Number(((p.wins / p.mp) * 100).toFixed(1)) : 0,
+    }))
+    .sort((a, b) => b.mp - a.mp || b.winRate - a.winRate)
+    .slice(0, 5);
+
+  return {
+    playerId: targetPlayerId,
+    sportBreakdown,
+    topPartners,
+    recentMatches: recentMatches.slice(0, maxRecent),
+  };
 }

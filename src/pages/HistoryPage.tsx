@@ -12,11 +12,10 @@ import {
 import { Link } from 'react-router-dom';
 import { MeetSearchAndDateFilter } from '../components/MeetSearchAndDateFilter';
 import { SportBadge } from '../components/SportBadge';
+import { useAppData } from '../contexts/AppDataContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useChatReads } from '../contexts/ChatReadsContext';
 import { useCurrentTimeMs } from '../hooks/useCurrentTimeMs';
-import { buildGuestLinkMap } from '../lib/guestIdentity';
-import { subscribeCompletedMatches } from '../lib/matchService';
 import { filterMeets } from '../lib/meetFilters';
 import { downloadMeetScorePdf } from '../lib/pdfExport';
 import {
@@ -27,23 +26,22 @@ import {
 import { splitRoster } from '../lib/meetService';
 import { getEffectiveMeetStatus } from '../lib/meetStatus';
 import {
-  subscribeGuests,
-  subscribeRegisteredUsers,
-} from '../lib/playerService';
-import {
   SPORTS,
   SPORT_META,
   formatTimeRange,
   getScoringPreset,
 } from '../lib/sports';
-import type { GuestPlayer, Match, Sport, UserProfile } from '../types';
+import type { Sport } from '../types';
 
 export function HistoryPage() {
   const { user } = useAuth();
+  const {
+    guests,
+    guestLinks,
+    completedMatches: matches,
+    ensureCompletedMatches,
+  } = useAppData();
   const { meets, meetsLoading, meetsError, isMeetUnread } = useChatReads();
-  const [matches, setMatches] = useState<Match[]>([]);
-  const [guests, setGuests] = useState<GuestPlayer[]>([]);
-  const [users, setUsers] = useState<UserProfile[]>([]);
   const [scope, setScope] = useState<'past' | 'all_joined'>('past');
   const [sportFilter, setSportFilter] = useState<Sport | 'all'>('all');
   const [search, setSearch] = useState('');
@@ -52,15 +50,8 @@ export function HistoryPage() {
   const nowMs = useCurrentTimeMs(meets);
 
   useEffect(() => {
-    const unsubMatches = subscribeCompletedMatches(setMatches, () => {});
-    const unsubGuests = subscribeGuests(setGuests, () => {});
-    const unsubUsers = subscribeRegisteredUsers(setUsers, () => {});
-    return () => {
-      unsubMatches();
-      unsubGuests();
-      unsubUsers();
-    };
-  }, []);
+    ensureCompletedMatches();
+  }, [ensureCompletedMatches]);
 
   const linkedGuestIds = useMemo(() => {
     if (!user?.uid) return new Set<string>();
@@ -68,11 +59,6 @@ export function HistoryPage() {
       guests.filter((g) => g.linkedUserId === user.uid).map((g) => g.id)
     );
   }, [guests, user?.uid]);
-
-  const guestLinks = useMemo(
-    () => buildGuestLinkMap(guests, users),
-    [guests, users]
-  );
 
   const joinedMeets = useMemo(() => {
     if (!user?.uid) return [];

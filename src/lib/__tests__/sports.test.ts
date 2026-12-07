@@ -13,6 +13,7 @@ import {
   getEstimatedMatchMinutes,
   getMaxGenerationCourts,
   getPresetsForSport,
+  getScoreWarning,
   getScoringPreset,
   getSelectableGenerationCourts,
 } from '../sports';
@@ -195,6 +196,37 @@ describe('evaluateMatchScore', () => {
     expect(res.score?.winner).toBe('draw');
     expect(res.score?.teamATotal).toBe(12);
     expect(res.score?.teamBTotal).toBe(12);
+  });
+
+  it('enforces Table Tennis 11-point and win-by-2 rules', () => {
+    expect(evaluateMatchScore('tt_single_11', [{ a: 11, b: 10 }]).valid).toBe(
+      false
+    );
+    expect(evaluateMatchScore('tt_single_11', [{ a: 8, b: 4 }]).valid).toBe(
+      false
+    );
+    expect(evaluateMatchScore('tt_single_11', [{ a: 14, b: 11 }]).valid).toBe(
+      false
+    );
+    expect(evaluateMatchScore('tt_single_11', [{ a: 12, b: 10 }]).valid).toBe(
+      true
+    );
+  });
+
+  it('produces helpful soft score warnings without blocking unusual scores', () => {
+    expect(
+      getScoreWarning('pad_americano', [{ a: 10, b: 12 }], {
+        padelTargetPoints: 24,
+      })
+    ).toContain('22');
+    expect(
+      getScoreWarning('pad_americano', [{ a: 14, b: 10 }], {
+        padelTargetPoints: 24,
+      })
+    ).toBeNull();
+    expect(getScoreWarning('ten_total_5', [{ a: 4, b: 2 }])).toContain('6');
+    expect(getScoreWarning('ten_total_5', [{ a: 3, b: 2 }])).toBeNull();
+    expect(getScoreWarning('ten_set_6', [{ a: 6, b: 4 }])).toBeNull();
   });
 });
 

@@ -1,58 +1,64 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Award, Filter } from 'lucide-react';
 import { LeaderboardTable } from '../components/LeaderboardTable';
+import { PlayerStatsModal } from '../components/PlayerStatsModal';
+import { useAppData } from '../contexts/AppDataContext';
 import { useChatReads } from '../contexts/ChatReadsContext';
-import { buildGuestLinkMap } from '../lib/guestIdentity';
 import {
   computeLeaderboard,
   filterMatchesBySeason,
+  getAvailableSeasonYears,
   getCurrentSeasonYear,
   getMatchFormat,
 } from '../lib/leaderboard';
-import { subscribeCompletedMatches } from '../lib/matchService';
-import {
-  subscribeGuests,
-  subscribeRegisteredUsers,
-} from '../lib/playerService';
 import { SPORTS, SPORT_META } from '../lib/sports';
-import type {
-  GuestPlayer,
-  Match,
-  MatchFormat,
-  Sport,
-  UserProfile,
-} from '../types';
+import type { LeaderboardRow, MatchFormat, Sport } from '../types';
 
 export function LeaderboardPage() {
   const { meets } = useChatReads();
-  const [matches, setMatches] = useState<Match[]>([]);
-  const [guests, setGuests] = useState<GuestPlayer[]>([]);
-  const [users, setUsers] = useState<UserProfile[]>([]);
-  const [loading, setLoading] = useState(true);
+  const {
+    guestLinks,
+    guestNames,
+    completedMatches: matches,
+    loadingCompletedMatches: loading,
+    completedMatchesError: error,
+    ensureCompletedMatches,
+  } = useAppData();
   const [sportFilter, setSportFilter] = useState<Sport>(SPORTS[0]);
   const [formatFilter, setFormatFilter] = useState<MatchFormat>('singles');
   const [scope, setScope] = useState<'overall' | 'meet'>('overall');
   const [selectedMeetId, setSelectedMeetId] = useState<string>('');
   const [includeGuests, setIncludeGuests] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
+  const [selectedSeason, setSelectedSeason] = useState<number | 'all'>(() =>
+    getCurrentSeasonYear()
+  );
+  const [selectedPlayer, setSelectedPlayer] = useState<LeaderboardRow | null>(
+    null
+  );
 
-  const currentSeasonYear = getCurrentSeasonYear();
+  useEffect(() => {
+    ensureCompletedMatches();
+  }, [ensureCompletedMatches]);
 
   const meetDateById = useMemo(
     () => new Map(meets.map((m) => [m.id, m.date])),
     [meets]
   );
 
-  const seasonMeets = useMemo(
-    () =>
-      meets.filter((m) => {
-        if (/^\d{4}-\d{2}-\d{2}$/.test(m.date)) {
-          return Number(m.date.slice(0, 4)) === currentSeasonYear;
-        }
-        return new Date(m.startsAtMs).getFullYear() === currentSeasonYear;
-      }),
-    [meets, currentSeasonYear]
+  const availableSeasons = useMemo(
+    () => getAvailableSeasonYears(matches, meetDateById),
+    [matches, meetDateById]
   );
+
+  const seasonMeets = useMemo(() => {
+    if (selectedSeason === 'all') return meets;
+    return meets.filter((m) => {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(m.date)) {
+        return Number(m.date.slice(0, 4)) === selectedSeason;
+      }
+      return new Date(m.startsAtMs).getFullYear() === selectedSeason;
+    });
+  }, [meets, selectedSeason]);
 
   const sportSeasonMeets = useMemo(
     () => seasonMeets.filter((m) => m.sport === sportFilter),
@@ -69,35 +75,10 @@ export function LeaderboardPage() {
     }
   }, [sportSeasonMeets]);
 
-  useEffect(() => {
-    const unsubMatches = subscribeCompletedMatches(
-      (list) => {
-        setMatches(list);
-        setLoading(false);
-      },
-      (err) => {
-        setError(err.message);
-        setLoading(false);
-      }
-    );
-    const unsubGuests = subscribeGuests(setGuests, () => {});
-    const unsubUsers = subscribeRegisteredUsers(setUsers, () => {});
-    return () => {
-      unsubMatches();
-      unsubGuests();
-      unsubUsers();
-    };
-  }, []);
-
-  const guestLinks = useMemo(
-    () => buildGuestLinkMap(guests, users),
-    [guests, users]
-  );
-
-  const seasonMatches = useMemo(
-    () => filterMatchesBySeason(matches, currentSeasonYear, meetDateById),
-    [matches, currentSeasonYear, meetDateById]
-  );
+  const seasonMatches = useMemo(() => {
+    if (selectedSeason === 'all') return matches;
+    return filterMatchesBySeason(matches, selectedSeason, meetDateById);
+  }, [matches, selectedSeason, meetDateById]);
 
   const scopedMatches = useMemo(() => {
     const bySport = seasonMatches.filter((m) => m.sport === sportFilter);
@@ -126,12 +107,22 @@ export function LeaderboardPage() {
         formatFilter,
         includeWalkInGuests: includeGuests,
         guestLinks,
+        guestNames,
       }),
-    [scopedMatches, sportFilter, formatFilter, includeGuests, guestLinks]
+    [
+      scopedMatches,
+      sportFilter,
+      formatFilter,
+      includeGuests,
+      guestLinks,
+      guestNames,
+    ]
   );
 
   const completedCount =
     formatFilter === 'singles' ? singlesCount : doublesCount;
+  const seasonLabel =
+    selectedSeason === 'all' ? 'All-Time' : `Season ${selectedSeason}`;
 
   return (
     <div className="mx-auto max-w-lg space-y-4 px-4 pb-24 pt-4">
@@ -141,12 +132,26 @@ export function LeaderboardPage() {
             <h1 className="text-xl font-black tracking-tight text-slate-900 dark:text-slate-100">
               Leaderboard
             </h1>
-            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
-              Season {currentSeasonYear}
-            </span>
+            <select
+              aria-label="Season filter"
+              value={selectedSeason === 'all' ? 'all' : String(selectedSeason)}
+              onChange={(e) =>
+                setSelectedSeason(
+                  e.target.value === 'all' ? 'all' : Number(e.target.value)
+                )
+              }
+              className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-700 focus:outline-none dark:border-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300"
+            >
+              {availableSeasons.map((yr) => (
+                <option key={yr} value={yr}>
+                  Season {yr}
+                </option>
+              ))}
+              <option value="all">All-Time</option>
+            </select>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            {currentSeasonYear} Season (Jan 1 – Dec 31) · Win % → Wins → Diff
+            {seasonLabel} · Win % → Wins → Diff · Tap a player for details
           </p>
         </div>
         <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300">
@@ -192,7 +197,9 @@ export function LeaderboardPage() {
           >
             {sportSeasonMeets.length === 0 ? (
               <option value="">
-                No {SPORT_META[sportFilter].label} {currentSeasonYear} meets available
+                No {SPORT_META[sportFilter].label}{' '}
+                {selectedSeason === 'all' ? '' : `${selectedSeason} `}meets
+                available
               </option>
             ) : (
               sportSeasonMeets.map((m) => (
@@ -282,9 +289,24 @@ export function LeaderboardPage() {
         <LeaderboardTable
           rows={rows}
           showSportBadge={false}
+          onSelectPlayer={(row) => setSelectedPlayer(row)}
           emptyMessage={`No completed ${SPORT_META[sportFilter].label} ${
             formatFilter === 'singles' ? 'Singles (1v1)' : 'Doubles (2v2)'
-          } matches in Season ${currentSeasonYear} yet.`}
+          } matches in ${seasonLabel} yet.`}
+        />
+      )}
+
+      {selectedPlayer && (
+        <PlayerStatsModal
+          row={selectedPlayer}
+          matches={scopedMatches}
+          sportFilter={sportFilter}
+          formatFilter={formatFilter}
+          seasonYear={selectedSeason === 'all' ? undefined : selectedSeason}
+          meetDateById={meetDateById}
+          guestLinks={guestLinks}
+          guestNames={guestNames}
+          onClose={() => setSelectedPlayer(null)}
         />
       )}
     </div>

@@ -123,10 +123,29 @@ export function getLeaderboardPlayerKey(
   return canonicalGuestId;
 }
 
+/**
+ * Builds a lookup map from guest document IDs to their latest cleaned display
+ * name so renamed guests reflect across leaderboards and stats.
+ */
+export function buildGuestNameMap(
+  guests: readonly Pick<GuestPlayer, 'id' | 'displayName'>[]
+): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const guest of guests) {
+    if (!guest.id) continue;
+    const cleaned = cleanDisplayName(guest.displayName);
+    if (cleaned) {
+      map.set(guest.id, cleaned);
+    }
+  }
+  return map;
+}
+
 export function resolveLeaderboardIdentity(
   playerId: string,
   displayName: string,
-  guestLinks?: ReadonlyMap<string, GuestLinkTarget>
+  guestLinks?: ReadonlyMap<string, GuestLinkTarget>,
+  guestNames?: ReadonlyMap<string, string>
 ): {
   canonicalId: string;
   displayName: string;
@@ -153,6 +172,16 @@ export function resolveLeaderboardIdentity(
     };
   }
 
+  const renamedGuestName = guestNames?.get(playerId);
+  if (renamedGuestName) {
+    return {
+      canonicalId: playerId,
+      displayName: renamedGuestName,
+      isWalkInGuest: true,
+      wasLinkedFromGuest: false,
+    };
+  }
+
   const normalized = normalizePlayerName(cleanedName);
   const canonicalGuestId = normalized ? buildGuestId(cleanedName) : playerId;
   const canonicalLink = guestLinks?.get(canonicalGuestId);
@@ -167,7 +196,7 @@ export function resolveLeaderboardIdentity(
 
   return {
     canonicalId: canonicalGuestId,
-    displayName: cleanedName,
+    displayName: guestNames?.get(canonicalGuestId) ?? cleanedName,
     isWalkInGuest: true,
     wasLinkedFromGuest: false,
   };

@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useState, type SubmitEvent } from 'react';
+import { useMemo, useState, type SubmitEvent } from 'react';
 import {
   CheckCircle2,
   Link2,
   Search,
-  Trash2,
   Unlink,
   UserCheck,
   UserPlus,
@@ -11,6 +10,8 @@ import {
 } from 'lucide-react';
 import { LinkGuestModal } from '../components/LinkGuestModal';
 import { SportBadge } from '../components/SportBadge';
+import { SwipeableGuestRow } from '../components/SwipeableGuestRow';
+import { useAppData } from '../contexts/AppDataContext';
 import { useAuth } from '../contexts/AuthContext';
 import {
   buildPlayerDirectory,
@@ -18,20 +19,18 @@ import {
 } from '../lib/guestIdentity';
 import {
   canDeleteGuest,
-  canDeleteUserProfile,
   canLinkGuestToAnyUser,
   canLinkGuestToSelf,
+  canRenameGuest,
   canUnlinkGuest,
 } from '../lib/permissions';
 import {
   createOrGetGuest,
   deleteGuest,
-  deleteUserProfile,
-  subscribeGuests,
-  subscribeRegisteredUsers,
+  renameGuest,
   unlinkGuest,
 } from '../lib/playerService';
-import type { GuestPlayer, UserProfile } from '../types';
+import type { GuestPlayer } from '../types';
 
 type PlayerFilter = 'all' | 'registered' | 'guests';
 
@@ -47,51 +46,18 @@ function getInitials(name: string): string {
 
 export function PlayersPage() {
   const { user } = useAuth();
-  const [users, setUsers] = useState<UserProfile[]>([]);
-  const [guests, setGuests] = useState<GuestPlayer[]>([]);
-  const [loadingUsers, setLoadingUsers] = useState(true);
-  const [loadingGuests, setLoadingGuests] = useState(true);
+  const { users, guests, loadingUsers, loadingGuests, directoryError } =
+    useAppData();
   const [filter, setFilter] = useState<PlayerFilter>('all');
   const [search, setSearch] = useState('');
   const [guestName, setGuestName] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
+  const [swipedGuestId, setSwipedGuestId] = useState<string | null>(null);
   const [linkingGuest, setLinkingGuest] = useState<GuestPlayer | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const unsubUsers = subscribeRegisteredUsers(
-      (list) => {
-        setUsers(list);
-        setLoadingUsers(false);
-      },
-      (err) => {
-        setError(err.message);
-        setLoadingUsers(false);
-      }
-    );
-
-    const unsubGuests = subscribeGuests(
-      (list) => {
-        setGuests(list);
-        setLoadingGuests(false);
-      },
-      (err) => {
-        setError(
-          err.message.includes('permission')
-            ? 'Unable to load guest list. Deploy the latest firestore.rules in Firebase Console.'
-            : err.message
-        );
-        setLoadingGuests(false);
-      }
-    );
-
-    return () => {
-      unsubUsers();
-      unsubGuests();
-    };
-  }, []);
+  const [localError, setError] = useState<string | null>(null);
+  const error = localError ?? directoryError;
 
   const guestById = useMemo(
     () => new Map(guests.map((g) => [g.id, g])),
@@ -209,24 +175,22 @@ export function PlayersPage() {
     }
   }
 
-  async function handleDeleteUserProfile(targetUid: string, name: string) {
-    if (
-      !window.confirm(
-        `Remove player profile "${name}" from the directory? Existing match history is kept (their Firebase Auth login must be removed separately in Firebase Console).`
-      )
-    ) {
-      return;
-    }
-    setBusyActionId(targetUid);
+  async function handleRenameGuest(
+    guestId: string,
+    oldName: string,
+    newName: string
+  ) {
+    setBusyActionId(guestId);
     setError(null);
     setFeedback(null);
     try {
-      await deleteUserProfile(targetUid);
-      setFeedback(`Removed "${name}" from the player directory.`);
+      const updatedName = await renameGuest(guestId, newName);
+      setFeedback(`Renamed guest "${oldName}" to "${updatedName}".`);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Failed to remove user profile.'
+        err instanceof Error ? err.message : 'Failed to rename guest.'
       );
+      throw err;
     } finally {
       setBusyActionId(null);
     }
@@ -373,10 +337,8 @@ export function PlayersPage() {
                 ? guestById.get(player.id) ?? null
                 : null;
               const isLinkedGuest = Boolean(player.linkedUserId);
+              const canEditGuest = canRenameGuest(guestRecord, user?.uid);
               const canDelete = canDeleteGuest(guestRecord, user?.uid);
-              const canDeleteUser =
-                !player.isGuestWalkIn &&
-                canDeleteUserProfile(player.id, user?.uid);
               const canUnlink = canUnlinkGuest(guestRecord, user?.uid);
               const canLinkAny = canLinkGuestToAnyUser(guestRecord, user?.uid);
               const canLinkSelf = canLinkGuestToSelf(
@@ -386,11 +348,8 @@ export function PlayersPage() {
               );
               const canLink = canLinkAny || canLinkSelf;
 
-              return (
-                <li
-                  key={player.id}
-                  className="flex items-center justify-between gap-2.5 px-4 py-3"
-                >
+              const rowContent = (
+                <div className="flex items-center justify-between gap-2.5">
                   <div className="flex min-w-0 items-center gap-3">
                     <div
                       className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xs font-extrabold ${
@@ -471,8 +430,8 @@ export function PlayersPage() {
                     </div>
                   </div>
 
-                  {/* Guest Actions */}
-                  {guestRecord && (canUnlink || canLink || canDelete) && (
+                  {/* Guest Link / Unlink Action */}
+                  {guestRecord && (canUnlink || canLink) && (
                     <div className="flex shrink-0 items-center gap-1">
                       {isLinkedGuest ? (
                         canUnlink && (
@@ -505,39 +464,38 @@ export function PlayersPage() {
                           </button>
                         )
                       )}
-
-                      {canDelete && (
-                        <button
-                          type="button"
-                          disabled={busyActionId === player.id}
-                          onClick={() =>
-                            handleDeleteGuest(player.id, player.displayName)
-                          }
-                          aria-label={`Delete guest ${player.displayName}`}
-                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50 dark:text-slate-500 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      )}
                     </div>
                   )}
+                </div>
+              );
 
-                  {/* Super Admin User Profile Actions */}
-                  {canDeleteUser && (
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        disabled={busyActionId === player.id}
-                        onClick={() =>
-                          handleDeleteUserProfile(player.id, player.displayName)
-                        }
-                        aria-label={`Delete user ${player.displayName}`}
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50 dark:text-slate-500 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  )}
+              if (guestRecord) {
+                return (
+                  <SwipeableGuestRow
+                    key={player.id}
+                    isOpen={swipedGuestId === player.id}
+                    onOpenChange={(open) =>
+                      setSwipedGuestId(open ? player.id : null)
+                    }
+                    canEdit={canEditGuest}
+                    canDelete={canDelete}
+                    busy={busyActionId === player.id}
+                    displayName={player.displayName}
+                    onRename={(newName) =>
+                      handleRenameGuest(player.id, player.displayName, newName)
+                    }
+                    onDelete={() =>
+                      handleDeleteGuest(player.id, player.displayName)
+                    }
+                  >
+                    {rowContent}
+                  </SwipeableGuestRow>
+                );
+              }
+
+              return (
+                <li key={player.id} className="px-4 py-3">
+                  {rowContent}
                 </li>
               );
             })}

@@ -1,6 +1,7 @@
 import type { GuestPlayer, Meet } from '../types';
 
-type MeetPermissionSubject = Pick<Meet, 'hostId' | 'participantUids'>;
+type MeetPermissionSubject = Pick<Meet, 'hostId' | 'participantUids' | 'coHostIds'>;
+type MeetAdminSubject = Pick<Meet, 'hostId' | 'coHostIds'>;
 type GuestPermissionSubject = Pick<
   GuestPlayer,
   'createdBy' | 'linkedUserId' | 'linkedBy'
@@ -16,7 +17,7 @@ export function isSuperAdmin(uid: string | null | undefined): boolean {
 }
 
 /**
- * Returns true if the given user is the host (creator) of the meet.
+ * Returns true if the given user is the primary host (creator) of the meet.
  */
 export function isMeetHost(
   meet: Pick<Meet, 'hostId'> | null | undefined,
@@ -26,9 +27,38 @@ export function isMeetHost(
 }
 
 /**
- * Returns true if the given user can administer the meet (host or super admin).
+ * Returns true if the given user is assigned as a co-host of the meet.
+ */
+export function isMeetCoHost(
+  meet: MeetAdminSubject | null | undefined,
+  uid: string | null | undefined
+): boolean {
+  return Boolean(
+    meet &&
+      uid &&
+      Array.isArray(meet.coHostIds) &&
+      meet.coHostIds.includes(uid)
+  );
+}
+
+/**
+ * Returns true if the given user can administer the meet (host, co-host, or super admin).
  */
 export function canManageMeet(
+  meet: MeetAdminSubject | null | undefined,
+  uid: string | null | undefined
+): boolean {
+  return (
+    isMeetHost(meet, uid) ||
+    isMeetCoHost(meet, uid) ||
+    Boolean(meet && isSuperAdmin(uid))
+  );
+}
+
+/**
+ * Only the primary host or super admin can delete the meet or manage co-hosts.
+ */
+export function canDeleteOrAssignCoHosts(
   meet: Pick<Meet, 'hostId'> | null | undefined,
   uid: string | null | undefined
 ): boolean {
@@ -83,14 +113,24 @@ export function canSelfJoinOrLeaveMeet(
 }
 
 /**
- * Meet hosts and super admins can generate/add matches, delete matches,
+ * Meet hosts, co-hosts, and super admins can generate/add matches, delete matches,
  * reorder/skip the Order of Play queue, or unlock finalized scores.
  */
 export function canManageMeetMatches(
-  meet: Pick<Meet, 'hostId'> | null | undefined,
+  meet: MeetAdminSubject | null | undefined,
   uid: string | null | undefined
 ): boolean {
   return canManageMeet(meet, uid);
+}
+
+/**
+ * A guest's creator or a super admin can rename a guest.
+ */
+export function canRenameGuest(
+  guest: Pick<GuestPlayer, 'createdBy'> | null | undefined,
+  uid: string | null | undefined
+): boolean {
+  return Boolean(guest && uid && (guest.createdBy === uid || isSuperAdmin(uid)));
 }
 
 /**

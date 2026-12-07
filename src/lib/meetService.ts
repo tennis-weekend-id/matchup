@@ -13,6 +13,7 @@ import {
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
+import { commitBatchOperations, type BatchOperation } from './batchUtils';
 import { db } from './firebase';
 import { buildGuestId, cleanDisplayName } from './guestIdentity';
 import { toggleFlagInList } from './participantFlags';
@@ -616,6 +617,37 @@ export async function updateMeetStatus(
   });
 }
 
+export async function updateMeetCoHosts(
+  meetId: string,
+  coHostIds: readonly string[]
+): Promise<void> {
+  if (!db) throw new Error('Firestore is not configured.');
+  if (!meetId) throw new Error('Meet ID is required.');
+  const unique = Array.from(new Set(coHostIds.filter(Boolean))).slice(0, 10);
+  await updateDoc(doc(db, 'meets', meetId), {
+    coHostIds: unique,
+    updatedAt: Date.now(),
+  });
+}
+
+export async function transferMeetHost(
+  meetId: string,
+  newHost: { uid: string; displayName: string },
+  currentCoHostIds: readonly string[] = []
+): Promise<void> {
+  if (!db) throw new Error('Firestore is not configured.');
+  if (!meetId || !newHost.uid) {
+    throw new Error('Meet ID and new host are required.');
+  }
+  const nextCoHosts = currentCoHostIds.filter((id) => id !== newHost.uid);
+  await updateDoc(doc(db, 'meets', meetId), {
+    hostId: newHost.uid,
+    hostName: cleanDisplayName(newHost.displayName) || 'Host',
+    coHostIds: nextCoHosts,
+    updatedAt: Date.now(),
+  });
+}
+
 export async function deleteMeet(meetId: string): Promise<void> {
   if (!db) throw new Error('Firestore is not configured.');
   const [matchSnap, messageSnap] = await Promise.all([
@@ -629,12 +661,8 @@ export async function deleteMeet(meetId: string): Promise<void> {
     doc(db, 'meets', meetId),
   ];
 
-  // Firestore writeBatch supports up to 500 ops per commit
-  for (let i = 0; i < refs.length; i += 450) {
-    const batch = writeBatch(db);
-    refs.slice(i, i + 450).forEach((ref) => batch.delete(ref));
-    await batch.commit();
-  }
+  const ops: BatchOperation[] = refs.map((ref) => (batch) => batch.delete(ref));
+  await commitBatchOperations(db, ops);
 
   if (refs.length === 1) {
     await deleteDoc(doc(db, 'meets', meetId)).catch(() => {});

@@ -129,8 +129,30 @@ service cloud.firestore {
       return linkKeysOnly && (isLinking || isUnlinking);
     }
 
+    function isGuestRenameUpdate() {
+      return resource.data.createdBy == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['displayName', 'normalizedName', 'updatedAt'])
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() > 0
+        && request.resource.data.displayName.size() <= 60
+        && request.resource.data.normalizedName is string
+        && request.resource.data.normalizedName.size() > 0
+        && request.resource.data.updatedAt is int;
+    }
+
+    function isMeetManagerData(data) {
+      let coHosts = data.get('coHostIds', []);
+      return data.hostId == request.auth.uid
+        || (coHosts is list && request.auth.uid in coHosts);
+    }
+
     function isMeetHostById(meetId) {
       return get(/databases/$(database)/documents/meets/$(meetId)).data.hostId == request.auth.uid;
+    }
+
+    function isMeetManagerById(meetId) {
+      return isMeetManagerData(get(/databases/$(database)/documents/meets/$(meetId)).data);
     }
 
     function isMeetMemberById(meetId) {
@@ -162,6 +184,11 @@ service cloud.firestore {
           .hasOnly(['score', 'status', 'completedAt', 'completedBy', 'updatedAt'])
         && request.resource.data.status == 'completed'
         && request.resource.data.score is map
+        && request.resource.data.score.winner in ['A', 'B', 'draw']
+        && request.resource.data.score.sets is list
+        && request.resource.data.score.sets.size() > 0
+        && request.resource.data.score.teamATotal is int
+        && request.resource.data.score.teamBTotal is int
         && request.resource.data.completedAt is int
         && request.resource.data.completedBy == request.auth.uid;
     }
@@ -188,7 +215,7 @@ service cloud.firestore {
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.linkedUserId == null;
       allow update: if isSuperAdmin()
-        || (isVerifiedOrGuest() && isGuestLinkUpdate());
+        || (isVerifiedOrGuest() && (isGuestLinkUpdate() || isGuestRenameUpdate()));
       allow delete: if isSuperAdmin()
         || (isVerifiedOrGuest() && resource.data.createdBy == request.auth.uid);
     }
@@ -206,7 +233,19 @@ service cloud.firestore {
       allow update: if isSuperAdmin() || (isVerifiedOrGuest() && (
         (
           resource.data.hostId == request.auth.uid
+          && (
+            request.resource.data.hostId == resource.data.hostId
+            || (
+              request.resource.data.hostId is string
+              && request.resource.data.hostId.size() > 0
+            )
+          )
+          && hasValidMeetCoreFields(request.resource.data)
+        )
+        || (
+          isMeetManagerData(resource.data)
           && request.resource.data.hostId == resource.data.hostId
+          && request.resource.data.get('coHostIds', []) == resource.data.get('coHostIds', [])
           && hasValidMeetCoreFields(request.resource.data)
         )
         || isSelfJoin()
@@ -238,7 +277,7 @@ service cloud.firestore {
 
         allow delete: if isSuperAdmin() || (isVerifiedOrGuest() && (
           resource.data.senderId == request.auth.uid
-          || isMeetHostById(meetId)
+          || isMeetManagerById(meetId)
         ));
       }
     }
@@ -247,13 +286,13 @@ service cloud.firestore {
       allow read: if isVerifiedOrGuest();
 
       allow create: if isSuperAdmin()
-        || (isVerifiedOrGuest() && isMeetHostById(request.resource.data.meetId));
+        || (isVerifiedOrGuest() && isMeetManagerById(request.resource.data.meetId));
 
       allow update: if isSuperAdmin() || (
         isVerifiedOrGuest()
         && request.resource.data.meetId == resource.data.meetId
         && (
-          isMeetHostById(resource.data.meetId)
+          isMeetManagerById(resource.data.meetId)
           || (
             isMeetMemberById(resource.data.meetId)
             && (
@@ -266,7 +305,7 @@ service cloud.firestore {
       );
 
       allow delete: if isSuperAdmin()
-        || (isVerifiedOrGuest() && isMeetHostById(resource.data.meetId));
+        || (isVerifiedOrGuest() && isMeetManagerById(resource.data.meetId));
     }
   }
 }

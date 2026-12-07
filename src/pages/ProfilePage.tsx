@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type SubmitEvent } from 'react';
+import { useMemo, useState, type SubmitEvent } from 'react';
 import {
   Check,
   Link2,
@@ -16,6 +16,7 @@ import {
   InstallBanner,
   resetInstallBannerDismissal,
 } from '../components/InstallBanner';
+import { useAppData } from '../contexts/AppDataContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { getAuthProviderLabel } from '../lib/authHelpers';
@@ -23,7 +24,6 @@ import { normalizePlayerName } from '../lib/guestIdentity';
 import {
   linkGuestNameToUser,
   linkGuestToUser,
-  subscribeGuests,
   unlinkGuest,
 } from '../lib/playerService';
 import { SPORTS, SPORT_META } from '../lib/sports';
@@ -31,6 +31,7 @@ import type { GuestPlayer, Sport } from '../types';
 
 export function ProfilePage() {
   const { user, profile, updateUserProfile, signOut } = useAuth();
+  const { guests } = useAppData();
   const { preference, resolvedTheme, setPreference } = useTheme();
   const [displayName, setDisplayName] = useState(profile?.displayName ?? '');
   const [preferredSports, setPreferredSports] = useState<Sport[]>(
@@ -40,17 +41,11 @@ export function ProfilePage() {
   const [savedToast, setSavedToast] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showInstallGuide, setShowInstallGuide] = useState(false);
-  const [guests, setGuests] = useState<GuestPlayer[]>([]);
   const [selectedGuestId, setSelectedGuestId] = useState('');
   const [legacyGuestName, setLegacyGuestName] = useState('');
   const [linkBusy, setLinkBusy] = useState(false);
   const [linkFeedback, setLinkFeedback] = useState<string | null>(null);
   const [linkError, setLinkError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!profile || profile.isAnonymous) return;
-    return subscribeGuests(setGuests, () => {});
-  }, [profile]);
 
   const linkedToMe = useMemo(
     () =>

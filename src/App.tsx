@@ -1,21 +1,50 @@
+import { Suspense, lazy } from 'react';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { BottomNav } from './components/BottomNav';
 import { BrandLogo } from './components/BrandLogo';
 import { FirebaseSetupScreen } from './components/FirebaseSetupScreen';
+import { AppDataProvider } from './contexts/AppDataContext';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ChatReadsProvider } from './contexts/ChatReadsContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { isTrustedAuthUser } from './lib/authHelpers';
 import { firebaseInitError, isFirebaseConfigured } from './lib/firebase';
-import { AuthPage } from './pages/AuthPage';
-import { CreateMeetPage } from './pages/CreateMeetPage';
-import { HistoryPage } from './pages/HistoryPage';
-import { HomePage } from './pages/HomePage';
-import { LeaderboardPage } from './pages/LeaderboardPage';
-import { MeetDetailPage } from './pages/MeetDetailPage';
-import { PlayersPage } from './pages/PlayersPage';
-import { ProfilePage } from './pages/ProfilePage';
-import { VerifyEmailPage } from './pages/VerifyEmailPage';
+
+const AuthPage = lazy(() =>
+  import('./pages/AuthPage').then((m) => ({ default: m.AuthPage }))
+);
+const CreateMeetPage = lazy(() =>
+  import('./pages/CreateMeetPage').then((m) => ({ default: m.CreateMeetPage }))
+);
+const HistoryPage = lazy(() =>
+  import('./pages/HistoryPage').then((m) => ({ default: m.HistoryPage }))
+);
+const HomePage = lazy(() =>
+  import('./pages/HomePage').then((m) => ({ default: m.HomePage }))
+);
+const LeaderboardPage = lazy(() =>
+  import('./pages/LeaderboardPage').then((m) => ({ default: m.LeaderboardPage }))
+);
+const MeetDetailPage = lazy(() =>
+  import('./pages/MeetDetailPage').then((m) => ({ default: m.MeetDetailPage }))
+);
+const PlayersPage = lazy(() =>
+  import('./pages/PlayersPage').then((m) => ({ default: m.PlayersPage }))
+);
+const ProfilePage = lazy(() =>
+  import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage }))
+);
+const VerifyEmailPage = lazy(() =>
+  import('./pages/VerifyEmailPage').then((m) => ({ default: m.VerifyEmailPage }))
+);
+
+function RouteLoadingFallback() {
+  return (
+    <div className="mx-auto max-w-lg px-4 pb-24 pt-6">
+      <div className="h-44 animate-pulse rounded-3xl bg-white dark:bg-slate-900" />
+    </div>
+  );
+}
 
 function AppRoutes() {
   const { user, loading } = useAuth();
@@ -41,40 +70,48 @@ function AppRoutes() {
 
   if (!user) {
     return (
-      <Routes>
-        <Route path="*" element={<AuthPage />} />
-      </Routes>
+      <Suspense fallback={<RouteLoadingFallback />}>
+        <Routes>
+          <Route path="*" element={<AuthPage />} />
+        </Routes>
+      </Suspense>
     );
   }
 
   if (!isTrustedAuthUser(user)) {
     return (
-      <Routes>
-        <Route path="*" element={<VerifyEmailPage />} />
-      </Routes>
+      <Suspense fallback={<RouteLoadingFallback />}>
+        <Routes>
+          <Route path="*" element={<VerifyEmailPage />} />
+        </Routes>
+      </Suspense>
     );
   }
 
   return (
-    <ChatReadsProvider>
-      <div className="pt-safe min-h-screen bg-slate-50 dark:bg-slate-950">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none fixed inset-x-0 top-0 z-40 h-[env(safe-area-inset-top)] bg-slate-50/90 backdrop-blur-md dark:bg-slate-950/90"
-        />
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/history" element={<HistoryPage />} />
-          <Route path="/create" element={<CreateMeetPage />} />
-          <Route path="/meets/:meetId" element={<MeetDetailPage />} />
-          <Route path="/players" element={<PlayersPage />} />
-          <Route path="/leaderboard" element={<LeaderboardPage />} />
-          <Route path="/profile" element={<ProfilePage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-        <BottomNav />
-      </div>
-    </ChatReadsProvider>
+    <AppDataProvider>
+      <ChatReadsProvider>
+        <div className="pt-safe min-h-screen bg-slate-50 dark:bg-slate-950">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed inset-x-0 top-0 z-40 h-[env(safe-area-inset-top)] bg-slate-50/90 backdrop-blur-md dark:bg-slate-950/90"
+          />
+          <Suspense fallback={<RouteLoadingFallback />}>
+            <Routes>
+              <Route path="/" element={<HomePage />} />
+              <Route path="/history" element={<HistoryPage />} />
+              <Route path="/create" element={<CreateMeetPage />} />
+              <Route path="/meets/:meetId" element={<MeetDetailPage />} />
+              <Route path="/players" element={<PlayersPage />} />
+              <Route path="/leaderboard" element={<LeaderboardPage />} />
+              <Route path="/profile" element={<ProfilePage />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </Suspense>
+          <BottomNav />
+        </div>
+      </ChatReadsProvider>
+    </AppDataProvider>
   );
 }
 

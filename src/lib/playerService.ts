@@ -3,9 +3,12 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
+  query,
   setDoc,
   updateDoc,
+  where,
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db } from './firebase';
@@ -198,6 +201,40 @@ export async function unlinkGuest(guestId: string): Promise<void> {
     linkedBy: null,
     updatedAt: Date.now(),
   });
+}
+
+export async function renameGuest(
+  guestId: string,
+  newDisplayName: string
+): Promise<string> {
+  if (!db) throw new Error('Firestore is not configured.');
+  if (!guestId) throw new Error('Guest ID is required.');
+
+  const cleaned = cleanDisplayName(newDisplayName);
+  if (!cleaned) {
+    throw new Error('Guest name is required.');
+  }
+  if (cleaned.length > 60) {
+    throw new Error('Guest name must be 60 characters or fewer.');
+  }
+
+  const normalizedName = normalizePlayerName(cleaned);
+  const dupSnap = await getDocs(
+    query(collection(db, 'guests'), where('normalizedName', '==', normalizedName))
+  );
+  const conflict = dupSnap.docs.find((d) => d.id !== guestId);
+  if (conflict) {
+    const existingName =
+      (conflict.data() as Partial<GuestPlayer>).displayName ?? cleaned;
+    throw new Error(`Another guest named "${existingName}" already exists.`);
+  }
+
+  await updateDoc(doc(db, 'guests', guestId), {
+    displayName: cleaned,
+    normalizedName,
+    updatedAt: Date.now(),
+  });
+  return cleaned;
 }
 
 export async function deleteGuest(guestId: string): Promise<void> {

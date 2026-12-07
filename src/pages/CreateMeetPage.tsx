@@ -1,14 +1,14 @@
-import { useEffect, useMemo, useState, type SubmitEvent } from 'react';
+import { useMemo, useState, type SubmitEvent } from 'react';
 import { Calendar, Clock, Sparkles } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { CourtBookingsField } from '../components/CourtBookingsField';
 import { MaxPlayersSlider } from '../components/MaxPlayersSlider';
 import { RegisteredUserPicker } from '../components/RegisteredUserPicker';
 import { VenueField } from '../components/VenueField';
+import { useAppData } from '../contexts/AppDataContext';
 import { useAuth } from '../contexts/AuthContext';
 import { createMeet, type ParticipantInput } from '../lib/meetService';
 import { formatIsoDateInGmt7 } from '../lib/meetStatus';
-import { subscribeRegisteredUsers } from '../lib/playerService';
 import {
   DEFAULT_TIMEZONE_LABEL,
   DURATION_HOURS,
@@ -21,10 +21,11 @@ import {
   getPresetsForSport,
 } from '../lib/sports';
 import { findVenueByName, usesVenueDropdown } from '../lib/venues';
-import type { CourtBooking, ScoringPresetId, Sport, UserProfile } from '../types';
+import type { CourtBooking, ScoringPresetId, Sport } from '../types';
 
 export function CreateMeetPage() {
   const { user, profile } = useAuth();
+  const { users: registeredUsers } = useAppData();
   const navigate = useNavigate();
 
   const [title, setTitle] = useState('');
@@ -42,16 +43,11 @@ export function CreateMeetPage() {
   const [courtBookings, setCourtBookings] = useState<CourtBooking[]>([]);
   const [maxPlayers, setMaxPlayers] = useState<number>(8);
   const [autoJoinHost, setAutoJoinHost] = useState(true);
-  const [registeredUsers, setRegisteredUsers] = useState<UserProfile[]>([]);
   const [initialParticipants, setInitialParticipants] = useState<
     ParticipantInput[]
   >([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    return subscribeRegisteredUsers(setRegisteredUsers, () => {});
-  }, []);
 
   const presets = getPresetsForSport(sport);
   const padelMeta = SPORT_META.padel;
