@@ -14,6 +14,7 @@ import { MeetSearchAndDateFilter } from '../components/MeetSearchAndDateFilter';
 import { SportBadge } from '../components/SportBadge';
 import { useAuth } from '../contexts/AuthContext';
 import { useChatReads } from '../contexts/ChatReadsContext';
+import { useCurrentTimeMs } from '../hooks/useCurrentTimeMs';
 import { buildGuestLinkMap } from '../lib/guestIdentity';
 import { subscribeCompletedMatches } from '../lib/matchService';
 import { filterMeets } from '../lib/meetFilters';
@@ -24,6 +25,7 @@ import {
   isMeetPast,
 } from '../lib/meetHistory';
 import { splitRoster } from '../lib/meetService';
+import { getEffectiveMeetStatus } from '../lib/meetStatus';
 import {
   subscribeGuests,
   subscribeRegisteredUsers,
@@ -47,6 +49,7 @@ export function HistoryPage() {
   const [search, setSearch] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const nowMs = useCurrentTimeMs(meets);
 
   useEffect(() => {
     const unsubMatches = subscribeCompletedMatches(setMatches, () => {});
@@ -78,10 +81,10 @@ export function HistoryPage() {
     );
   }, [meets, user?.uid, linkedGuestIds]);
 
-  const pastJoinedMeets = useMemo(() => {
-    const nowMs = Date.now();
-    return joinedMeets.filter((m) => isMeetPast(m, nowMs));
-  }, [joinedMeets]);
+  const pastJoinedMeets = useMemo(
+    () => joinedMeets.filter((m) => isMeetPast(m, nowMs)),
+    [joinedMeets, nowMs]
+  );
 
   const scopedMeets = scope === 'past' ? pastJoinedMeets : joinedMeets;
   const hasActiveFilters =
@@ -298,6 +301,7 @@ export function HistoryPage() {
               ? computeUserMeetRecord(matches, meet.id, user.uid, guestLinks)
               : { mp: 0, wins: 0, losses: 0, draws: 0 };
             const hasUnread = isMeetUnread(meet);
+            const effectiveStatus = getEffectiveMeetStatus(meet, nowMs);
 
             return (
               <article
@@ -320,14 +324,14 @@ export function HistoryPage() {
                     )}
                     <span
                       className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                        meet.status === 'live'
+                        effectiveStatus === 'live'
                           ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
-                          : meet.status === 'completed'
+                          : effectiveStatus === 'completed'
                           ? 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
                           : 'bg-cyan-50 text-cyan-800 dark:bg-cyan-950/70 dark:text-cyan-300'
                       }`}
                     >
-                      {meet.status}
+                      {effectiveStatus}
                     </span>
                   </div>
                 </div>

@@ -4,10 +4,12 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
 import { useAuth } from './AuthContext';
+import { useCurrentTimeMs } from '../hooks/useCurrentTimeMs';
 import {
   hasUnreadChat,
   markMeetChatRead,
@@ -15,7 +17,11 @@ import {
   subscribeChatReads,
 } from '../lib/chatService';
 import { hasUserJoinedMeet, isMeetPast } from '../lib/meetHistory';
-import { subscribeMeets } from '../lib/meetService';
+import { subscribeMeets, updateMeetStatus } from '../lib/meetService';
+import {
+  getEffectiveMeetStatus,
+  getMeetStartsAtMs,
+} from '../lib/meetStatus';
 import type { Meet } from '../types';
 
 interface ChatReadsContextValue {
@@ -37,6 +43,24 @@ export function ChatReadsProvider({ children }: { children: ReactNode }) {
   const [meetsLoading, setMeetsLoading] = useState(true);
   const [meetsError, setMeetsError] = useState<string | null>(null);
   const [chatReads, setChatReads] = useState<Record<string, number>>({});
+  const nowMs = useCurrentTimeMs(meets);
+  const autoLiveAttemptedRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!user?.uid) return;
+    for (const meet of meets) {
+      if (meet.hostId !== user.uid || meet.status !== 'upcoming') continue;
+      if (getEffectiveMeetStatus(meet, nowMs) !== 'live') continue;
+
+      const syncKey = `${meet.id}:${getMeetStartsAtMs(meet)}`;
+      if (autoLiveAttemptedRef.current.has(syncKey)) continue;
+
+      autoLiveAttemptedRef.current.add(syncKey);
+      void updateMeetStatus(meet.id, 'live').catch(() => {
+        // Keep client-side effective status as 'live' even if offline or transient error
+      });
+    }
+  }, [meets, nowMs, user?.uid]);
 
   useEffect(() => {
     if (!user) {
@@ -97,7 +121,6 @@ export function ChatReadsProvider({ children }: { children: ReactNode }) {
 
   const { unreadActiveCount, unreadHistoryCount } = useMemo(() => {
     if (!user) return { unreadActiveCount: 0, unreadHistoryCount: 0 };
-    const nowMs = Date.now();
     let activeCount = 0;
     let historyCount = 0;
 
@@ -118,7 +141,7 @@ export function ChatReadsProvider({ children }: { children: ReactNode }) {
       unreadActiveCount: activeCount,
       unreadHistoryCount: historyCount,
     };
-  }, [meets, user, chatReads]);
+  }, [meets, user, chatReads, nowMs]);
 
   return (
     <ChatReadsContext

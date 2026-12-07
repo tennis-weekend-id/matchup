@@ -1,4 +1,10 @@
+import {
+  DEFAULT_TIMEZONE_LABEL,
+  buildGmt7StartsAtMs,
+} from './meetStatus';
 import type { MatchScore, ScoringPresetId, SetScore, Sport } from '../types';
+
+export { DEFAULT_TIMEZONE_LABEL };
 
 export interface SportMeta {
   id: Sport;
@@ -316,10 +322,7 @@ export function formatTimeRange(
 }
 
 export function buildStartsAtMs(dateStr: string, startHour: number): number {
-  const [year, month, day] = dateStr.split('-').map(Number);
-  if (!year || !month || !day) return Date.now();
-  const dt = new Date(year, month - 1, day, Math.trunc(startHour), 0, 0, 0);
-  return dt.getTime();
+  return buildGmt7StartsAtMs(dateStr, startHour);
 }
 
 export interface ScoreEvaluationResult {

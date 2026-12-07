@@ -5,7 +5,7 @@ import {
 } from '../meetService';
 
 describe('validateMeetFields', () => {
-  it('accepts valid meet fields and computes startsAtMs', () => {
+  it('accepts valid meet fields and computes startsAtMs in GMT+7', () => {
     const validated = validateMeetFields({
       title: '  Sunday Rally  ',
       clubName: '  FlowPadel Medan  ',
@@ -19,7 +19,7 @@ describe('validateMeetFields', () => {
     expect(validated.startHour).toBe(19);
     expect(validated.durationHours).toBe(2);
     expect(validated.maxPlayers).toBe(8);
-    expect(validated.startsAtMs).toBeGreaterThan(0);
+    expect(validated.startsAtMs).toBe(Date.parse('2026-12-06T19:00:00+07:00'));
   });
 
   it('rejects missing title, venue, invalid hour, or out-of-range maxPlayers', () => {

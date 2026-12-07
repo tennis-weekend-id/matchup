@@ -9,6 +9,7 @@ import {
   type ParticipantInput,
 } from '../lib/meetService';
 import {
+  DEFAULT_TIMEZONE_LABEL,
   DURATION_HOURS,
   SPORTS,
   SPORT_META,
@@ -227,7 +228,7 @@ export function EditMeetModal({
               Date &amp; Time
             </div>
 
-            <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3">
               <div className="flex min-w-0 flex-col gap-1">
                 <label
                   htmlFor="edit-meet-date"
@@ -252,7 +253,7 @@ export function EditMeetModal({
                   className="flex items-center gap-1 text-xs font-semibold leading-4 text-slate-700 dark:text-slate-300"
                 >
                   <Clock className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-slate-500" />
-                  <span>Start Time (24h)</span>
+                  <span>Start Time (24h · {DEFAULT_TIMEZONE_LABEL})</span>
                 </label>
                 <select
                   id="edit-start-hour"

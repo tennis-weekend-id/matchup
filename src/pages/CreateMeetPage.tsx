@@ -6,8 +6,10 @@ import { RegisteredUserPicker } from '../components/RegisteredUserPicker';
 import { VenueField } from '../components/VenueField';
 import { useAuth } from '../contexts/AuthContext';
 import { createMeet, type ParticipantInput } from '../lib/meetService';
+import { formatIsoDateInGmt7 } from '../lib/meetStatus';
 import { subscribeRegisteredUsers } from '../lib/playerService';
 import {
+  DEFAULT_TIMEZONE_LABEL,
   DURATION_HOURS,
   SPORTS,
   SPORT_META,
@@ -18,14 +20,6 @@ import {
 } from '../lib/sports';
 import { findVenueByName, usesVenueDropdown } from '../lib/venues';
 import type { ScoringPresetId, Sport, UserProfile } from '../types';
-
-function todayIsoDate(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
 
 export function CreateMeetPage() {
   const { user, profile } = useAuth();
@@ -40,7 +34,7 @@ export function CreateMeetPage() {
   const [padelGoldenPoint, setPadelGoldenPoint] = useState(true);
   const [padelTiebreak, setPadelTiebreak] = useState(true);
   const [padelTargetPoints, setPadelTargetPoints] = useState(24);
-  const [date, setDate] = useState(todayIsoDate);
+  const [date, setDate] = useState(() => formatIsoDateInGmt7());
   const [startHour, setStartHour] = useState<number>(19);
   const [durationHours, setDurationHours] = useState<1 | 2 | 3 | 4>(2);
   const [maxPlayers, setMaxPlayers] = useState<number>(8);
@@ -178,7 +172,7 @@ export function CreateMeetPage() {
             Date &amp; Time (Whole Hours Only)
           </div>
 
-          <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3">
             <div className="flex min-w-0 flex-col gap-1">
               <label
                 htmlFor="create-meet-date"
@@ -203,7 +197,7 @@ export function CreateMeetPage() {
                 className="flex items-center gap-1 text-xs font-semibold leading-4 text-slate-700 dark:text-slate-300"
               >
                 <Clock className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-slate-500" />
-                <span>Start Time (24h)</span>
+                <span>Start Time (24h · {DEFAULT_TIMEZONE_LABEL})</span>
               </label>
               <select
                 id="start-hour-select"

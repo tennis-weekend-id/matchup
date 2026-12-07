@@ -15,8 +15,14 @@ import { SportBadge } from '../components/SportBadge';
 import { ThemeToggleButton } from '../components/ThemeToggleButton';
 import { useAuth } from '../contexts/AuthContext';
 import { useChatReads } from '../contexts/ChatReadsContext';
+import { useCurrentTimeMs } from '../hooks/useCurrentTimeMs';
 import { filterMeets } from '../lib/meetFilters';
 import { joinMeet, leaveMeet, splitRoster } from '../lib/meetService';
+import {
+  getEffectiveMeetStatus,
+  getMeetStartsAtMs,
+  sortActiveMeets,
+} from '../lib/meetStatus';
 import { isMeetRosterLocked } from '../lib/permissions';
 import {
   SPORTS,
@@ -30,26 +36,88 @@ export function HomePage() {
   const { user, profile } = useAuth();
   const { meets, meetsLoading, meetsError, isMeetUnread } = useChatReads();
   const [actionError, setActionError] = useState<string | null>(null);
+  const [meetTab, setMeetTab] = useState<'active' | 'completed'>('active');
   const [sportFilter, setSportFilter] = useState<Sport | 'all'>('all');
   const [search, setSearch] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [busyMeetId, setBusyMeetId] = useState<string | null>(null);
+  const nowMs = useCurrentTimeMs(meets);
 
   const error = actionError || meetsError;
   const hasActiveFilters =
     sportFilter !== 'all' || Boolean(search.trim()) || Boolean(dateFrom) || Boolean(dateTo);
 
+  const {
+    activeMeets,
+    completedMeets,
+    hasUnreadActive,
+    hasUnreadCompleted,
+  } = useMemo(() => {
+    const active: Meet[] = [];
+    const completed: Meet[] = [];
+    let unreadActive = false;
+    let unreadCompleted = false;
+
+    for (const meet of meets) {
+      const effectiveStatus = getEffectiveMeetStatus(meet, nowMs);
+      const isInvolved =
+        Boolean(user?.uid) &&
+        (meet.hostId === user?.uid ||
+          meet.participantUids?.includes(user!.uid) ||
+          meet.participants.some((p) => p.id === user?.uid));
+      const unread = isInvolved && isMeetUnread(meet);
+
+      if (effectiveStatus === 'completed') {
+        completed.push(meet);
+        if (unread) unreadCompleted = true;
+      } else {
+        active.push(meet);
+        if (unread) unreadActive = true;
+      }
+    }
+
+    completed.sort((a, b) => getMeetStartsAtMs(b) - getMeetStartsAtMs(a));
+
+    return {
+      activeMeets: sortActiveMeets(active, nowMs),
+      completedMeets: completed,
+      hasUnreadActive: unreadActive,
+      hasUnreadCompleted: unreadCompleted,
+    };
+  }, [meets, nowMs, user, isMeetUnread]);
+
+  const scopedMeets = meetTab === 'active' ? activeMeets : completedMeets;
+  const otherTabMeets = meetTab === 'active' ? completedMeets : activeMeets;
+
   const filteredMeets = useMemo(
     () =>
-      filterMeets(meets, {
+      filterMeets(scopedMeets, {
         sport: sportFilter,
         search,
         dateFrom,
         dateTo,
       }),
-    [meets, sportFilter, search, dateFrom, dateTo]
+    [scopedMeets, sportFilter, search, dateFrom, dateTo]
   );
+
+  const otherTabMatchesCount = useMemo(() => {
+    if (!hasActiveFilters || filteredMeets.length > 0) return 0;
+    return filterMeets(otherTabMeets, {
+      sport: sportFilter,
+      search,
+      dateFrom,
+      dateTo,
+    }).length;
+  }, [
+    hasActiveFilters,
+    filteredMeets.length,
+    otherTabMeets,
+    sportFilter,
+    search,
+    dateFrom,
+    dateTo,
+  ]);
 
   async function handleToggleJoin(meet: Meet) {
     if (!user || !profile || isMeetRosterLocked(meet)) return;
@@ -108,6 +176,44 @@ export function HomePage() {
 
       {/* PWA Install Instructions Banner at Top of Home Screen */}
       <InstallBanner />
+
+      {/* Active vs Completed Meets Tabs */}
+      <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-200/70 p-1 dark:bg-slate-800">
+        <button
+          type="button"
+          onClick={() => setMeetTab('active')}
+          className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-bold transition ${
+            meetTab === 'active'
+              ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
+              : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+          }`}
+        >
+          <span>Active ({activeMeets.length})</span>
+          {hasUnreadActive && (
+            <span
+              aria-label="Unread chat in active meets"
+              className="h-2 w-2 rounded-full bg-rose-500"
+            />
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => setMeetTab('completed')}
+          className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-bold transition ${
+            meetTab === 'completed'
+              ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
+              : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+          }`}
+        >
+          <span>Completed ({completedMeets.length})</span>
+          {hasUnreadCompleted && (
+            <span
+              aria-label="Unread chat in completed meets"
+              className="h-2 w-2 rounded-full bg-rose-500"
+            />
+          )}
+        </button>
+      </div>
 
       {/* Search & Date Range Filter */}
       <MeetSearchAndDateFilter
@@ -175,14 +281,48 @@ export function HomePage() {
       ) : filteredMeets.length === 0 ? (
         <div className="rounded-3xl border border-dashed border-slate-300 bg-white px-5 py-12 text-center dark:border-slate-700 dark:bg-slate-900">
           <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
-            No meets found
+            {hasActiveFilters && scopedMeets.length > 0
+              ? 'No meets found'
+              : meetTab === 'active'
+              ? 'No active meets right now'
+              : 'No completed meets yet'}
           </p>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            {hasActiveFilters && meets.length > 0
-              ? 'No meets match your current search or date range filter.'
-              : 'Create a new Table Tennis, Tennis, or Padel meet to get started.'}
+            {hasActiveFilters && scopedMeets.length > 0
+              ? `No ${meetTab} meets match your current search or date range filter.`
+              : meetTab === 'active'
+              ? completedMeets.length > 0
+                ? 'Host a new session or browse past results in the Completed tab.'
+                : 'Create a new Table Tennis, Tennis, or Padel meet to get started.'
+              : 'Meets marked as completed by their host will appear here.'}
           </p>
-          {hasActiveFilters && meets.length > 0 ? (
+          {otherTabMatchesCount > 0 ? (
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setMeetTab(meetTab === 'active' ? 'completed' : 'active')
+                }
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white transition hover:bg-emerald-700"
+              >
+                View {otherTabMatchesCount} matching{' '}
+                {meetTab === 'active' ? 'completed' : 'active'}{' '}
+                {otherTabMatchesCount === 1 ? 'meet' : 'meets'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSportFilter('all');
+                  setSearch('');
+                  setDateFrom('');
+                  setDateTo('');
+                }}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                Clear Filters
+              </button>
+            </div>
+          ) : hasActiveFilters && scopedMeets.length > 0 ? (
             <button
               type="button"
               onClick={() => {
@@ -195,13 +335,21 @@ export function HomePage() {
             >
               Clear Filters
             </button>
+          ) : meetTab === 'completed' ? (
+            <button
+              type="button"
+              onClick={() => setMeetTab('active')}
+              className="mt-4 inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-slate-900 px-4 text-xs font-bold text-white dark:bg-emerald-600 dark:hover:bg-emerald-500"
+            >
+              Back to Active Meets
+            </button>
           ) : (
             <Link
               to="/create"
               className="mt-4 inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-slate-900 px-4 text-xs font-bold text-white dark:bg-emerald-600 dark:hover:bg-emerald-500"
             >
               <Plus className="h-4 w-4" />
-              Create First Meet
+              Create Meet
             </Link>
           )}
         </div>
@@ -210,6 +358,7 @@ export function HomePage() {
           {filteredMeets.map((meet) => {
             const meta = SPORT_META[meet.sport];
             const preset = getScoringPreset(meet.scoringPresetId);
+            const effectiveStatus = getEffectiveMeetStatus(meet, nowMs);
             const { joined, waitlist } = splitRoster(meet);
             const isJoined = joined.some((p) => p.id === user?.uid);
             const waitlistIndex = waitlist.findIndex(
@@ -252,14 +401,14 @@ export function HomePage() {
                     )}
                     <span
                       className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                        meet.status === 'live'
+                        effectiveStatus === 'live'
                           ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
-                          : meet.status === 'completed'
+                          : effectiveStatus === 'completed'
                           ? 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
                           : 'bg-cyan-50 text-cyan-800 dark:bg-cyan-950/70 dark:text-cyan-300'
                       }`}
                     >
-                      {meet.status}
+                      {effectiveStatus}
                     </span>
                   </div>
                 </div>

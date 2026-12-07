@@ -1,3 +1,4 @@
+import { formatIsoDateInGmt7 } from './meetStatus';
 import { findVenueByName } from './venues';
 import type { Meet, Sport } from '../types';
 
@@ -28,14 +29,20 @@ export function getMeetIsoDate(
   if (ISO_DATE_RE.test(meet.date)) {
     return meet.date;
   }
-  return formatLocalIsoDate(new Date(meet.startsAtMs));
+  return formatIsoDateInGmt7(meet.startsAtMs);
 }
 
 export function getPresetDateRange(
   preset: Exclude<DateRangePreset, 'all' | 'custom'>,
-  now: Date = new Date()
+  now?: Date
 ): DateRangeFilter {
-  const base = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  let base: Date;
+  if (now) {
+    base = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  } else {
+    const [y, m, d] = formatIsoDateInGmt7().split('-').map(Number);
+    base = new Date(y, m - 1, d);
+  }
 
   if (preset === 'today') {
     const iso = formatLocalIsoDate(base);

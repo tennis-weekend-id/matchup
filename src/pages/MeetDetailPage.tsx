@@ -32,6 +32,7 @@ import { RegisteredUserPicker } from '../components/RegisteredUserPicker';
 import { SportBadge } from '../components/SportBadge';
 import { useAuth } from '../contexts/AuthContext';
 import { useChatReads } from '../contexts/ChatReadsContext';
+import { useCurrentTimeMs } from '../hooks/useCurrentTimeMs';
 import { buildGuestLinkMap } from '../lib/guestIdentity';
 import { computeLeaderboard, getMatchFormat } from '../lib/leaderboard';
 import {
@@ -68,6 +69,10 @@ import {
   updateMeetStatus,
   type ParticipantInput,
 } from '../lib/meetService';
+import {
+  getEffectiveMeetStatus,
+  getMeetStartsAtMs,
+} from '../lib/meetStatus';
 import {
   MAX_CUSTOM_FLAG_LENGTH,
   PAID_FLAG_ID,
@@ -139,6 +144,7 @@ export function MeetDetailPage() {
   const [standingsFormat, setStandingsFormat] = useState<MatchFormat | null>(
     null
   );
+  const nowMs = useCurrentTimeMs(meet ? [meet] : []);
 
   useEffect(() => {
     const param = searchParams.get('tab');
@@ -388,6 +394,8 @@ export function MeetDetailPage() {
   const waitlistIdx = waitlist.findIndex((p) => p.id === user?.uid);
   const isWaitlisted = waitlistIdx !== -1;
   const isRosterLocked = isMeetRosterLocked(meet);
+  const effectiveStatus = getEffectiveMeetStatus(meet, nowMs);
+  const hasStartTimePassed = nowMs >= getMeetStartsAtMs(meet);
   const hasUnreadChat = activeTab !== 'chat' && isMeetUnread(meet);
 
   async function handleJoinOrLeave() {
@@ -1002,11 +1010,15 @@ export function MeetDetailPage() {
           <div className="flex items-center gap-1.5">
             <select
               aria-label="Meet status"
-              value={meet.status}
+              value={effectiveStatus}
               onChange={(e) => handleStatusChange(e.target.value as MeetStatus)}
               className="h-10 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-bold text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
             >
-              <option value="upcoming">Upcoming</option>
+              <option value="upcoming" disabled={hasStartTimePassed}>
+                {hasStartTimePassed
+                  ? 'Upcoming (start time passed)'
+                  : 'Upcoming'}
+              </option>
               <option value="live">Live</option>
               <option value="completed">Completed</option>
             </select>
@@ -1037,26 +1049,39 @@ export function MeetDetailPage() {
 
       {/* Meet Summary Card */}
       <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <SportBadge sport={meet.sport} />
-          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-            {preset?.label}
-          </span>
-          {meet.sport === 'padel' && meet.padelGoldenPoint && (
-            <span
-              className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${padelMeta.softBadgeClass}`}
-            >
-              Golden Point
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <SportBadge sport={meet.sport} />
+            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+              {preset?.label}
             </span>
-          )}
-          {meet.sport === 'padel' &&
-            meet.scoringPresetId === 'pad_americano' && (
+            {meet.sport === 'padel' && meet.padelGoldenPoint && (
               <span
                 className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${padelMeta.softBadgeClass}`}
               >
-                Target {meet.padelTargetPoints ?? 24} pts
+                Golden Point
               </span>
             )}
+            {meet.sport === 'padel' &&
+              meet.scoringPresetId === 'pad_americano' && (
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${padelMeta.softBadgeClass}`}
+                >
+                  Target {meet.padelTargetPoints ?? 24} pts
+                </span>
+              )}
+          </div>
+          <span
+            className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+              effectiveStatus === 'live'
+                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                : effectiveStatus === 'completed'
+                ? 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                : 'bg-cyan-50 text-cyan-800 dark:bg-cyan-950/70 dark:text-cyan-300'
+            }`}
+          >
+            {effectiveStatus}
+          </span>
         </div>
 
         <h1 className="mt-2.5 text-xl font-black tracking-tight text-slate-900 dark:text-slate-100">

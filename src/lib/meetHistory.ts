@@ -1,21 +1,17 @@
 import { getLeaderboardPlayerKey } from './guestIdentity';
+import { getMeetEndsAtMs } from './meetStatus';
 import type { GuestLinkTarget, Match, Meet } from '../types';
-
-const HOUR_MS = 60 * 60 * 1000;
 
 /**
  * Returns true if the meet is marked completed OR its scheduled end time has passed.
  */
 export function isMeetPast(
-  meet: Pick<Meet, 'status' | 'startsAtMs' | 'durationHours'>,
+  meet: Pick<Meet, 'status' | 'startsAtMs' | 'durationHours'> &
+    Partial<Pick<Meet, 'date' | 'startHour'>>,
   nowMs = Date.now()
 ): boolean {
   if (meet.status === 'completed') return true;
-  const durationHours = Number.isFinite(meet.durationHours)
-    ? meet.durationHours
-    : 1;
-  const endsAtMs = meet.startsAtMs + durationHours * HOUR_MS;
-  return endsAtMs <= nowMs;
+  return getMeetEndsAtMs(meet) <= nowMs;
 }
 
 /**
