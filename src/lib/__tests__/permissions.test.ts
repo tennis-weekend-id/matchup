@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   canDeleteGuest,
+  canDeleteMatch,
   canDeleteOrAssignCoHosts,
   canDeleteUserProfile,
   canLinkGuestToAnyUser,
@@ -8,6 +9,7 @@ import {
   canManageMeet,
   canManageMeetMatches,
   canRenameGuest,
+  canResetCompletedMatch,
   canSelfJoinOrLeaveMeet,
   canStartAndScoreMatch,
   canUnlinkGuest,
@@ -142,6 +144,44 @@ describe('super admin permissions', () => {
     expect(canDeleteUserProfile('andy-uid', superAdminUid)).toBe(true);
     expect(canDeleteUserProfile(superAdminUid, superAdminUid)).toBe(false);
     expect(canDeleteUserProfile('budi-uid', 'andy-uid')).toBe(false);
+  });
+
+  it('allows only super admin to delete or reset completed matches', () => {
+    const meetWithCoHost = {
+      hostId: 'andy-uid',
+      coHostIds: ['citra-uid'],
+      participantUids: ['andy-uid', 'budi-uid', 'citra-uid'],
+    };
+    const scheduled = { status: 'scheduled' as const };
+    const inProgress = { status: 'in_progress' as const };
+    const completed = { status: 'completed' as const };
+
+    // Scheduled / in-progress match deletion: host, co-host, and super admin allowed
+    expect(canDeleteMatch(meetWithCoHost, scheduled, 'andy-uid')).toBe(true);
+    expect(canDeleteMatch(meetWithCoHost, inProgress, 'citra-uid')).toBe(true);
+    expect(canDeleteMatch(meetWithCoHost, scheduled, superAdminUid)).toBe(true);
+    expect(canDeleteMatch(meetWithCoHost, scheduled, 'budi-uid')).toBe(false);
+    expect(canDeleteMatch(meetWithCoHost, scheduled, 'stranger-uid')).toBe(false);
+
+    // Completed match deletion: super admin ONLY
+    expect(canDeleteMatch(meetWithCoHost, completed, superAdminUid)).toBe(true);
+    expect(canDeleteMatch(meetWithCoHost, completed, 'andy-uid')).toBe(false);
+    expect(canDeleteMatch(meetWithCoHost, completed, 'citra-uid')).toBe(false);
+    expect(canDeleteMatch(meetWithCoHost, completed, 'budi-uid')).toBe(false);
+    expect(canDeleteMatch(meetWithCoHost, completed, 'stranger-uid')).toBe(false);
+    expect(canDeleteMatch(null, completed, superAdminUid)).toBe(false);
+    expect(canDeleteMatch(meetWithCoHost, null, superAdminUid)).toBe(false);
+    expect(canDeleteMatch(meetWithCoHost, completed, null)).toBe(false);
+
+    // Completed match reset to 0-0: super admin ONLY, and only when completed
+    expect(canResetCompletedMatch(completed, superAdminUid)).toBe(true);
+    expect(canResetCompletedMatch(completed, 'andy-uid')).toBe(false);
+    expect(canResetCompletedMatch(completed, 'citra-uid')).toBe(false);
+    expect(canResetCompletedMatch(completed, 'budi-uid')).toBe(false);
+    expect(canResetCompletedMatch(completed, null)).toBe(false);
+    expect(canResetCompletedMatch(scheduled, superAdminUid)).toBe(false);
+    expect(canResetCompletedMatch(inProgress, superAdminUid)).toBe(false);
+    expect(canResetCompletedMatch(null, superAdminUid)).toBe(false);
   });
 });
 

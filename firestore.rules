@@ -191,9 +191,8 @@ service cloud.firestore {
         && request.resource.data.court >= 1;
     }
 
-    function isMemberMatchScoreSubmit() {
-      return resource.data.status in ['scheduled', 'in_progress']
-        && request.resource.data.diff(resource.data).affectedKeys()
+    function isValidCompletedScorePayload() {
+      return request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(['score', 'status', 'completedAt', 'completedBy', 'updatedAt'])
         && request.resource.data.status == 'completed'
         && request.resource.data.score is map
@@ -202,8 +201,22 @@ service cloud.firestore {
         && request.resource.data.score.sets.size() > 0
         && request.resource.data.score.teamATotal is int
         && request.resource.data.score.teamBTotal is int
+        && (
+          request.resource.data.score.teamATotal > 0
+          || request.resource.data.score.teamBTotal > 0
+        )
         && request.resource.data.completedAt is int
         && request.resource.data.completedBy == request.auth.uid;
+    }
+
+    function isMemberMatchScoreSubmit() {
+      return resource.data.status in ['scheduled', 'in_progress']
+        && isValidCompletedScorePayload();
+    }
+
+    function isManagerCompletedScoreEdit() {
+      return resource.data.status == 'completed'
+        && isValidCompletedScorePayload();
     }
 
     match /users/{userId} {
@@ -309,7 +322,13 @@ service cloud.firestore {
         isVerifiedOrGuest()
         && request.resource.data.meetId == resource.data.meetId
         && (
-          isMeetManagerById(resource.data.meetId)
+          (
+            isMeetManagerById(resource.data.meetId)
+            && (
+              resource.data.status != 'completed'
+              || isManagerCompletedScoreEdit()
+            )
+          )
           || (
             isMeetMemberById(resource.data.meetId)
             && (
@@ -323,7 +342,19 @@ service cloud.firestore {
       );
 
       allow delete: if isSuperAdmin()
-        || (isVerifiedOrGuest() && isMeetManagerById(resource.data.meetId));
+        || (
+          isVerifiedOrGuest()
+          && (
+            (
+              isMeetManagerById(resource.data.meetId)
+              && resource.data.status != 'completed'
+            )
+            || (
+              isMeetHostById(resource.data.meetId)
+              && !existsAfter(/databases/$(database)/documents/meets/$(resource.data.meetId))
+            )
+          )
+        );
     }
   }
 }

@@ -353,11 +353,18 @@ export async function submitMatchScore(
   });
 }
 
-export async function unlockMatchScore(matchId: string): Promise<void> {
+/**
+ * Super-admin only: clears a completed match's finalized score and returns it
+ * to the scheduled queue at 0-0 (removing it from standings & leaderboards).
+ */
+export async function resetCompletedMatch(matchId: string): Promise<void> {
   if (!db) throw new Error('Firestore is not configured.');
   await updateDoc(doc(db, 'matches', matchId), {
+    score: null,
     status: 'scheduled',
     startedAt: null,
+    completedAt: null,
+    completedBy: null,
     updatedAt: Date.now(),
   });
 }

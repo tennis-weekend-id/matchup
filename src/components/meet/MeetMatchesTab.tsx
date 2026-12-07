@@ -32,6 +32,7 @@ export function MeetMatchesTab({
   scheduleHistory,
   nextReadyMatch,
   isHost,
+  isSuperAdmin = false,
   canStartAndScore,
   currentUserId,
   myPlayerIds,
@@ -63,6 +64,7 @@ export function MeetMatchesTab({
   scheduleHistory: ScheduleHistory;
   nextReadyMatch: Match | null;
   isHost: boolean;
+  isSuperAdmin?: boolean;
   canStartAndScore: boolean;
   currentUserId: string;
   myPlayerIds?: ReadonlySet<string>;
@@ -404,6 +406,7 @@ export function MeetMatchesTab({
                         key={m.id}
                         match={m}
                         isHost={isHost}
+                        isSuperAdmin={isSuperAdmin}
                         canStartAndScore={canStartAndScore}
                         currentUserId={currentUserId}
                         showRoundBadge
@@ -446,6 +449,7 @@ export function MeetMatchesTab({
                         key={m.id}
                         match={m}
                         isHost={isHost}
+                        isSuperAdmin={isSuperAdmin}
                         canStartAndScore={canStartAndScore}
                         currentUserId={currentUserId}
                         oopPosition={idx + 1}
@@ -486,6 +490,7 @@ export function MeetMatchesTab({
                         key={m.id}
                         match={m}
                         isHost={isHost}
+                        isSuperAdmin={isSuperAdmin}
                         canStartAndScore={canStartAndScore}
                         currentUserId={currentUserId}
                         showRoundBadge
@@ -522,6 +527,7 @@ export function MeetMatchesTab({
                           key={m.id}
                           match={m}
                           isHost={isHost}
+                          isSuperAdmin={isSuperAdmin}
                           canStartAndScore={canStartAndScore}
                           currentUserId={currentUserId}
                           oopPosition={

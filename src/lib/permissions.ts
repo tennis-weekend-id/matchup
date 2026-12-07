@@ -1,4 +1,4 @@
-import type { GuestPlayer, Meet } from '../types';
+import type { GuestPlayer, Match, Meet } from '../types';
 
 type MeetPermissionSubject = Pick<Meet, 'hostId' | 'participantUids' | 'coHostIds'>;
 type MeetAdminSubject = Pick<Meet, 'hostId' | 'coHostIds'>;
@@ -113,14 +113,41 @@ export function canSelfJoinOrLeaveMeet(
 }
 
 /**
- * Meet hosts, co-hosts, and super admins can generate/add matches, delete matches,
- * reorder/skip the Order of Play queue, or unlock finalized scores.
+ * Meet hosts, co-hosts, and super admins can generate/add matches, delete
+ * scheduled/live matches, reorder/skip the Order of Play queue, or edit
+ * finalized scores. Deleting or resetting completed matches is super-admin only.
  */
 export function canManageMeetMatches(
   meet: MeetAdminSubject | null | undefined,
   uid: string | null | undefined
 ): boolean {
   return canManageMeet(meet, uid);
+}
+
+/**
+ * Hosts, co-hosts, and super admins can delete scheduled or live matches.
+ * Only a super admin can delete a completed match.
+ */
+export function canDeleteMatch(
+  meet: MeetAdminSubject | null | undefined,
+  match: Pick<Match, 'status'> | null | undefined,
+  uid: string | null | undefined
+): boolean {
+  if (!meet || !match || !uid) return false;
+  if (match.status === 'completed') {
+    return isSuperAdmin(uid);
+  }
+  return canManageMeetMatches(meet, uid);
+}
+
+/**
+ * Only a super admin can reset a completed match back to 0-0 (scheduled).
+ */
+export function canResetCompletedMatch(
+  match: Pick<Match, 'status'> | null | undefined,
+  uid: string | null | undefined
+): boolean {
+  return Boolean(match && match.status === 'completed' && isSuperAdmin(uid));
 }
 
 /**

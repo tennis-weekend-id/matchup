@@ -11,6 +11,7 @@ import {
   Pencil,
   Play,
   Plus,
+  RotateCcw,
   SkipForward,
   Trash2,
   Undo2,
@@ -18,6 +19,7 @@ import {
 import { ConfirmModal } from './ConfirmModal';
 import {
   deleteMatch,
+  resetCompletedMatch,
   submitMatchScore,
 } from '../lib/matchService';
 import type { MatchConflictInfo } from '../lib/scheduleEngine';
@@ -62,6 +64,7 @@ function createInitialSets(match: Match): SetScore[] {
 export function MatchCard({
   match,
   isHost,
+  isSuperAdmin = false,
   canStartAndScore,
   currentUserId,
   oopPosition,
@@ -85,6 +88,7 @@ export function MatchCard({
 }: {
   match: Match;
   isHost: boolean;
+  isSuperAdmin?: boolean;
   canStartAndScore?: boolean;
   currentUserId: string;
   oopPosition?: number;
@@ -117,6 +121,7 @@ export function MatchCard({
   const [saving, setSaving] = useState(false);
   const [editingCompleted, setEditingCompleted] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
   const isDirtyRef = useRef(false);
   const [scoreExpanded, setScoreExpanded] = useState<boolean>(
     !compactScoreEntry || match.status === 'in_progress'
@@ -133,6 +138,8 @@ export function MatchCard({
   useEffect(() => {
     isDirtyRef.current = false;
     setEditingCompleted(false);
+    setConfirmDelete(false);
+    setConfirmReset(false);
     setDraftSets(toDraftSets(createInitialSets(match)));
     setError(null);
   }, [match.id]);
@@ -140,6 +147,7 @@ export function MatchCard({
   useEffect(() => {
     if (match.status !== 'completed') {
       setEditingCompleted(false);
+      setConfirmReset(false);
     }
     if (match.status === 'completed' || !isDirtyRef.current) {
       isDirtyRef.current = false;
@@ -178,6 +186,8 @@ export function MatchCard({
   const isInProgress = match.status === 'in_progress';
   const isScheduled = match.status === 'scheduled';
   const canOperate = canStartAndScore ?? isHost;
+  const canDeleteThisMatch = isCompleted ? isSuperAdmin : isHost;
+  const canResetThisMatch = isCompleted && isSuperAdmin;
   const hasConflict = Boolean(conflicts?.hasConflict);
   const busyFlag = saving || actionBusy;
 
@@ -246,6 +256,12 @@ export function MatchCard({
 
   async function handleSaveScore() {
     const sets = toNumericSets(draftSets);
+    const isAllZero = sets.every((s) => s.a === 0 && s.b === 0);
+    if (canResetThisMatch && isAllZero) {
+      setError(null);
+      setConfirmReset(true);
+      return;
+    }
     const result = evaluateMatchScore(match.scoringPresetId, sets);
     if (!result.valid || !result.score) {
       setError(result.error ?? 'Invalid score.');
@@ -288,12 +304,30 @@ export function MatchCard({
   }
 
   async function handleDeleteConfirmed() {
+    if (!canDeleteThisMatch) return;
     setSaving(true);
+    setError(null);
     try {
       await deleteMatch(match.id);
       setConfirmDelete(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete match.');
+      setSaving(false);
+    }
+  }
+
+  async function handleResetConfirmed() {
+    if (!canResetThisMatch) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await resetCompletedMatch(match.id);
+      isDirtyRef.current = false;
+      setEditingCompleted(false);
+      setConfirmReset(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to reset match.');
+    } finally {
       setSaving(false);
     }
   }
@@ -388,14 +422,16 @@ export function MatchCard({
           )}
         </div>
 
-        {!isCompleted &&
+        {((!isCompleted &&
           (isHost ||
             (canOperate &&
               isInProgress &&
               (Boolean(onReturnToQueue) ||
-                (Boolean(onReassignCourt) && switchableCourts.length > 0)))) && (
+                (Boolean(onReassignCourt) && switchableCourts.length > 0))))) ||
+          (isCompleted && (canResetThisMatch || canDeleteThisMatch))) && (
           <div className="flex shrink-0 items-center gap-1">
-            {canOperate &&
+            {!isCompleted &&
+              canOperate &&
               isInProgress &&
               onReassignCourt &&
               switchableCourts.length > 0 && (
@@ -421,7 +457,7 @@ export function MatchCard({
                   ))}
                 </select>
               )}
-            {canOperate && isInProgress && onReturnToQueue && (
+            {!isCompleted && canOperate && isInProgress && onReturnToQueue && (
               <button
                 type="button"
                 onClick={() => onReturnToQueue(match)}
@@ -433,11 +469,28 @@ export function MatchCard({
                 <Undo2 className="h-4 w-4" />
               </button>
             )}
-            {isHost && (
+            {canResetThisMatch && (
+              <button
+                type="button"
+                onClick={() => setConfirmReset(true)}
+                disabled={busyFlag}
+                title="Reset match to 0–0 (Super Admin)"
+                aria-label="Reset completed match to 0–0"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-amber-50 hover:text-amber-700 disabled:opacity-40 dark:text-slate-500 dark:hover:bg-amber-950/60 dark:hover:text-amber-400"
+              >
+                <RotateCcw className="h-4 w-4" />
+              </button>
+            )}
+            {canDeleteThisMatch && (
               <button
                 type="button"
                 onClick={() => setConfirmDelete(true)}
                 disabled={busyFlag}
+                title={
+                  isCompleted
+                    ? 'Delete completed match (Super Admin)'
+                    : 'Delete match'
+                }
                 aria-label="Delete match"
                 className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40 dark:text-slate-500 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
               >
@@ -846,24 +899,37 @@ export function MatchCard({
                 )}
 
                 {editingCompleted ? (
-                  <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2">
-                    <button
-                      type="button"
-                      onClick={handleCancelEditCompleted}
-                      disabled={busyFlag}
-                      className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-4 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleSaveScore}
-                      disabled={busyFlag}
-                      className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-emerald-700 disabled:opacity-60"
-                    >
-                      <CheckCircle2 className="h-4 w-4" />
-                      {saving ? 'Saving...' : 'Save Updated Score'}
-                    </button>
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2">
+                      <button
+                        type="button"
+                        onClick={handleCancelEditCompleted}
+                        disabled={busyFlag}
+                        className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-4 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleSaveScore}
+                        disabled={busyFlag}
+                        className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-emerald-700 disabled:opacity-60"
+                      >
+                        <CheckCircle2 className="h-4 w-4" />
+                        {saving ? 'Saving...' : 'Save Updated Score'}
+                      </button>
+                    </div>
+                    {canResetThisMatch && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmReset(true)}
+                        disabled={busyFlag}
+                        className="flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 text-xs font-bold text-amber-800 transition hover:bg-amber-100 disabled:opacity-50 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-300 dark:hover:bg-amber-950"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        Reset Match to 0–0
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <button
@@ -890,14 +956,38 @@ export function MatchCard({
 
       <ConfirmModal
         open={confirmDelete}
-        title="Delete Match?"
-        message={`Remove ${match.teamA.playerNames.join(
-          ' & '
-        )} vs ${match.teamB.playerNames.join(' & ')} from this meet?`}
+        title={isCompleted ? 'Delete Completed Match?' : 'Delete Match?'}
+        message={
+          isCompleted
+            ? `Permanently delete the finalized match ${match.teamA.playerNames.join(
+                ' & '
+              )} vs ${match.teamB.playerNames.join(' & ')}${
+                match.score ? ` (${formatScoreSummary(match.score)})` : ''
+              }? This will remove it from standings and leaderboards and cannot be undone.`
+            : `Remove ${match.teamA.playerNames.join(
+                ' & '
+              )} vs ${match.teamB.playerNames.join(' & ')} from this meet?`
+        }
         confirmLabel="Delete Match"
         busy={saving}
         onCancel={() => setConfirmDelete(false)}
         onConfirm={handleDeleteConfirmed}
+      />
+
+      <ConfirmModal
+        open={confirmReset}
+        title="Reset Match to 0–0?"
+        message={`Clear the finalized score${
+          match.score ? ` (${formatScoreSummary(match.score)})` : ''
+        } for ${match.teamA.playerNames.join(
+          ' & '
+        )} vs ${match.teamB.playerNames.join(
+          ' & '
+        )} and return it to the scheduled queue at 0–0? Standings and leaderboards will update accordingly.`}
+        confirmLabel="Reset to 0–0"
+        busy={saving}
+        onCancel={() => setConfirmReset(false)}
+        onConfirm={handleResetConfirmed}
       />
     </div>
   );

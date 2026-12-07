@@ -47,6 +47,7 @@ import {
   canManageMeet,
   canStartAndScoreMatch,
   isMeetRosterLocked,
+  isSuperAdmin,
 } from '../lib/permissions';
 import {
   buildCourtScheduleContext,
@@ -503,6 +504,7 @@ export function MeetDetailPage() {
   }
 
   const isHost = canManageMeet(meet, user?.uid);
+  const isSuperAdminUser = isSuperAdmin(user?.uid);
   const canDeleteMeet = canDeleteOrAssignCoHosts(meet, user?.uid);
   const canStartAndScore = canStartAndScoreMatch(meet, user?.uid);
   const isJoined = joined.some((p) => p.id === user?.uid);
@@ -1260,6 +1262,7 @@ export function MeetDetailPage() {
           scheduleHistory={scheduleHistory}
           nextReadyMatch={nextReadyMatch}
           isHost={isHost}
+          isSuperAdmin={isSuperAdminUser}
           canStartAndScore={canStartAndScore}
           currentUserId={user?.uid ?? ''}
           myPlayerIds={myPlayerIds}
