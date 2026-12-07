@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { hasUnreadChat, mergeChatReadMaps } from '../chatService';
+import {
+  buildChatPreviewText,
+  hasUnreadChat,
+  mergeChatReadMaps,
+} from '../chatService';
 import {
   PHOTO_QUALITY_PRESETS,
   computeScaledDimensions,
@@ -32,6 +36,18 @@ describe('chat unread logic', () => {
     expect(
       mergeChatReadMaps({ m1: 100, m2: 500 }, { m1: 250, m2: 300, m3: 900 })
     ).toEqual({ m1: 250, m2: 500, m3: 900 });
+  });
+
+  it('builds consistent chat preview strings for text and photos', () => {
+    expect(buildChatPreviewText('  Court 2 ready!  ', false)).toBe(
+      'Court 2 ready!'
+    );
+    expect(buildChatPreviewText('Nice rally', true, 'standard')).toBe(
+      'Photo · Nice rally'
+    );
+    expect(buildChatPreviewText('', true, 'hd')).toBe('Sent a Full HD photo');
+    expect(buildChatPreviewText('', true, 'standard')).toBe('Sent a photo');
+    expect(buildChatPreviewText('a'.repeat(150), false)).toHaveLength(120);
   });
 });
 

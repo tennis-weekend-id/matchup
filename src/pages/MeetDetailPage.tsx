@@ -1,6 +1,7 @@
-import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { MessageCircle } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { ConfirmModal } from '../components/ConfirmModal';
 import { MeetHeaderCard } from '../components/meet/MeetHeaderCard';
 import { MeetMatchesTab } from '../components/meet/MeetMatchesTab';
 import { MeetRosterTab } from '../components/meet/MeetRosterTab';
@@ -10,6 +11,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useChatReads } from '../contexts/ChatReadsContext';
 import { useCurrentTimeMs } from '../hooks/useCurrentTimeMs';
 import { computeLeaderboard, getMatchFormat } from '../lib/leaderboard';
+import { hasUserJoinedMeet, isMeetPast } from '../lib/meetHistory';
 import {
   applyRecalculatedOop,
   reassignMatchCourt,
@@ -30,6 +32,7 @@ import {
   splitRoster,
   subscribeMeet,
   toggleParticipantFlag,
+  transferMeetHost,
   updateMeetCoHosts,
   updateMeetStatus,
   type ParticipantInput,
@@ -69,6 +72,7 @@ import type {
   MatchScore,
   Meet,
   MeetStatus,
+  Participant,
 } from '../types';
 
 const AddParticipantsModal = lazy(() =>
@@ -114,7 +118,7 @@ export function MeetDetailPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { user, profile } = useAuth();
-  const { users, guestLinks, guestNames } = useAppData();
+  const { users, guests, guestLinks, guestNames, userNames } = useAppData();
   const { isMeetUnread } = useChatReads();
 
   const [meet, setMeet] = useState<Meet | null>(null);
@@ -139,11 +143,32 @@ export function MeetDetailPage() {
   const [showGenerator, setShowGenerator] = useState(false);
   const [showPlayerPicker, setShowPlayerPicker] = useState(false);
   const [showEditMeet, setShowEditMeet] = useState(false);
+  const [confirmDeleteMeet, setConfirmDeleteMeet] = useState(false);
+  const [transferHostTarget, setTransferHostTarget] =
+    useState<Participant | null>(null);
   const [oopBusy, setOopBusy] = useState(false);
+  const lastAutoOopSigRef = useRef<string>('');
   const [standingsFormat, setStandingsFormat] = useState<MatchFormat | null>(
     null
   );
   const nowMs = useCurrentTimeMs(meet ? [meet] : []);
+
+  const linkedGuestIds = useMemo(() => {
+    if (!user?.uid) return new Set<string>();
+    return new Set(
+      guests.filter((g) => g.linkedUserId === user.uid).map((g) => g.id)
+    );
+  }, [guests, user?.uid]);
+
+  const coHostNames = useMemo(() => {
+    if (!meet?.coHostIds || meet.coHostIds.length === 0) return [];
+    const participantNameById = new Map(
+      (meet.participants ?? []).map((p) => [p.id, p.displayName])
+    );
+    return meet.coHostIds.map(
+      (id) => userNames.get(id) ?? participantNameById.get(id) ?? 'Co-Host'
+    );
+  }, [meet?.coHostIds, meet?.participants, userNames]);
 
   useEffect(() => {
     const param = searchParams.get('tab');
@@ -356,9 +381,63 @@ export function MeetDetailPage() {
         formatFilter: effectiveStandingsFormat,
         guestLinks,
         guestNames,
+        userNames,
       }),
-    [matches, meet?.sport, effectiveStandingsFormat, guestLinks, guestNames]
+    [matches, meet?.sport, effectiveStandingsFormat, guestLinks, guestNames, userNames]
   );
+
+  // Reconcile Auto-OOP on the host/co-host device if a non-host member starts or scores a match
+  useEffect(() => {
+    if (!meet || !user?.uid) return;
+    if (!canManageMeet(meet, user.uid) || !autoAdjustOop || oopBusy) return;
+    if (autoScheduledMatches.length === 0) return;
+
+    const sig = [
+      inProgressMatches.map((m) => `${m.id}@${m.court}`).join(','),
+      autoScheduledMatches
+        .slice(0, Math.max(1, availableCourts.length))
+        .map((m) => `${m.id}@${m.court}`)
+        .join(','),
+    ].join('|');
+
+    if (lastAutoOopSigRef.current === sig) return;
+
+    const action = evaluateOopAfterComplete(
+      matches,
+      activeCourtsCount,
+      buildCourtScheduleContext(meet, activeCourtsCount, Date.now())
+    );
+    if (action.type === 'noop') return;
+
+    lastAutoOopSigRef.current = sig;
+    if (action.type === 'recalculate') {
+      void (async () => {
+        setOopBusy(true);
+        try {
+          await runOopRecalculation(matches, {
+            noticeText:
+              'Auto-adjusted upcoming Order of Play around active courts.',
+          });
+        } catch {
+          // Ignore transient contention if another co-host reconciled simultaneously
+        } finally {
+          setOopBusy(false);
+        }
+      })();
+    } else if (action.type === 'reassign_court') {
+      void reassignMatchCourt(action.matchId, action.court).catch(() => {});
+    }
+  }, [
+    meet,
+    user?.uid,
+    matches,
+    inProgressMatches,
+    autoScheduledMatches,
+    availableCourts.length,
+    activeCourtsCount,
+    autoAdjustOop,
+    oopBusy,
+  ]);
 
   function selectTab(nextTab: DetailTab) {
     setActiveTab(nextTab);
@@ -399,13 +478,20 @@ export function MeetDetailPage() {
   const isJoined = joined.some((p) => p.id === user?.uid);
   const waitlistIdx = waitlist.findIndex((p) => p.id === user?.uid);
   const isWaitlisted = waitlistIdx !== -1;
+  const isJoinedViaGuest = Boolean(
+    user?.uid &&
+      !isJoined &&
+      !isWaitlisted &&
+      hasUserJoinedMeet(meet, user.uid, linkedGuestIds)
+  );
   const isRosterLocked = isMeetRosterLocked(meet);
+  const canExportPdf = isMeetPast(meet, nowMs);
   const effectiveStatus = getEffectiveMeetStatus(meet, nowMs);
   const hasStartTimePassed = nowMs >= getMeetStartsAtMs(meet);
   const hasUnreadChat = activeTab !== 'chat' && isMeetUnread(meet);
 
   async function handleJoinOrLeave() {
-    if (!user || !profile || !meet || isRosterLocked) return;
+    if (!user || !profile || !meet || isRosterLocked || isJoinedViaGuest) return;
     setBusy(true);
     setError(null);
     try {
@@ -488,8 +574,32 @@ export function MeetDetailPage() {
     if (!meet) return;
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       await removeParticipant(meet.id, participantId);
+
+      const wasInScheduled = scheduledMatches.some((m) =>
+        getMatchPlayerIds(m).includes(participantId)
+      );
+      if (wasInScheduled) {
+        if (autoAdjustOop && autoScheduledMatches.length > 0) {
+          const remainingJoined = splitRoster({
+            ...meet,
+            participants: (meet.participants ?? []).filter(
+              (p) => p.id !== participantId
+            ),
+          }).joined;
+          await runOopRecalculation(matches, {
+            playersOverride: remainingJoined,
+            noticeText:
+              'Removed player and updated upcoming Order of Play for remaining players.',
+          });
+        } else {
+          setNotice(
+            'Removed player still appears in scheduled matches — tap Recalc in Matches tab to update OOP.'
+          );
+        }
+      }
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Failed to remove participant.'
@@ -552,14 +662,43 @@ export function MeetDetailPage() {
     }
   }
 
-  async function handleDeleteMeet() {
+  async function handleConfirmDeleteMeet() {
     if (!meet || !canDeleteMeet) return;
-    if (!window.confirm('Delete this meet and all its matches?')) return;
+    setBusy(true);
     try {
       await deleteMeet(meet.id);
       navigate('/');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete meet.');
+      setBusy(false);
+      setConfirmDeleteMeet(false);
+    }
+  }
+
+  async function handleConfirmTransferHost() {
+    if (!meet || !canDeleteMeet || !transferHostTarget) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await transferMeetHost(
+        meet.id,
+        {
+          uid: transferHostTarget.id,
+          displayName: transferHostTarget.displayName,
+        },
+        meet.coHostIds ?? []
+      );
+      setNotice(
+        `Transferred primary host role to ${transferHostTarget.displayName}.`
+      );
+      setTransferHostTarget(null);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to transfer meet host.'
+      );
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -568,6 +707,7 @@ export function MeetDetailPage() {
     options?: {
       deferPlayerIds?: ReadonlySet<string>;
       deferMatchSignature?: string;
+      playersOverride?: Participant[];
       noticeText?: string;
     }
   ) {
@@ -587,7 +727,7 @@ export function MeetDetailPage() {
     const fmt = meet.scheduleConfig?.format ?? targetAuto[0].format;
 
     const drafts = recalculateRemainingOop({
-      players: joined,
+      players: options?.playersOverride ?? joined,
       allMatches: snapshotMatches,
       courtsCount: activeCourtsCount,
       format: fmt,
@@ -751,6 +891,30 @@ export function MeetDetailPage() {
     }
   }
 
+  async function handleReassignCourt(match: Match, court: number) {
+    if (!meet) return;
+    if (scheduleHistory.occupiedCourts.has(court)) {
+      const courtLabel = getCourtDisplayLabel(
+        meet.sport,
+        court,
+        meet.courtBookings
+      );
+      setError(`${courtLabel} already has an ongoing match.`);
+      return;
+    }
+    setOopBusy(true);
+    setError(null);
+    try {
+      await reassignMatchCourt(match.id, court);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to switch match court.'
+      );
+    } finally {
+      setOopBusy(false);
+    }
+  }
+
   async function handleSkipMatch(match: Match) {
     if (!meet) return;
     setOopBusy(true);
@@ -839,13 +1003,15 @@ export function MeetDetailPage() {
   }
 
   function handleExportPdf() {
-    if (!meet || meet.status !== 'completed') return;
+    if (!meet || !canExportPdf) return;
     setError(null);
     try {
       const filename = downloadMeetScorePdf({
         meet,
         matches,
         guestLinks,
+        guestNames,
+        userNames,
       });
       setNotice(`Exported score report (${filename}).`);
     } catch (err) {
@@ -873,6 +1039,7 @@ export function MeetDetailPage() {
       const text = formatMeetWhatsAppResults(meet, matches, {
         guestLinks,
         guestNames,
+        userNames,
         standings,
       });
       await copyTextToClipboard(text);
@@ -889,11 +1056,14 @@ export function MeetDetailPage() {
         joined={joined}
         waitlist={waitlist}
         isJoined={isJoined}
+        isJoinedViaGuest={isJoinedViaGuest}
         isWaitlisted={isWaitlisted}
         waitlistIdx={waitlistIdx}
+        coHostNames={coHostNames}
         isHost={isHost}
         canDeleteMeet={canDeleteMeet}
         isRosterLocked={isRosterLocked}
+        canExportPdf={canExportPdf}
         effectiveStatus={effectiveStatus}
         hasStartTimePassed={hasStartTimePassed}
         hasCompletedMatches={completedMatches.length > 0}
@@ -904,7 +1074,7 @@ export function MeetDetailPage() {
           setError(null);
           setShowEditMeet(true);
         }}
-        onDeleteMeet={handleDeleteMeet}
+        onDeleteMeet={() => setConfirmDeleteMeet(true)}
         onJoinOrLeave={handleJoinOrLeave}
         onExportPdf={handleExportPdf}
         onCopyWhatsAppInvite={handleCopyWhatsAppInvite}
@@ -978,6 +1148,7 @@ export function MeetDetailPage() {
           onRemovePlayer={handleRemovePlayer}
           onToggleFlag={handleToggleFlag}
           onToggleCoHost={handleToggleCoHost}
+          onTransferHost={(p) => setTransferHostTarget(p)}
         />
       )}
 
@@ -1002,10 +1173,12 @@ export function MeetDetailPage() {
           canStartAndScore={canStartAndScore}
           currentUserId={user?.uid ?? ''}
           oopBusy={oopBusy}
+          nowMs={nowMs}
           onOpenGenerator={() => setShowGenerator(true)}
           onToggleAutoOop={handleToggleAutoOop}
           onManualRecalculateOop={handleManualRecalculateOop}
           onStartMatch={handleStartMatch}
+          onReassignCourt={handleReassignCourt}
           onReturnToQueue={handleReturnToQueue}
           onSkipMatch={handleSkipMatch}
           onMoveScheduledMatch={handleMoveScheduledMatch}
@@ -1070,6 +1243,31 @@ export function MeetDetailPage() {
           />
         </Suspense>
       )}
+
+      <ConfirmModal
+        open={confirmDeleteMeet}
+        title="Delete Meet?"
+        message={`Delete "${meet.title}" and all its matches and chat messages? This cannot be undone.`}
+        confirmLabel="Delete Meet"
+        busy={busy}
+        onCancel={() => setConfirmDeleteMeet(false)}
+        onConfirm={handleConfirmDeleteMeet}
+      />
+
+      <ConfirmModal
+        open={Boolean(transferHostTarget)}
+        title="Transfer Primary Host?"
+        message={
+          transferHostTarget
+            ? `Transfer primary host ownership of "${meet.title}" to ${transferHostTarget.displayName}? Only the primary host can delete this meet or manage co-hosts.`
+            : ''
+        }
+        confirmLabel="Transfer Host"
+        tone="primary"
+        busy={busy}
+        onCancel={() => setTransferHostTarget(null)}
+        onConfirm={handleConfirmTransferHost}
+      />
     </div>
   );
 }

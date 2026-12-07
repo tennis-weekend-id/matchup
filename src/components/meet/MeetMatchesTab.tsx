@@ -34,10 +34,12 @@ export function MeetMatchesTab({
   canStartAndScore,
   currentUserId,
   oopBusy,
+  nowMs,
   onOpenGenerator,
   onToggleAutoOop,
   onManualRecalculateOop,
   onStartMatch,
+  onReassignCourt,
   onReturnToQueue,
   onSkipMatch,
   onMoveScheduledMatch,
@@ -62,10 +64,12 @@ export function MeetMatchesTab({
   canStartAndScore: boolean;
   currentUserId: string;
   oopBusy: boolean;
+  nowMs: number;
   onOpenGenerator: () => void;
   onToggleAutoOop: () => void;
   onManualRecalculateOop: () => void;
   onStartMatch: (match: Match, court: number) => Promise<void>;
+  onReassignCourt: (match: Match, court: number) => Promise<void>;
   onReturnToQueue: (match: Match) => Promise<void>;
   onSkipMatch: (match: Match) => Promise<void>;
   onMoveScheduledMatch: (
@@ -301,9 +305,12 @@ export function MeetMatchesTab({
                         canStartAndScore={canStartAndScore}
                         currentUserId={currentUserId}
                         showRoundBadge
+                        availableCourts={availableCourts}
                         courtBookings={meet.courtBookings}
                         padelTargetPoints={meet.padelTargetPoints}
                         actionBusy={oopBusy}
+                        nowMs={nowMs}
+                        onReassignCourt={onReassignCourt}
                         onReturnToQueue={onReturnToQueue}
                         onComplete={onCompleteMatch}
                       />
@@ -421,7 +428,7 @@ export function MeetMatchesTab({
                               : undefined
                           }
                           availableCourts={
-                            m.status === 'scheduled'
+                            m.status === 'scheduled' || m.status === 'in_progress'
                               ? availableCourts
                               : undefined
                           }
@@ -429,12 +436,14 @@ export function MeetMatchesTab({
                           padelTargetPoints={meet.padelTargetPoints}
                           compactScoreEntry={compactScheduledScores}
                           actionBusy={oopBusy}
+                          nowMs={nowMs}
                           canMoveUp={schedIdx !== undefined && schedIdx > 0}
                           canMoveDown={
                             schedIdx !== undefined &&
                             schedIdx < scheduledMatches.length - 1
                           }
                           onStartOnCourt={onStartMatch}
+                          onReassignCourt={onReassignCourt}
                           onReturnToQueue={onReturnToQueue}
                           onSkip={onSkipMatch}
                           onMoveUp={(item) =>

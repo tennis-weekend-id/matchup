@@ -38,6 +38,8 @@ export function HistoryPage() {
   const {
     guests,
     guestLinks,
+    guestNames,
+    userNames,
     completedMatches: matches,
     ensureCompletedMatches,
   } = useAppData();
@@ -288,6 +290,7 @@ export function HistoryPage() {
               : { mp: 0, wins: 0, losses: 0, draws: 0 };
             const hasUnread = isMeetUnread(meet);
             const effectiveStatus = getEffectiveMeetStatus(meet, nowMs);
+            const isPastMeet = isMeetPast(meet, nowMs);
 
             return (
               <article
@@ -375,7 +378,7 @@ export function HistoryPage() {
 
                 <div
                   className={`mt-3 grid gap-2 ${
-                    meet.status === 'completed'
+                    isPastMeet
                       ? 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]'
                       : 'grid-cols-2'
                   }`}
@@ -396,7 +399,7 @@ export function HistoryPage() {
                       <span className="h-2 w-2 rounded-full bg-rose-500" />
                     )}
                   </Link>
-                  {meet.status === 'completed' && (
+                  {isPastMeet && (
                     <button
                       type="button"
                       onClick={() =>
@@ -404,6 +407,8 @@ export function HistoryPage() {
                           meet,
                           matches: matches.filter((m) => m.meetId === meet.id),
                           guestLinks,
+                          guestNames,
+                          userNames,
                         })
                       }
                       aria-label={`Export ${meet.title} scores as PDF`}

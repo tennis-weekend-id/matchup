@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Award, Filter } from 'lucide-react';
 import { LeaderboardTable } from '../components/LeaderboardTable';
 import { PlayerStatsModal } from '../components/PlayerStatsModal';
 import { useAppData } from '../contexts/AppDataContext';
+import { useAuth } from '../contexts/AuthContext';
 import { useChatReads } from '../contexts/ChatReadsContext';
 import {
   computeLeaderboard,
@@ -15,17 +16,22 @@ import { SPORTS, SPORT_META } from '../lib/sports';
 import type { LeaderboardRow, MatchFormat, Sport } from '../types';
 
 export function LeaderboardPage() {
+  const { profile } = useAuth();
   const { meets } = useChatReads();
   const {
     guestLinks,
     guestNames,
+    userNames,
     completedMatches: matches,
     loadingCompletedMatches: loading,
     completedMatchesError: error,
     ensureCompletedMatches,
   } = useAppData();
-  const [sportFilter, setSportFilter] = useState<Sport>(SPORTS[0]);
+  const [sportFilter, setSportFilter] = useState<Sport>(
+    () => profile?.preferredSports?.[0] ?? SPORTS[0]
+  );
   const [formatFilter, setFormatFilter] = useState<MatchFormat>('singles');
+  const formatTouchedRef = useRef(false);
   const [scope, setScope] = useState<'overall' | 'meet'>('overall');
   const [selectedMeetId, setSelectedMeetId] = useState<string>('');
   const [includeGuests, setIncludeGuests] = useState<boolean>(true);
@@ -101,6 +107,12 @@ export function LeaderboardPage() {
     [scopedMatches]
   );
 
+  useEffect(() => {
+    if (!formatTouchedRef.current && singlesCount === 0 && doublesCount > 0) {
+      setFormatFilter('doubles');
+    }
+  }, [singlesCount, doublesCount]);
+
   const rows = useMemo(
     () =>
       computeLeaderboard(scopedMatches, sportFilter, {
@@ -108,6 +120,7 @@ export function LeaderboardPage() {
         includeWalkInGuests: includeGuests,
         guestLinks,
         guestNames,
+        userNames,
       }),
     [
       scopedMatches,
@@ -116,6 +129,7 @@ export function LeaderboardPage() {
       includeGuests,
       guestLinks,
       guestNames,
+      userNames,
     ]
   );
 
@@ -238,7 +252,10 @@ export function LeaderboardPage() {
       <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-200/70 p-1 dark:bg-slate-800">
         <button
           type="button"
-          onClick={() => setFormatFilter('singles')}
+          onClick={() => {
+            formatTouchedRef.current = true;
+            setFormatFilter('singles');
+          }}
           className={`min-h-[40px] rounded-xl text-xs font-bold transition ${
             formatFilter === 'singles'
               ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
@@ -249,7 +266,10 @@ export function LeaderboardPage() {
         </button>
         <button
           type="button"
-          onClick={() => setFormatFilter('doubles')}
+          onClick={() => {
+            formatTouchedRef.current = true;
+            setFormatFilter('doubles');
+          }}
           className={`min-h-[40px] rounded-xl text-xs font-bold transition ${
             formatFilter === 'doubles'
               ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
@@ -306,6 +326,7 @@ export function LeaderboardPage() {
           meetDateById={meetDateById}
           guestLinks={guestLinks}
           guestNames={guestNames}
+          userNames={userNames}
           onClose={() => setSelectedPlayer(null)}
         />
       )}

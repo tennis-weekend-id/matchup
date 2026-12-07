@@ -8,6 +8,7 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
+import { ConfirmModal } from '../components/ConfirmModal';
 import { LinkGuestModal } from '../components/LinkGuestModal';
 import { SportBadge } from '../components/SportBadge';
 import { SwipeableGuestRow } from '../components/SwipeableGuestRow';
@@ -55,6 +56,11 @@ export function PlayersPage() {
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
   const [swipedGuestId, setSwipedGuestId] = useState<string | null>(null);
   const [linkingGuest, setLinkingGuest] = useState<GuestPlayer | null>(null);
+  const [confirmGuestAction, setConfirmGuestAction] = useState<{
+    kind: 'unlink' | 'delete';
+    guestId: string;
+    name: string;
+  } | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [localError, setError] = useState<string | null>(null);
   const error = localError ?? directoryError;
@@ -129,46 +135,28 @@ export function PlayersPage() {
     }
   }
 
-  async function handleUnlinkGuest(guestId: string, name: string) {
-    if (
-      !window.confirm(
-        `Unlink guest "${name}" from its registered account? Match history will separate again.`
-      )
-    ) {
-      return;
-    }
+  async function handleConfirmGuestAction() {
+    if (!confirmGuestAction) return;
+    const { kind, guestId, name } = confirmGuestAction;
     setBusyActionId(guestId);
     setError(null);
     setFeedback(null);
     try {
-      await unlinkGuest(guestId);
-      setFeedback(`Unlinked guest "${name}".`);
+      if (kind === 'unlink') {
+        await unlinkGuest(guestId);
+        setFeedback(`Unlinked guest "${name}".`);
+      } else {
+        await deleteGuest(guestId);
+        setFeedback(`Removed "${name}" from the guest list.`);
+      }
+      setConfirmGuestAction(null);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Failed to unlink guest.'
-      );
-    } finally {
-      setBusyActionId(null);
-    }
-  }
-
-  async function handleDeleteGuest(guestId: string, name: string) {
-    if (
-      !window.confirm(
-        `Remove guest "${name}" from the player directory? Existing match history is kept.`
-      )
-    ) {
-      return;
-    }
-    setBusyActionId(guestId);
-    setError(null);
-    setFeedback(null);
-    try {
-      await deleteGuest(guestId);
-      setFeedback(`Removed "${name}" from the guest list.`);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Failed to remove guest.'
+        err instanceof Error
+          ? err.message
+          : kind === 'unlink'
+          ? 'Failed to unlink guest.'
+          : 'Failed to remove guest.'
       );
     } finally {
       setBusyActionId(null);
@@ -439,7 +427,11 @@ export function PlayersPage() {
                             type="button"
                             disabled={busyActionId === player.id}
                             onClick={() =>
-                              handleUnlinkGuest(player.id, player.displayName)
+                              setConfirmGuestAction({
+                                kind: 'unlink',
+                                guestId: player.id,
+                                name: player.displayName,
+                              })
                             }
                             className="inline-flex h-9 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-bold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                           >
@@ -485,7 +477,11 @@ export function PlayersPage() {
                       handleRenameGuest(player.id, player.displayName, newName)
                     }
                     onDelete={() =>
-                      handleDeleteGuest(player.id, player.displayName)
+                      setConfirmGuestAction({
+                        kind: 'delete',
+                        guestId: player.id,
+                        name: player.displayName,
+                      })
                     }
                   >
                     {rowContent}
@@ -520,6 +516,31 @@ export function PlayersPage() {
           onClose={() => setLinkingGuest(null)}
         />
       )}
+
+      <ConfirmModal
+        open={Boolean(confirmGuestAction)}
+        title={
+          confirmGuestAction?.kind === 'unlink'
+            ? 'Unlink Guest Account?'
+            : 'Remove Guest?'
+        }
+        message={
+          confirmGuestAction?.kind === 'unlink'
+            ? `Unlink guest "${confirmGuestAction.name}" from its registered account? Match history will separate again.`
+            : confirmGuestAction
+            ? `Remove guest "${confirmGuestAction.name}" from the player directory? Existing match history is kept.`
+            : ''
+        }
+        confirmLabel={
+          confirmGuestAction?.kind === 'unlink' ? 'Unlink' : 'Remove Guest'
+        }
+        tone={confirmGuestAction?.kind === 'unlink' ? 'primary' : 'danger'}
+        busy={Boolean(
+          confirmGuestAction && busyActionId === confirmGuestAction.guestId
+        )}
+        onCancel={() => setConfirmGuestAction(null)}
+        onConfirm={handleConfirmGuestAction}
+      />
     </div>
   );
 }

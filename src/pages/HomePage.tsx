@@ -430,10 +430,19 @@ export function HomePage() {
               (p) => p.id === user?.uid
             );
             const isWaitlisted = waitlistIndex !== -1;
+            const isJoinedViaGuest = Boolean(
+              user?.uid &&
+                !isJoined &&
+                !isWaitlisted &&
+                hasUserJoinedMeet(meet, user.uid, linkedGuestIds)
+            );
             const isFull = joined.length >= meet.maxPlayers;
             const isCompleted = isMeetRosterLocked(meet);
             const isInvolved =
-              meet.hostId === user?.uid || isJoined || isWaitlisted;
+              meet.hostId === user?.uid ||
+              isJoined ||
+              isWaitlisted ||
+              isJoinedViaGuest;
             const hasUnread = isInvolved && isMeetUnread(meet);
             const fillPct = Math.min(
               100,
@@ -548,7 +557,9 @@ export function HomePage() {
                       <Link
                         to={`/meets/${meet.id}`}
                         className={`relative flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-slate-800 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 ${
-                          isJoined || isWaitlisted ? '' : 'col-span-2'
+                          isJoined || isJoinedViaGuest || isWaitlisted
+                            ? ''
+                            : 'col-span-2'
                         }`}
                       >
                         <span>View Results</span>
@@ -556,15 +567,19 @@ export function HomePage() {
                           <span className="h-2 w-2 rounded-full bg-rose-500" />
                         )}
                       </Link>
-                      {(isJoined || isWaitlisted) && (
+                      {(isJoined || isJoinedViaGuest || isWaitlisted) && (
                         <span
                           className={`flex min-h-[44px] items-center justify-center rounded-xl border px-3 text-xs font-bold ${
-                            isJoined
+                            isJoined || isJoinedViaGuest
                               ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
                               : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
                           }`}
                         >
-                          {isJoined ? 'Joined' : `Waitlist #${waitlistIndex + 1}`}
+                          {isJoined
+                            ? 'Joined'
+                            : isJoinedViaGuest
+                            ? 'Joined (Guest)'
+                            : `Waitlist #${waitlistIndex + 1}`}
                         </span>
                       )}
                     </>
@@ -579,30 +594,36 @@ export function HomePage() {
                           <span className="h-2 w-2 rounded-full bg-rose-500" />
                         )}
                       </Link>
-                      <button
-                        type="button"
-                        disabled={busyMeetId === meet.id}
-                        onClick={() => handleToggleJoin(meet)}
-                        className={`flex min-h-[44px] items-center justify-center rounded-xl px-3 text-xs font-bold transition disabled:opacity-60 ${
-                          isJoined
-                            ? 'border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-950'
+                      {isJoinedViaGuest ? (
+                        <span className="flex min-h-[44px] items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-bold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                          Joined (Guest)
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busyMeetId === meet.id}
+                          onClick={() => handleToggleJoin(meet)}
+                          className={`flex min-h-[44px] items-center justify-center rounded-xl px-3 text-xs font-bold transition disabled:opacity-60 ${
+                            isJoined
+                              ? 'border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-950'
+                              : isWaitlisted
+                              ? 'border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300 dark:hover:bg-amber-950'
+                              : isFull
+                              ? 'bg-amber-500 text-white hover:bg-amber-600'
+                              : 'bg-slate-900 text-white hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500'
+                          }`}
+                        >
+                          {busyMeetId === meet.id
+                            ? 'Updating...'
+                            : isJoined
+                            ? 'Joined (Tap to Leave)'
                             : isWaitlisted
-                            ? 'border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300 dark:hover:bg-amber-950'
+                            ? `Waitlist #${waitlistIndex + 1} (Leave)`
                             : isFull
-                            ? 'bg-amber-500 text-white hover:bg-amber-600'
-                            : 'bg-slate-900 text-white hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500'
-                        }`}
-                      >
-                        {busyMeetId === meet.id
-                          ? 'Updating...'
-                          : isJoined
-                          ? 'Joined (Tap to Leave)'
-                          : isWaitlisted
-                          ? `Waitlist #${waitlistIndex + 1} (Leave)`
-                          : isFull
-                          ? 'Join Waitlist'
-                          : 'Join Meet'}
-                      </button>
+                            ? 'Join Waitlist'
+                            : 'Join Meet'}
+                        </button>
+                      )}
                     </>
                   )}
                 </div>

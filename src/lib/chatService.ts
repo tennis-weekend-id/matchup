@@ -2,6 +2,8 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocs,
+  limit,
   limitToLast,
   onSnapshot,
   orderBy,
@@ -183,6 +185,22 @@ export interface SendChatMessagePayload {
   photoQuality?: ChatPhotoQuality;
 }
 
+export function buildChatPreviewText(
+  text: string,
+  hasPhoto: boolean,
+  photoQuality?: ChatPhotoQuality | null
+): string {
+  const trimmed = text.trim();
+  const preview = trimmed
+    ? hasPhoto
+      ? `Photo · ${trimmed}`
+      : trimmed
+    : photoQuality === 'hd'
+    ? 'Sent a Full HD photo'
+    : 'Sent a photo';
+  return preview.slice(0, 120);
+}
+
 export async function sendMeetMessage(
   meetId: string,
   sender: { uid: string; displayName: string },
@@ -234,13 +252,11 @@ export async function sendMeetMessage(
     createdAt: now,
   };
 
-  const previewText = text
-    ? photo
-      ? `Photo · ${text}`
-      : text
-    : photo?.quality === 'hd'
-    ? 'Sent a Full HD photo'
-    : 'Sent a photo';
+  const previewText = buildChatPreviewText(
+    text,
+    Boolean(photo),
+    photo?.quality
+  );
 
   const batch = writeBatch(db);
   batch.set(msgRef, msgDoc);
@@ -248,7 +264,7 @@ export async function sendMeetMessage(
     lastMessageAt: now,
     lastMessageSenderId: sender.uid,
     lastMessageSenderName: sender.displayName || 'Player',
-    lastMessagePreview: previewText.slice(0, 120),
+    lastMessagePreview: previewText,
     updatedAt: now,
   });
 
@@ -263,5 +279,63 @@ export async function deleteMeetMessage(
   messageId: string
 ): Promise<void> {
   if (!db) throw new Error('Firestore is not configured.');
-  await deleteDoc(doc(db, 'meets', meetId, 'messages', messageId));
+  const msgRef = doc(db, 'meets', meetId, 'messages', messageId);
+
+  let latestDocs: Array<{ id: string; data: Omit<ChatMessage, 'id'> }> = [];
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, 'meets', meetId, 'messages'),
+        orderBy('createdAt', 'desc'),
+        limit(2)
+      )
+    );
+    latestDocs = snap.docs.map((d) => ({
+      id: d.id,
+      data: d.data() as Omit<ChatMessage, 'id'>,
+    }));
+  } catch {
+    await deleteDoc(msgRef);
+    return;
+  }
+
+  const isDeletingLatest = latestDocs[0]?.id === messageId;
+  if (!isDeletingLatest) {
+    await deleteDoc(msgRef);
+    return;
+  }
+
+  const prev = latestDocs.find((d) => d.id !== messageId);
+  const now = Date.now();
+  const batch = writeBatch(db);
+  batch.delete(msgRef);
+  batch.update(
+    doc(db, 'meets', meetId),
+    prev
+      ? {
+          lastMessageAt: prev.data.createdAt,
+          lastMessageSenderId: prev.data.senderId,
+          lastMessageSenderName: prev.data.senderName || 'Player',
+          lastMessagePreview: buildChatPreviewText(
+            prev.data.text ?? '',
+            Boolean(prev.data.imageDataUrl),
+            prev.data.imageQuality
+          ),
+          updatedAt: now,
+        }
+      : {
+          lastMessageAt: null,
+          lastMessageSenderId: null,
+          lastMessageSenderName: null,
+          lastMessagePreview: null,
+          updatedAt: now,
+        }
+  );
+
+  try {
+    await batch.commit();
+  } catch {
+    // Fallback if older firestore.rules reject preview rollback for non-host senders
+    await deleteDoc(msgRef);
+  }
 }

@@ -1,23 +1,24 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   ClipboardEdit,
+  Clock,
   Lock,
   Minus,
+  Pencil,
   Play,
   Plus,
   SkipForward,
   Trash2,
   Undo2,
-  Unlock,
 } from 'lucide-react';
+import { ConfirmModal } from './ConfirmModal';
 import {
   deleteMatch,
   submitMatchScore,
-  unlockMatchScore,
 } from '../lib/matchService';
 import type { MatchConflictInfo } from '../lib/scheduleEngine';
 import {
@@ -71,9 +72,11 @@ export function MatchCard({
   padelTargetPoints,
   compactScoreEntry = false,
   actionBusy = false,
+  nowMs,
   canMoveUp = false,
   canMoveDown = false,
   onStartOnCourt,
+  onReassignCourt,
   onReturnToQueue,
   onSkip,
   onMoveUp,
@@ -92,9 +95,11 @@ export function MatchCard({
   padelTargetPoints?: number;
   compactScoreEntry?: boolean;
   actionBusy?: boolean;
+  nowMs?: number;
   canMoveUp?: boolean;
   canMoveDown?: boolean;
   onStartOnCourt?: (match: Match, court: number) => Promise<void> | void;
+  onReassignCourt?: (match: Match, court: number) => Promise<void> | void;
   onReturnToQueue?: (match: Match) => Promise<void> | void;
   onSkip?: (match: Match) => Promise<void> | void;
   onMoveUp?: (match: Match) => Promise<void> | void;
@@ -110,6 +115,9 @@ export function MatchCard({
   );
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [editingCompleted, setEditingCompleted] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const isDirtyRef = useRef(false);
   const [scoreExpanded, setScoreExpanded] = useState<boolean>(
     !compactScoreEntry || match.status === 'in_progress'
   );
@@ -123,9 +131,18 @@ export function MatchCard({
   const [selectedCourt, setSelectedCourt] = useState<number>(preferredStartCourt);
 
   useEffect(() => {
+    isDirtyRef.current = false;
+    setEditingCompleted(false);
     setDraftSets(toDraftSets(createInitialSets(match)));
     setError(null);
-  }, [match.id, match.status, match.updatedAt]);
+  }, [match.id, match.status]);
+
+  useEffect(() => {
+    if (!isDirtyRef.current && !editingCompleted) {
+      setDraftSets(toDraftSets(createInitialSets(match)));
+      setError(null);
+    }
+  }, [match.updatedAt]);
 
   useEffect(() => {
     setSelectedCourt(preferredStartCourt);
@@ -164,6 +181,7 @@ export function MatchCard({
     const cleaned = raw.replace(/\D/g, '');
     const nextVal =
       cleaned === '' ? '' : String(Math.min(99, Number(cleaned)));
+    isDirtyRef.current = true;
     setDraftSets((prev) =>
       prev.map((s, idx) => (idx === index ? { ...s, [side]: nextVal } : s))
     );
@@ -179,6 +197,7 @@ export function MatchCard({
   }
 
   function stepSetValue(index: number, side: 'a' | 'b', delta: number) {
+    isDirtyRef.current = true;
     setDraftSets((prev) =>
       prev.map((s, idx) => {
         if (idx !== index) return s;
@@ -191,17 +210,20 @@ export function MatchCard({
   }
 
   function applyQuickScore(a: number, b: number) {
+    isDirtyRef.current = true;
     setDraftSets([{ a: String(a), b: String(b) }]);
     setError(null);
   }
 
   function addSetRow() {
     if (draftSets.length >= preset.maxSets) return;
+    isDirtyRef.current = true;
     setDraftSets((prev) => [...prev, { a: '0', b: '0' }]);
   }
 
   function removeLastSetRow() {
     if (draftSets.length <= 1) return;
+    isDirtyRef.current = true;
     setDraftSets((prev) => prev.slice(0, -1));
   }
 
@@ -216,10 +238,16 @@ export function MatchCard({
     setSaving(true);
     setError(null);
     try {
-      if (onComplete) {
+      if (isCompleted) {
+        await submitMatchScore(match.id, result.score, currentUserId);
+        isDirtyRef.current = false;
+        setEditingCompleted(false);
+      } else if (onComplete) {
         await onComplete(match, result.score);
+        isDirtyRef.current = false;
       } else {
         await submitMatchScore(match.id, result.score, currentUserId);
+        isDirtyRef.current = false;
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save score.');
@@ -228,31 +256,25 @@ export function MatchCard({
     }
   }
 
-  async function handleUnlock() {
-    setSaving(true);
+  function handleStartEditCompleted() {
+    isDirtyRef.current = false;
+    setDraftSets(toDraftSets(createInitialSets(match)));
     setError(null);
-    try {
-      await unlockMatchScore(match.id);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to unlock match.');
-    } finally {
-      setSaving(false);
-    }
+    setEditingCompleted(true);
   }
 
-  async function handleDelete() {
-    if (
-      !window.confirm(
-        `Delete this match (${match.teamA.playerNames.join(
-          ' & '
-        )} vs ${match.teamB.playerNames.join(' & ')})?`
-      )
-    ) {
-      return;
-    }
+  function handleCancelEditCompleted() {
+    isDirtyRef.current = false;
+    setDraftSets(toDraftSets(createInitialSets(match)));
+    setError(null);
+    setEditingCompleted(false);
+  }
+
+  async function handleDeleteConfirmed() {
     setSaving(true);
     try {
       await deleteMatch(match.id);
+      setConfirmDelete(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete match.');
       setSaving(false);
@@ -263,6 +285,16 @@ export function MatchCard({
   const teamBWon = isCompleted && match.score?.winner === 'B';
   const formatCourtLabel = (courtNum: number) =>
     getCourtDisplayLabel(match.sport, courtNum, courtBookings);
+
+  const elapsedMinutes =
+    isInProgress && match.startedAt
+      ? Math.max(0, Math.floor(((nowMs ?? Date.now()) - match.startedAt) / 60_000))
+      : null;
+
+  const switchableCourts =
+    isInProgress && availableCourts
+      ? availableCourts.filter((c) => c !== match.court)
+      : [];
 
   const conflictSummary = conflicts?.busyPlayers
     .map((bp) => `${bp.playerName} (${formatCourtLabel(bp.court)})`)
@@ -316,6 +348,12 @@ export function MatchCard({
             <span className="inline-flex items-center gap-1 rounded-lg bg-sky-100 px-2 py-0.5 text-[11px] font-bold text-sky-800 dark:bg-sky-950/70 dark:text-sky-300">
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-600 dark:bg-sky-400" />
               On {sportMeta.venueUnit}
+              {elapsedMinutes !== null && (
+                <span className="inline-flex items-center gap-0.5 text-sky-700/80 dark:text-sky-300/80">
+                  · <Clock className="h-2.5 w-2.5" />
+                  {elapsedMinutes < 1 ? '<1m' : `${elapsedMinutes}m`}
+                </span>
+              )}
             </span>
           ) : hasConflict ? (
             <span className="inline-flex items-center gap-1 rounded-lg bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
@@ -333,8 +371,39 @@ export function MatchCard({
           )}
         </div>
 
-        {!isCompleted && (isHost || (canOperate && isInProgress && Boolean(onReturnToQueue))) && (
+        {!isCompleted &&
+          (isHost ||
+            (canOperate &&
+              isInProgress &&
+              (Boolean(onReturnToQueue) ||
+                (Boolean(onReassignCourt) && switchableCourts.length > 0)))) && (
           <div className="flex shrink-0 items-center gap-1">
+            {canOperate &&
+              isInProgress &&
+              onReassignCourt &&
+              switchableCourts.length > 0 && (
+                <select
+                  aria-label={`Move live match to another ${sportMeta.venueUnit.toLowerCase()}`}
+                  value={match.court}
+                  disabled={busyFlag}
+                  onChange={(e) => {
+                    const nextCourt = Number(e.target.value);
+                    if (nextCourt && nextCourt !== match.court) {
+                      void onReassignCourt(match, nextCourt);
+                    }
+                  }}
+                  className="h-8 rounded-lg border border-sky-200 bg-sky-50 px-1.5 text-[11px] font-bold text-sky-800 focus:outline-none disabled:opacity-40 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300"
+                >
+                  <option value={match.court}>
+                    Move {formatCourtLabel(match.court)}
+                  </option>
+                  {switchableCourts.map((c) => (
+                    <option key={c} value={c}>
+                      → {formatCourtLabel(c)}
+                    </option>
+                  ))}
+                </select>
+              )}
             {canOperate && isInProgress && onReturnToQueue && (
               <button
                 type="button"
@@ -350,7 +419,7 @@ export function MatchCard({
             {isHost && (
               <button
                 type="button"
-                onClick={handleDelete}
+                onClick={() => setConfirmDelete(true)}
                 disabled={busyFlag}
                 aria-label="Delete match"
                 className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40 dark:text-slate-500 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
@@ -505,7 +574,7 @@ export function MatchCard({
       )}
 
       {/* Completed Score View */}
-      {isCompleted && match.score ? (
+      {isCompleted && match.score && !editingCompleted ? (
         <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-white px-3 py-2.5 dark:border-emerald-800/70 dark:bg-slate-800/60">
           <div>
             <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
@@ -523,18 +592,22 @@ export function MatchCard({
           {isHost && (
             <button
               type="button"
-              onClick={handleUnlock}
+              onClick={handleStartEditCompleted}
               disabled={busyFlag}
               className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
-              <Unlock className="h-3.5 w-3.5" />
-              Unlock / Edit
+              <Pencil className="h-3.5 w-3.5" />
+              Edit Score
             </button>
           )}
         </div>
       ) : (
         /* Editable Score Entry */
-        (isInProgress || !compactScoreEntry || scoreExpanded || !canOperate) && (
+        (editingCompleted ||
+          isInProgress ||
+          !compactScoreEntry ||
+          scoreExpanded ||
+          !canOperate) && (
           <div className="mt-3 space-y-2.5">
             {canOperate ? (
               <>
@@ -721,15 +794,37 @@ export function MatchCard({
                   </p>
                 )}
 
-                <button
-                  type="button"
-                  onClick={handleSaveScore}
-                  disabled={busyFlag}
-                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-emerald-700 disabled:opacity-60"
-                >
-                  <CheckCircle2 className="h-4 w-4" />
-                  {saving ? 'Saving...' : 'Save / Complete Match'}
-                </button>
+                {editingCompleted ? (
+                  <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2">
+                    <button
+                      type="button"
+                      onClick={handleCancelEditCompleted}
+                      disabled={busyFlag}
+                      className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-4 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSaveScore}
+                      disabled={busyFlag}
+                      className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-emerald-700 disabled:opacity-60"
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      {saving ? 'Saving...' : 'Save Updated Score'}
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleSaveScore}
+                    disabled={busyFlag}
+                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-emerald-700 disabled:opacity-60"
+                  >
+                    <CheckCircle2 className="h-4 w-4" />
+                    {saving ? 'Saving...' : 'Save / Complete Match'}
+                  </button>
+                )}
               </>
             ) : (
               <p className="rounded-xl bg-slate-50 px-3 py-2 text-center text-xs text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
@@ -741,6 +836,18 @@ export function MatchCard({
           </div>
         )
       )}
+
+      <ConfirmModal
+        open={confirmDelete}
+        title="Delete Match?"
+        message={`Remove ${match.teamA.playerNames.join(
+          ' & '
+        )} vs ${match.teamB.playerNames.join(' & ')} from this meet?`}
+        confirmLabel="Delete Match"
+        busy={saving}
+        onCancel={() => setConfirmDelete(false)}
+        onConfirm={handleDeleteConfirmed}
+      />
     </div>
   );
 }

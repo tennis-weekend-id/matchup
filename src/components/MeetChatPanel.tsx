@@ -10,6 +10,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { ConfirmModal } from './ConfirmModal';
 import { useChatReads } from '../contexts/ChatReadsContext';
 import {
   DEFAULT_CHAT_PAGE_SIZE,
@@ -75,6 +76,9 @@ export function MeetChatPanel({
   const [encodingPhoto, setEncodingPhoto] = useState(false);
   const [sending, setSending] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmDeleteMsg, setConfirmDeleteMsg] = useState<ChatMessage | null>(
+    null
+  );
   const [lightboxMsg, setLightboxMsg] = useState<ChatMessage | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -157,6 +161,17 @@ export function MeetChatPanel({
     };
   }, [selectedFile, photoQuality]);
 
+  useEffect(() => {
+    if (!lightboxMsg) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setLightboxMsg(null);
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [lightboxMsg]);
+
   function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0] ?? null;
     e.target.value = '';
@@ -202,12 +217,14 @@ export function MeetChatPanel({
     }
   }
 
-  async function handleDelete(msg: ChatMessage) {
-    if (!window.confirm('Delete this chat message?')) return;
+  async function handleConfirmDelete() {
+    if (!confirmDeleteMsg) return;
+    const msg = confirmDeleteMsg;
     setDeletingId(msg.id);
     setError(null);
     try {
       await deleteMeetMessage(meet.id, msg.id);
+      setConfirmDeleteMsg(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete message.');
     } finally {
@@ -340,7 +357,7 @@ export function MeetChatPanel({
                       <button
                         type="button"
                         disabled={deletingId === msg.id}
-                        onClick={() => handleDelete(msg)}
+                        onClick={() => setConfirmDeleteMsg(msg)}
                         aria-label="Delete message"
                         className={`mt-1 inline-flex items-center gap-0.5 text-[10px] font-semibold opacity-70 transition hover:opacity-100 ${
                           isMine ? 'text-emerald-100' : 'text-slate-400 hover:text-rose-600'
@@ -551,6 +568,16 @@ export function MeetChatPanel({
           )}
         </div>
       )}
+
+      <ConfirmModal
+        open={Boolean(confirmDeleteMsg)}
+        title="Delete Message?"
+        message="Delete this message from meet chat? This cannot be undone."
+        confirmLabel="Delete"
+        busy={Boolean(confirmDeleteMsg && deletingId === confirmDeleteMsg.id)}
+        onCancel={() => setConfirmDeleteMsg(null)}
+        onConfirm={handleConfirmDelete}
+      />
     </div>
   );
 }

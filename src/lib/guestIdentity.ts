@@ -141,11 +141,30 @@ export function buildGuestNameMap(
   return map;
 }
 
+/**
+ * Builds a lookup map from registered user UIDs to their latest cleaned display
+ * name so profile renames reflect across leaderboards, stats, and exports.
+ */
+export function buildUserNameMap(
+  users: readonly Pick<UserProfile, 'uid' | 'displayName'>[]
+): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const user of users) {
+    if (!user.uid) continue;
+    const cleaned = cleanDisplayName(user.displayName);
+    if (cleaned) {
+      map.set(user.uid, cleaned);
+    }
+  }
+  return map;
+}
+
 export function resolveLeaderboardIdentity(
   playerId: string,
   displayName: string,
   guestLinks?: ReadonlyMap<string, GuestLinkTarget>,
-  guestNames?: ReadonlyMap<string, string>
+  guestNames?: ReadonlyMap<string, string>,
+  userNames?: ReadonlyMap<string, string>
 ): {
   canonicalId: string;
   displayName: string;
@@ -156,7 +175,7 @@ export function resolveLeaderboardIdentity(
   if (!isWalkInGuestId(playerId)) {
     return {
       canonicalId: playerId,
-      displayName: cleanedName,
+      displayName: userNames?.get(playerId) || cleanedName,
       isWalkInGuest: false,
       wasLinkedFromGuest: false,
     };

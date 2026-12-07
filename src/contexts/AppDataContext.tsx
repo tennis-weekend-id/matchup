@@ -9,7 +9,11 @@ import {
 } from 'react';
 import { useAuth } from './AuthContext';
 import { isTrustedAuthUser } from '../lib/authHelpers';
-import { buildGuestLinkMap, buildGuestNameMap } from '../lib/guestIdentity';
+import {
+  buildGuestLinkMap,
+  buildGuestNameMap,
+  buildUserNameMap,
+} from '../lib/guestIdentity';
 import { subscribeCompletedMatches } from '../lib/matchService';
 import {
   subscribeGuests,
@@ -30,6 +34,7 @@ interface AppDataContextValue {
   directoryError: string | null;
   guestLinks: Map<string, GuestLinkTarget>;
   guestNames: Map<string, string>;
+  userNames: Map<string, string>;
   completedMatches: Match[];
   loadingCompletedMatches: boolean;
   completedMatchesError: string | null;
@@ -134,6 +139,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   );
 
   const guestNames = useMemo(() => buildGuestNameMap(guests), [guests]);
+  const userNames = useMemo(() => buildUserNameMap(users), [users]);
 
   return (
     <AppDataContext
@@ -145,6 +151,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         directoryError,
         guestLinks,
         guestNames,
+        userNames,
         completedMatches,
         loadingCompletedMatches,
         completedMatchesError,

@@ -154,4 +154,26 @@ describe('pdfExport', () => {
     expect(text).toContain('Page 1 of 2');
     expect(text).toContain('Page 2 of 2');
   });
+
+  it('resolves renamed guests and updated registered user names in PDF standings and scores', () => {
+    const meet = makeCompletedMeet();
+    const match = makeCompletedMatch({
+      teamA: { playerIds: ['u1', 'guest_old'], playerNames: ['Alex Old', 'Budi Old'] },
+      teamB: { playerIds: ['u3', 'u4'], playerNames: ['Clara', 'Dani'] },
+    });
+
+    const bytes = buildMeetScorePdfBytes({
+      meet,
+      matches: [match],
+      guestNames: new Map([['guest_old', 'Budi Renamed']]),
+      userNames: new Map([['u1', 'Alex Updated']]),
+      exportedAt: new Date(2026, 11, 7, 22, 0),
+    });
+
+    const text = new TextDecoder('latin1').decode(bytes);
+    expect(text).toContain('Alex Updated');
+    expect(text).toContain('Budi Renamed');
+    expect(text).not.toContain('Alex Old');
+    expect(text).not.toContain('Budi Old');
+  });
 });

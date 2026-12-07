@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Shuffle, Sparkles, Users, X } from 'lucide-react';
 import {
   computeSingleCycleRounds,
@@ -87,6 +87,14 @@ export function MatchGeneratorModal({
   const [replaceScheduled, setReplaceScheduled] = useState<boolean>(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape' && !saving) onClose();
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [saving, onClose]);
 
   const existingRoundCount = useMemo(
     () => matches.reduce((max, m) => Math.max(max, m.round), 0),

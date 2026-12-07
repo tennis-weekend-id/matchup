@@ -40,6 +40,7 @@ export function MeetRosterTab({
   onRemovePlayer,
   onToggleFlag,
   onToggleCoHost,
+  onTransferHost,
 }: {
   meet: Meet;
   joined: Participant[];
@@ -58,6 +59,7 @@ export function MeetRosterTab({
   onRemovePlayer: (participantId: string) => Promise<void>;
   onToggleFlag: (participantId: string, flag: string) => Promise<void>;
   onToggleCoHost: (participantId: string) => Promise<void>;
+  onTransferHost: (participant: Participant) => void;
 }) {
   const [guestName, setGuestName] = useState('');
   const [openFlagTrayId, setOpenFlagTrayId] = useState<string | null>(null);
@@ -193,28 +195,40 @@ export function MeetRosterTab({
               </button>
 
               {canPromoteCoHost && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => onToggleCoHost(p.id)}
-                  title={
-                    isCoHost
-                      ? `Remove ${p.displayName} as Co-Host`
-                      : `Make ${p.displayName} a Co-Host`
-                  }
-                  aria-label={
-                    isCoHost
-                      ? `Remove ${p.displayName} as Co-Host`
-                      : `Make ${p.displayName} a Co-Host`
-                  }
-                  className={`flex h-8 w-8 items-center justify-center rounded-lg border transition disabled:opacity-50 ${
-                    isCoHost
-                      ? 'border-sky-500 bg-sky-600 text-white hover:bg-sky-700'
-                      : 'border-slate-200 bg-white text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-200'
-                  }`}
-                >
-                  <Shield className="h-3.5 w-3.5" />
-                </button>
+                <>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onToggleCoHost(p.id)}
+                    title={
+                      isCoHost
+                        ? `Remove ${p.displayName} as Co-Host`
+                        : `Make ${p.displayName} a Co-Host`
+                    }
+                    aria-label={
+                      isCoHost
+                        ? `Remove ${p.displayName} as Co-Host`
+                        : `Make ${p.displayName} a Co-Host`
+                    }
+                    className={`flex h-8 w-8 items-center justify-center rounded-lg border transition disabled:opacity-50 ${
+                      isCoHost
+                        ? 'border-sky-500 bg-sky-600 text-white hover:bg-sky-700'
+                        : 'border-slate-200 bg-white text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <Shield className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onTransferHost(p)}
+                    title={`Transfer Host to ${p.displayName}`}
+                    aria-label={`Transfer Host to ${p.displayName}`}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-400 transition hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:border-amber-700 dark:hover:bg-amber-950/60 dark:hover:text-amber-300"
+                  >
+                    <Crown className="h-3.5 w-3.5" />
+                  </button>
+                </>
               )}
 
               <button

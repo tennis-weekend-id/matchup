@@ -24,11 +24,14 @@ export function MeetHeaderCard({
   joined,
   waitlist,
   isJoined,
+  isJoinedViaGuest = false,
   isWaitlisted,
   waitlistIdx,
+  coHostNames = [],
   isHost,
   canDeleteMeet,
   isRosterLocked,
+  canExportPdf = false,
   effectiveStatus,
   hasStartTimePassed,
   hasCompletedMatches,
@@ -45,11 +48,14 @@ export function MeetHeaderCard({
   joined: Participant[];
   waitlist: Participant[];
   isJoined: boolean;
+  isJoinedViaGuest?: boolean;
   isWaitlisted: boolean;
   waitlistIdx: number;
+  coHostNames?: string[];
   isHost: boolean;
   canDeleteMeet: boolean;
   isRosterLocked: boolean;
+  canExportPdf?: boolean;
   effectiveStatus: MeetStatus;
   hasStartTimePassed: boolean;
   hasCompletedMatches: boolean;
@@ -158,6 +164,7 @@ export function MeetHeaderCard({
         </h1>
         <p className="mt-0.5 text-xs font-medium text-slate-500 dark:text-slate-400">
           Hosted by {meet.hostName}
+          {coHostNames.length > 0 && ` · Co-host: ${coHostNames.join(', ')}`}
         </p>
 
         <div className="mt-3 space-y-1.5 text-xs text-slate-600 dark:text-slate-400">
@@ -227,7 +234,7 @@ export function MeetHeaderCard({
             )}
           </div>
 
-          {isRosterLocked ? (
+          {isRosterLocked || canExportPdf ? (
             <div className="flex flex-wrap items-center justify-end gap-2">
               <button
                 type="button"
@@ -237,22 +244,57 @@ export function MeetHeaderCard({
                 <FileDown className="h-4 w-4" />
                 Export PDF
               </button>
-              <span
-                className={`inline-flex min-h-[44px] items-center rounded-xl border px-3.5 text-xs font-bold ${
-                  isJoined
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+              {isRosterLocked ? (
+                <span
+                  className={`inline-flex min-h-[44px] items-center rounded-xl border px-3.5 text-xs font-bold ${
+                    isJoined || isJoinedViaGuest
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                      : isWaitlisted
+                      ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                      : 'border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                  }`}
+                >
+                  {isJoined
+                    ? 'Joined'
+                    : isJoinedViaGuest
+                    ? 'Joined (Guest)'
                     : isWaitlisted
-                    ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                    : 'border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
-                }`}
-              >
-                {isJoined
-                  ? 'Joined'
-                  : isWaitlisted
-                  ? `Waitlist #${waitlistIdx + 1}`
-                  : 'Completed'}
-              </span>
+                    ? `Waitlist #${waitlistIdx + 1}`
+                    : 'Completed'}
+                </span>
+              ) : isJoinedViaGuest ? (
+                <span className="inline-flex min-h-[44px] items-center rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-bold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                  On Roster (Linked Guest)
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={onJoinOrLeave}
+                  className={`min-h-[44px] rounded-xl px-4 text-xs font-bold transition disabled:opacity-60 ${
+                    isJoined
+                      ? 'border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-950'
+                      : isWaitlisted
+                      ? 'border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300 dark:hover:bg-amber-950'
+                      : joined.length >= meet.maxPlayers
+                      ? 'bg-amber-500 text-white hover:bg-amber-600'
+                      : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                  }`}
+                >
+                  {isJoined
+                    ? 'Leave Meet'
+                    : isWaitlisted
+                    ? `Waitlist #${waitlistIdx + 1} · Leave`
+                    : joined.length >= meet.maxPlayers
+                    ? 'Join Waitlist'
+                    : 'Join Meet'}
+                </button>
+              )}
             </div>
+          ) : isJoinedViaGuest ? (
+            <span className="inline-flex min-h-[44px] items-center rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-bold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+              On Roster (Linked Guest)
+            </span>
           ) : (
             <button
               type="button"

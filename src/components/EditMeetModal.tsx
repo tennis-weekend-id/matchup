@@ -1,4 +1,4 @@
-import { useMemo, useState, type SubmitEvent } from 'react';
+import { useEffect, useMemo, useState, type SubmitEvent } from 'react';
 import { Calendar, Clock, Save, X } from 'lucide-react';
 import { CourtBookingsField } from './CourtBookingsField';
 import { MaxPlayersSlider } from './MaxPlayersSlider';
@@ -72,6 +72,14 @@ export function EditMeetModal({
   const [playersToAdd, setPlayersToAdd] = useState<ParticipantInput[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape' && !saving) onClose();
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [saving, onClose]);
 
   const sportLocked = matchCount > 0;
   const presets = getPresetsForSport(sport);

@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Award, Trophy, Users, X } from 'lucide-react';
 import { SportBadge } from './SportBadge';
 import { computePlayerDetailStats } from '../lib/leaderboard';
@@ -20,6 +20,7 @@ export function PlayerStatsModal({
   meetDateById,
   guestLinks,
   guestNames,
+  userNames,
   onClose,
 }: {
   row: LeaderboardRow;
@@ -30,6 +31,7 @@ export function PlayerStatsModal({
   meetDateById?: ReadonlyMap<string, string>;
   guestLinks?: ReadonlyMap<string, GuestLinkTarget>;
   guestNames?: ReadonlyMap<string, string>;
+  userNames?: ReadonlyMap<string, string>;
   onClose: () => void;
 }) {
   const detail = useMemo(
@@ -41,6 +43,7 @@ export function PlayerStatsModal({
         meetDateById,
         guestLinks,
         guestNames,
+        userNames,
       }),
     [
       row.playerId,
@@ -51,8 +54,17 @@ export function PlayerStatsModal({
       meetDateById,
       guestLinks,
       guestNames,
+      userNames,
     ]
   );
+
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') onClose();
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 sm:items-center sm:p-4 dark:bg-black/70">

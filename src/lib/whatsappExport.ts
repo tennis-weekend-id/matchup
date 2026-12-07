@@ -1,3 +1,4 @@
+import { resolveLeaderboardIdentity } from './guestIdentity';
 import { computeLeaderboard } from './leaderboard';
 import { splitRoster } from './meetService';
 import {
@@ -86,6 +87,7 @@ export function formatMeetWhatsAppResults(
   options?: {
     guestLinks?: ReadonlyMap<string, GuestLinkTarget>;
     guestNames?: ReadonlyMap<string, string>;
+    userNames?: ReadonlyMap<string, string>;
     standings?: LeaderboardRow[];
   }
 ): string {
@@ -99,6 +101,7 @@ export function formatMeetWhatsAppResults(
     computeLeaderboard(matches, meet.sport, {
       guestLinks: options?.guestLinks,
       guestNames: options?.guestNames,
+      userNames: options?.userNames,
     });
 
   const lines: string[] = [
@@ -129,10 +132,32 @@ export function formatMeetWhatsAppResults(
         meet.courtBookings
       );
       const scoreText = m.score ? formatScoreSummary(m.score) : '-';
+      const teamA = m.teamA.playerIds
+        .map(
+          (id, idx) =>
+            resolveLeaderboardIdentity(
+              id,
+              m.teamA.playerNames[idx] || 'Player',
+              options?.guestLinks,
+              options?.guestNames,
+              options?.userNames
+            ).displayName
+        )
+        .join(' & ');
+      const teamB = m.teamB.playerIds
+        .map(
+          (id, idx) =>
+            resolveLeaderboardIdentity(
+              id,
+              m.teamB.playerNames[idx] || 'Player',
+              options?.guestLinks,
+              options?.guestNames,
+              options?.userNames
+            ).displayName
+        )
+        .join(' & ');
       lines.push(
-        `• R${m.round} ${courtLabel}: ${m.teamA.playerNames.join(
-          ' & '
-        )} vs ${m.teamB.playerNames.join(' & ')} → *${scoreText}*`
+        `• R${m.round} ${courtLabel}: ${teamA} vs ${teamB} → *${scoreText}*`
       );
     });
   }

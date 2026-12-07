@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { useAppData } from './AppDataContext';
 import { useAuth } from './AuthContext';
 import { useCurrentTimeMs } from '../hooks/useCurrentTimeMs';
 import {
@@ -39,12 +40,20 @@ const ChatReadsContext = createContext<ChatReadsContextValue | null>(null);
 
 export function ChatReadsProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
+  const { guests } = useAppData();
   const [meets, setMeets] = useState<Meet[]>([]);
   const [meetsLoading, setMeetsLoading] = useState(true);
   const [meetsError, setMeetsError] = useState<string | null>(null);
   const [chatReads, setChatReads] = useState<Record<string, number>>({});
   const nowMs = useCurrentTimeMs(meets);
   const autoLiveAttemptedRef = useRef<Set<string>>(new Set());
+
+  const linkedGuestIds = useMemo(() => {
+    if (!user?.uid) return new Set<string>();
+    return new Set(
+      guests.filter((g) => g.linkedUserId === user.uid).map((g) => g.id)
+    );
+  }, [guests, user?.uid]);
 
   useEffect(() => {
     if (!user?.uid) return;
@@ -126,11 +135,15 @@ export function ChatReadsProvider({ children }: { children: ReactNode }) {
 
     for (const meet of meets) {
       const involved =
-        meet.hostId === user.uid || hasUserJoinedMeet(meet, user.uid);
+        meet.hostId === user.uid ||
+        hasUserJoinedMeet(meet, user.uid, linkedGuestIds);
       if (!involved) continue;
       if (!hasUnreadChat(meet, user.uid, chatReads[meet.id])) continue;
 
-      if (isMeetPast(meet, nowMs) && hasUserJoinedMeet(meet, user.uid)) {
+      if (
+        isMeetPast(meet, nowMs) &&
+        hasUserJoinedMeet(meet, user.uid, linkedGuestIds)
+      ) {
         historyCount += 1;
       } else {
         activeCount += 1;
@@ -141,7 +154,7 @@ export function ChatReadsProvider({ children }: { children: ReactNode }) {
       unreadActiveCount: activeCount,
       unreadHistoryCount: historyCount,
     };
-  }, [meets, user, chatReads, nowMs]);
+  }, [meets, user, chatReads, nowMs, linkedGuestIds]);
 
   return (
     <ChatReadsContext

@@ -76,6 +76,37 @@ export function getMatchFormat(
     : 'doubles';
 }
 
+type CompletedScoredMatch = Match & {
+  score: NonNullable<Match['score']> & {
+    winner: NonNullable<NonNullable<Match['score']>['winner']>;
+  };
+};
+
+function filterCompletedMatchesForStats(
+  matches: readonly Match[],
+  sportFilter: Sport | 'all',
+  formatFilter: MatchFormat | 'all',
+  seasonYear?: number,
+  meetDateById?: ReadonlyMap<string, string>
+): CompletedScoredMatch[] {
+  return matches.filter((match): match is CompletedScoredMatch => {
+    if (match.status !== 'completed' || !match.score || !match.score.winner) {
+      return false;
+    }
+    if (sportFilter !== 'all' && match.sport !== sportFilter) return false;
+    if (formatFilter !== 'all' && getMatchFormat(match) !== formatFilter) {
+      return false;
+    }
+    if (
+      seasonYear !== undefined &&
+      getMatchSeasonYear(match, meetDateById) !== seasonYear
+    ) {
+      return false;
+    }
+    return true;
+  });
+}
+
 export function computeLeaderboard(
   matches: Match[],
   sportFilter: Sport | 'all' = 'all',
@@ -84,6 +115,7 @@ export function computeLeaderboard(
     includeWalkInGuests?: boolean;
     guestLinks?: ReadonlyMap<string, GuestLinkTarget>;
     guestNames?: ReadonlyMap<string, string>;
+    userNames?: ReadonlyMap<string, string>;
     seasonYear?: number;
     meetDateById?: ReadonlyMap<string, string>;
   }
@@ -92,6 +124,7 @@ export function computeLeaderboard(
   const includeGuests = options?.includeWalkInGuests ?? true;
   const guestLinks = options?.guestLinks;
   const guestNames = options?.guestNames;
+  const userNames = options?.userNames;
   const seasonYear = options?.seasonYear;
   const meetDateById = options?.meetDateById;
   const statsMap = new Map<string, MutableStats>();
@@ -143,20 +176,16 @@ export function computeLeaderboard(
     return created;
   }
 
-  for (const match of matches) {
-    if (match.status !== 'completed' || !match.score) continue;
-    if (sportFilter !== 'all' && match.sport !== sportFilter) continue;
-    if (formatFilter !== 'all' && getMatchFormat(match) !== formatFilter) {
-      continue;
-    }
-    if (
-      seasonYear !== undefined &&
-      getMatchSeasonYear(match, meetDateById) !== seasonYear
-    ) {
-      continue;
-    }
+  const filteredMatches = filterCompletedMatchesForStats(
+    matches,
+    sportFilter,
+    formatFilter,
+    seasonYear,
+    meetDateById
+  );
 
-    const { winner, teamATotal, teamBTotal } = match.score;
+  for (const match of filteredMatches) {
+    const { winner, teamATotal, teamBTotal } = match.score!;
     if (!winner) continue;
 
     const seenInMatch = new Set<string>();
@@ -177,7 +206,8 @@ export function computeLeaderboard(
           pid,
           rawName,
           guestLinks,
-          guestNames
+          guestNames,
+          userNames
         );
         if (!includeGuests && resolved.isWalkInGuest) return;
         if (seenInMatch.has(resolved.canonicalId)) return;
@@ -187,7 +217,9 @@ export function computeLeaderboard(
           resolved.canonicalId,
           resolved.displayName,
           resolved.isWalkInGuest,
-          resolved.wasLinkedFromGuest || Boolean(guestNames?.has(pid))
+          resolved.wasLinkedFromGuest ||
+            Boolean(guestNames?.has(pid)) ||
+            Boolean(userNames?.has(resolved.canonicalId))
         );
         entry.mp += 1;
         if (isWin) entry.wins += 1;
@@ -286,6 +318,7 @@ export function computePlayerDetailStats(
     formatFilter?: MatchFormat | 'all';
     guestLinks?: ReadonlyMap<string, GuestLinkTarget>;
     guestNames?: ReadonlyMap<string, string>;
+    userNames?: ReadonlyMap<string, string>;
     seasonYear?: number;
     meetDateById?: ReadonlyMap<string, string>;
     maxRecent?: number;
@@ -295,6 +328,7 @@ export function computePlayerDetailStats(
   const formatFilter = options?.formatFilter ?? 'all';
   const guestLinks = options?.guestLinks;
   const guestNames = options?.guestNames;
+  const userNames = options?.userNames;
   const seasonYear = options?.seasonYear;
   const meetDateById = options?.meetDateById;
   const maxRecent = options?.maxRecent ?? 15;
@@ -309,19 +343,16 @@ export function computePlayerDetailStats(
   >();
   const recentMatches: PlayerRecentMatchItem[] = [];
 
-  for (const match of matches) {
-    if (match.status !== 'completed' || !match.score || !match.score.winner) {
-      continue;
-    }
-    if (sportFilter !== 'all' && match.sport !== sportFilter) continue;
+  const filteredMatches = filterCompletedMatchesForStats(
+    matches,
+    sportFilter,
+    formatFilter,
+    seasonYear,
+    meetDateById
+  );
+
+  for (const match of filteredMatches) {
     const fmt = getMatchFormat(match);
-    if (formatFilter !== 'all' && fmt !== formatFilter) continue;
-    if (
-      seasonYear !== undefined &&
-      getMatchSeasonYear(match, meetDateById) !== seasonYear
-    ) {
-      continue;
-    }
 
     const resolveSide = (ids: string[], names: string[]) =>
       ids.map((id, idx) =>
@@ -329,7 +360,8 @@ export function computePlayerDetailStats(
           id,
           names[idx] || 'Player',
           guestLinks,
-          guestNames
+          guestNames,
+          userNames
         )
       );
 

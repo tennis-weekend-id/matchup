@@ -3,6 +3,7 @@ import {
   buildGuestId,
   buildGuestLinkMap,
   buildPlayerDirectory,
+  buildUserNameMap,
   cleanDisplayName,
   getLeaderboardPlayerKey,
   normalizePlayerName,
@@ -169,5 +170,21 @@ describe('guestIdentity', () => {
       buildGuestId('Siti'),
     ]);
     expect(pickerDirectory[0].linkedGuestNames).toEqual(['Budi']);
+
+    const userNames = buildUserNameMap(users);
+    expect(
+      resolveLeaderboardIdentity(
+        'uid_budi',
+        'Budi Old Name',
+        guestLinks,
+        undefined,
+        userNames
+      )
+    ).toEqual({
+      canonicalId: 'uid_budi',
+      displayName: 'Budi Santoso',
+      isWalkInGuest: false,
+      wasLinkedFromGuest: false,
+    });
   });
 });

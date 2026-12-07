@@ -99,7 +99,11 @@ service cloud.firestore {
             'lastMessagePreview',
             'updatedAt'
           ])
-        && request.resource.data.lastMessageSenderId == request.auth.uid;
+        && (
+          request.resource.data.lastMessageSenderId == request.auth.uid
+          || resource.data.get('lastMessageSenderId', null) == request.auth.uid
+          || isMeetManagerData(resource.data)
+        );
     }
 
     function isGuestLinkUpdate() {

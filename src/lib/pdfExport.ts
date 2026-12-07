@@ -1,3 +1,4 @@
+import { resolveLeaderboardIdentity } from './guestIdentity';
 import { computeLeaderboard, getMatchFormat } from './leaderboard';
 import { splitRoster } from './meetService';
 import {
@@ -297,6 +298,8 @@ export interface BuildMeetPdfParams {
   meet: Meet;
   matches: Match[];
   guestLinks?: ReadonlyMap<string, GuestLinkTarget>;
+  guestNames?: ReadonlyMap<string, string>;
+  userNames?: ReadonlyMap<string, string>;
   exportedAt?: Date;
 }
 
@@ -500,6 +503,8 @@ export function buildMeetScorePdfBytes({
   meet,
   matches,
   guestLinks,
+  guestNames,
+  userNames,
   exportedAt = new Date(),
 }: BuildMeetPdfParams): Uint8Array {
   const sportMeta = SPORT_META[meet.sport];
@@ -615,6 +620,8 @@ export function buildMeetScorePdfBytes({
       formatFilter: fmt,
       includeWalkInGuests: true,
       guestLinks,
+      guestNames,
+      userNames,
     });
     const label =
       fmt === 'singles'
@@ -648,8 +655,25 @@ export function buildMeetScorePdfBytes({
     builder.y = boxBottom - 12;
   } else {
     completedMatches.forEach((match, idx) => {
-      const teamAText = match.teamA.playerNames.join(' & ');
-      const teamBText = match.teamB.playerNames.join(' & ');
+      const resolveNames = (ids: string[], names: string[]) =>
+        ids.map(
+          (id, i) =>
+            resolveLeaderboardIdentity(
+              id,
+              names[i] || 'Player',
+              guestLinks,
+              guestNames,
+              userNames
+            ).displayName
+        );
+      const teamAText = resolveNames(
+        match.teamA.playerIds,
+        match.teamA.playerNames
+      ).join(' & ');
+      const teamBText = resolveNames(
+        match.teamB.playerIds,
+        match.teamB.playerNames
+      ).join(' & ');
       const scoreSummary = match.score ? formatScoreSummary(match.score) : '-';
       const totalSummary = match.score
         ? `(${match.score.teamATotal}-${match.score.teamBTotal})`

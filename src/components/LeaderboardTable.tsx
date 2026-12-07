@@ -86,11 +86,6 @@ export function LeaderboardTable({
                     <span className="truncate font-semibold text-slate-900 dark:text-slate-100">
                       {row.displayName}
                     </span>
-                    {row.isWalkInGuest && (
-                      <span className="shrink-0 rounded bg-slate-100 px-1 py-0.5 text-[9px] font-semibold uppercase text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-                        Guest
-                      </span>
-                    )}
                     {onSelectPlayer && (
                       <ChevronRight className="h-3 w-3 shrink-0 text-slate-300 dark:text-slate-600" />
                     )}

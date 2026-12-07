@@ -30,6 +30,7 @@ export function SwipeableGuestRow({
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState(displayName);
   const [savingRename, setSavingRename] = useState(false);
+  const [renameError, setRenameError] = useState<string | null>(null);
   const [dragOffset, setDragOffset] = useState<number | null>(null);
 
   const touchStartX = useRef<number | null>(null);
@@ -89,10 +90,15 @@ export function SwipeableGuestRow({
       return;
     }
     setSavingRename(true);
+    setRenameError(null);
     try {
       await onRename(trimmed);
       setEditing(false);
       onOpenChange(false);
+    } catch (err) {
+      setRenameError(
+        err instanceof Error ? err.message : 'Failed to rename guest.'
+      );
     } finally {
       setSavingRename(false);
     }
@@ -101,37 +107,48 @@ export function SwipeableGuestRow({
   if (editing) {
     return (
       <li className="bg-slate-50/70 px-4 py-3 dark:bg-slate-800/40">
-        <form onSubmit={handleSubmitRename} className="flex items-center gap-2">
-          <input
-            type="text"
-            autoFocus
-            maxLength={60}
-            value={draftName}
-            onChange={(e) => setDraftName(e.target.value)}
-            aria-label={`Edit name for ${displayName}`}
-            className="h-10 min-w-0 flex-1 rounded-xl border border-emerald-400 bg-white px-3 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-200 dark:border-emerald-600 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-900/60"
-          />
-          <button
-            type="submit"
-            disabled={savingRename || busy || !draftName.trim()}
-            aria-label="Save guest name"
-            className="inline-flex h-10 items-center gap-1 rounded-xl bg-emerald-600 px-3 text-xs font-bold text-white transition hover:bg-emerald-700 disabled:opacity-50"
-          >
-            <Check className="h-3.5 w-3.5" />
-            {savingRename ? 'Saving...' : 'Save'}
-          </button>
-          <button
-            type="button"
-            disabled={savingRename}
-            onClick={() => {
-              setDraftName(displayName);
-              setEditing(false);
-            }}
-            aria-label="Cancel guest rename"
-            className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-          >
-            <X className="h-4 w-4" />
-          </button>
+        <form onSubmit={handleSubmitRename} className="space-y-1.5">
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              autoFocus
+              maxLength={60}
+              value={draftName}
+              onChange={(e) => {
+                setDraftName(e.target.value);
+                setRenameError(null);
+              }}
+              aria-label={`Edit name for ${displayName}`}
+              className="h-10 min-w-0 flex-1 rounded-xl border border-emerald-400 bg-white px-3 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-200 dark:border-emerald-600 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-900/60"
+            />
+            <button
+              type="submit"
+              disabled={savingRename || busy || !draftName.trim()}
+              aria-label="Save guest name"
+              className="inline-flex h-10 items-center gap-1 rounded-xl bg-emerald-600 px-3 text-xs font-bold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+            >
+              <Check className="h-3.5 w-3.5" />
+              {savingRename ? 'Saving...' : 'Save'}
+            </button>
+            <button
+              type="button"
+              disabled={savingRename}
+              onClick={() => {
+                setDraftName(displayName);
+                setRenameError(null);
+                setEditing(false);
+              }}
+              aria-label="Cancel guest rename"
+              className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          {renameError && (
+            <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
+              {renameError}
+            </p>
+          )}
         </form>
       </li>
     );
@@ -153,6 +170,7 @@ export function SwipeableGuestRow({
               disabled={busy}
               onClick={() => {
                 setDraftName(displayName);
+                setRenameError(null);
                 setEditing(true);
               }}
               aria-label={`Edit guest ${displayName}`}

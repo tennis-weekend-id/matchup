@@ -3,6 +3,7 @@ import {
   buildGuestId,
   buildGuestLinkMap,
   buildGuestNameMap,
+  buildUserNameMap,
 } from '../guestIdentity';
 import {
   computeLeaderboard,
@@ -352,5 +353,26 @@ describe('computeLeaderboard', () => {
       winRate: 100,
     });
     expect(detail.recentMatches[0].matchId).toBe('m2');
+  });
+
+  it('updates registered player display names on leaderboard and detail stats via userNames', () => {
+    const m1 = makeMatch('m1', 'padel', ['u1'], ['u2'], 6, 3, 'A');
+    m1.teamA.playerNames = ['Old Alex'];
+    m1.teamB.playerNames = ['Old Bob'];
+    const m2 = makeMatch('m2', 'padel', ['u1'], ['u2'], 6, 4, 'A');
+    m2.teamA.playerNames = ['Old Alex'];
+    m2.teamB.playerNames = ['Old Bob'];
+
+    const userNames = buildUserNameMap([
+      { uid: 'u1', displayName: 'Alex New' },
+      { uid: 'u2', displayName: 'Bob New' },
+    ]);
+
+    const rows = computeLeaderboard([m1, m2], 'padel', { userNames });
+    expect(rows.find((r) => r.playerId === 'u1')?.displayName).toBe('Alex New');
+    expect(rows.find((r) => r.playerId === 'u2')?.displayName).toBe('Bob New');
+
+    const detail = computePlayerDetailStats('u1', [m1, m2], { userNames });
+    expect(detail.recentMatches[0].opponentNames).toEqual(['Bob New']);
   });
 });
