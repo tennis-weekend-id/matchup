@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Check, Search, UserCheck, UserPlus, X } from 'lucide-react';
+import { useId, useMemo, useState } from 'react';
+import { Check, ChevronDown, Search, UserCheck, UserPlus, X } from 'lucide-react';
 import type { ParticipantInput } from '../lib/meetService';
 import type { UserProfile } from '../types';
 
@@ -32,6 +32,8 @@ interface QuickAddModeProps {
   existingWaitlistIds: ReadonlySet<string>;
   onQuickAdd: (participant: ParticipantInput) => Promise<void>;
   busy?: boolean;
+  collapsible?: boolean;
+  defaultExpanded?: boolean;
 }
 
 type RegisteredUserPickerProps = SelectModeProps | QuickAddModeProps;
@@ -39,6 +41,10 @@ type RegisteredUserPickerProps = SelectModeProps | QuickAddModeProps;
 export function RegisteredUserPicker(props: RegisteredUserPickerProps) {
   const [search, setSearch] = useState('');
   const [addingId, setAddingId] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(
+    props.mode === 'quick-add' ? (props.defaultExpanded ?? false) : true
+  );
+  const contentId = useId();
 
   const registeredUsers = useMemo(
     () => props.users.filter((u) => !u.isAnonymous && Boolean(u.uid)),
@@ -46,104 +52,135 @@ export function RegisteredUserPicker(props: RegisteredUserPickerProps) {
   );
 
   if (props.mode === 'quick-add') {
+    const isCollapsible = props.collapsible ?? true;
+    const isExpanded = !isCollapsible || expanded;
     const term = search.trim().toLowerCase();
-    const availableUsers = registeredUsers.filter((u) => {
-      if (props.existingJoinedIds.has(u.uid) || props.existingWaitlistIds.has(u.uid)) {
-        return false;
-      }
-      if (!term) return true;
-      const hay = `${u.displayName} ${u.email ?? ''}`.toLowerCase();
-      return hay.includes(term);
-    });
+    const unassignedUsers = registeredUsers.filter(
+      (u) => !props.existingJoinedIds.has(u.uid) && !props.existingWaitlistIds.has(u.uid)
+    );
+    const availableUsers = term
+      ? unassignedUsers.filter((u) => {
+          const hay = `${u.displayName} ${u.email ?? ''}`.toLowerCase();
+          return hay.includes(term);
+        })
+      : unassignedUsers;
 
     const visibleUsers = term ? availableUsers.slice(0, 8) : availableUsers.slice(0, 5);
+    const countLabel = isExpanded ? availableUsers.length : unassignedUsers.length;
 
     return (
       <div className="space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
-            <UserCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-            Quick-Add Registered Players
-          </div>
-          <span className="text-[10px] font-semibold text-slate-400 dark:text-slate-500">
-            {availableUsers.length} available
-          </span>
-        </div>
-
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search registered player to add immediately..."
-            className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-8 pr-3 text-xs font-medium text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-900"
-          />
-        </div>
-
-        {registeredUsers.length === 0 ? (
-          <p className="text-[11px] text-slate-400 dark:text-slate-500">
-            No registered users found yet.
-          </p>
-        ) : availableUsers.length === 0 ? (
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            {term
-              ? 'No matching registered player outside this meet.'
-              : 'All registered players are already in this meet.'}
-          </p>
+        {isCollapsible ? (
+          <button
+            type="button"
+            onClick={() => setExpanded((prev) => !prev)}
+            aria-expanded={isExpanded}
+            aria-controls={contentId}
+            className="-mx-1.5 -my-1 flex min-h-[36px] w-[calc(100%+0.75rem)] items-center justify-between gap-2 rounded-xl px-1.5 py-1 text-left transition hover:bg-slate-50 dark:hover:bg-slate-800/60"
+          >
+            <span className="flex min-w-0 items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
+              <UserCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <span className="truncate">Quick-Add Registered Players</span>
+            </span>
+            <span className="flex shrink-0 items-center gap-1.5 text-[10px] font-semibold text-slate-400 dark:text-slate-500">
+              <span>{countLabel} available</span>
+              <ChevronDown
+                className={`h-4 w-4 text-slate-400 transition-transform duration-200 dark:text-slate-500 ${
+                  isExpanded ? 'rotate-180' : ''
+                }`}
+              />
+            </span>
+          </button>
         ) : (
-          <ul className="space-y-1.5">
-            {visibleUsers.map((u) => {
-              const isAdding = addingId === u.uid;
-              return (
-                <li
-                  key={u.uid}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-2.5 py-2 dark:border-slate-800 dark:bg-slate-800/50"
-                >
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-[10px] font-extrabold text-emerald-400 dark:bg-slate-800 dark:ring-1 dark:ring-slate-700">
-                      {getInitials(u.displayName)}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="truncate text-xs font-bold text-slate-900 dark:text-slate-100">
-                        {u.displayName}
-                      </div>
-                      {u.email && (
-                        <div className="truncate text-[10px] text-slate-400 dark:text-slate-500">
-                          {u.email}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
+              <UserCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+              Quick-Add Registered Players
+            </div>
+            <span className="text-[10px] font-semibold text-slate-400 dark:text-slate-500">
+              {countLabel} available
+            </span>
+          </div>
+        )}
+
+        {isExpanded && (
+          <div id={contentId} className="space-y-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search registered player to add immediately..."
+                className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-8 pr-3 text-xs font-medium text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-900"
+              />
+            </div>
+
+            {registeredUsers.length === 0 ? (
+              <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                No registered users found yet.
+              </p>
+            ) : availableUsers.length === 0 ? (
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {term
+                  ? 'No matching registered player outside this meet.'
+                  : 'All registered players are already in this meet.'}
+              </p>
+            ) : (
+              <ul className="space-y-1.5">
+                {visibleUsers.map((u) => {
+                  const isAdding = addingId === u.uid;
+                  return (
+                    <li
+                      key={u.uid}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-2.5 py-2 dark:border-slate-800 dark:bg-slate-800/50"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-[10px] font-extrabold text-emerald-400 dark:bg-slate-800 dark:ring-1 dark:ring-slate-700">
+                          {getInitials(u.displayName)}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="truncate text-xs font-bold text-slate-900 dark:text-slate-100">
+                            {u.displayName}
+                          </div>
+                          {u.email && (
+                            <div className="truncate text-[10px] text-slate-400 dark:text-slate-500">
+                              {u.email}
+                            </div>
+                          )}
                         </div>
-                      )}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={Boolean(props.busy) || isAdding}
-                    onClick={async () => {
-                      setAddingId(u.uid);
-                      try {
-                        await props.onQuickAdd({
-                          id: u.uid,
-                          displayName: u.displayName,
-                          isGuestWalkIn: false,
-                        });
-                      } finally {
-                        setAddingId(null);
-                      }
-                    }}
-                    className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-emerald-600 px-2.5 text-[11px] font-bold text-white transition hover:bg-emerald-700 disabled:opacity-50"
-                  >
-                    <UserPlus className="h-3 w-3" />
-                    {isAdding ? 'Adding...' : 'Add'}
-                  </button>
-                </li>
-              );
-            })}
-            {availableUsers.length > visibleUsers.length && (
-              <li className="text-center text-[10px] font-medium text-slate-400 dark:text-slate-500">
-                +{availableUsers.length - visibleUsers.length} more — search above or browse full player list
-              </li>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={Boolean(props.busy) || isAdding}
+                        onClick={async () => {
+                          setAddingId(u.uid);
+                          try {
+                            await props.onQuickAdd({
+                              id: u.uid,
+                              displayName: u.displayName,
+                              isGuestWalkIn: false,
+                            });
+                          } finally {
+                            setAddingId(null);
+                          }
+                        }}
+                        className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-emerald-600 px-2.5 text-[11px] font-bold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                      >
+                        <UserPlus className="h-3 w-3" />
+                        {isAdding ? 'Adding...' : 'Add'}
+                      </button>
+                    </li>
+                  );
+                })}
+                {availableUsers.length > visibleUsers.length && (
+                  <li className="text-center text-[10px] font-medium text-slate-400 dark:text-slate-500">
+                    +{availableUsers.length - visibleUsers.length} more — search above or browse full player list
+                  </li>
+                )}
+              </ul>
             )}
-          </ul>
+          </div>
         )}
       </div>
     );

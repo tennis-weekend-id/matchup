@@ -344,6 +344,8 @@ export function MeetRosterTab({
             existingWaitlistIds={waitlistIdSet}
             onQuickAdd={onQuickAddRegistered}
             busy={busy}
+            collapsible
+            defaultExpanded={false}
           />
 
           <div className="h-px bg-slate-100 dark:bg-slate-800" />
