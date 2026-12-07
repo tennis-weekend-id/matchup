@@ -5,6 +5,11 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isSuperAdmin() {
+      return isSignedIn()
+        && request.auth.uid in ['6Y5diCvRaRWB4Kujtk656B1J7hE3'];
+    }
+
     function isVerifiedOrGuest() {
       return isSignedIn() && (
         request.auth.token.firebase.sign_in_provider == 'anonymous'
@@ -166,10 +171,11 @@ service cloud.firestore {
       allow create, update: if isVerifiedOrGuest()
         && request.auth.uid == userId
         && request.resource.data.uid == userId;
-      allow delete: if false;
+      allow delete: if isSuperAdmin();
 
       match /meta/{docId} {
-        allow read, write: if isVerifiedOrGuest() && request.auth.uid == userId;
+        allow read, write: if isSuperAdmin()
+          || (isVerifiedOrGuest() && request.auth.uid == userId);
       }
     }
 
@@ -181,9 +187,10 @@ service cloud.firestore {
         && request.resource.data.displayName.size() > 0
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.linkedUserId == null;
-      allow update: if isVerifiedOrGuest() && isGuestLinkUpdate();
-      allow delete: if isVerifiedOrGuest()
-        && resource.data.createdBy == request.auth.uid;
+      allow update: if isSuperAdmin()
+        || (isVerifiedOrGuest() && isGuestLinkUpdate());
+      allow delete: if isSuperAdmin()
+        || (isVerifiedOrGuest() && resource.data.createdBy == request.auth.uid);
     }
 
     match /meets/{meetId} {
@@ -196,7 +203,7 @@ service cloud.firestore {
         && request.resource.data.participants is list
         && request.resource.data.participantUids is list;
 
-      allow update: if isVerifiedOrGuest() && (
+      allow update: if isSuperAdmin() || (isVerifiedOrGuest() && (
         (
           resource.data.hostId == request.auth.uid
           && request.resource.data.hostId == resource.data.hostId
@@ -205,9 +212,10 @@ service cloud.firestore {
         || isSelfJoin()
         || isSelfLeave()
         || isChatPreviewUpdate()
-      );
+      ));
 
-      allow delete: if isVerifiedOrGuest() && resource.data.hostId == request.auth.uid;
+      allow delete: if isSuperAdmin()
+        || (isVerifiedOrGuest() && resource.data.hostId == request.auth.uid);
 
       match /messages/{messageId} {
         allow read: if isVerifiedOrGuest();
@@ -228,20 +236,21 @@ service cloud.firestore {
             )
           );
 
-        allow delete: if isVerifiedOrGuest() && (
+        allow delete: if isSuperAdmin() || (isVerifiedOrGuest() && (
           resource.data.senderId == request.auth.uid
           || isMeetHostById(meetId)
-        );
+        ));
       }
     }
 
     match /matches/{matchId} {
       allow read: if isVerifiedOrGuest();
 
-      allow create: if isVerifiedOrGuest()
-        && isMeetHostById(request.resource.data.meetId);
+      allow create: if isSuperAdmin()
+        || (isVerifiedOrGuest() && isMeetHostById(request.resource.data.meetId));
 
-      allow update: if isVerifiedOrGuest()
+      allow update: if isSuperAdmin() || (
+        isVerifiedOrGuest()
         && request.resource.data.meetId == resource.data.meetId
         && (
           isMeetHostById(resource.data.meetId)
@@ -253,10 +262,11 @@ service cloud.firestore {
               || isMemberMatchScoreSubmit()
             )
           )
-        );
+        )
+      );
 
-      allow delete: if isVerifiedOrGuest()
-        && isMeetHostById(resource.data.meetId);
+      allow delete: if isSuperAdmin()
+        || (isVerifiedOrGuest() && isMeetHostById(resource.data.meetId));
     }
   }
 }

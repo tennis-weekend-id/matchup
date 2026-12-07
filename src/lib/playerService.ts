@@ -204,3 +204,9 @@ export async function deleteGuest(guestId: string): Promise<void> {
   if (!db) throw new Error('Firestore is not configured.');
   await deleteDoc(doc(db, 'guests', guestId));
 }
+
+export async function deleteUserProfile(uid: string): Promise<void> {
+  if (!db) throw new Error('Firestore is not configured.');
+  if (!uid) throw new Error('User ID is required.');
+  await deleteDoc(doc(db, 'users', uid));
+}

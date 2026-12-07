@@ -18,6 +18,7 @@ import {
 } from '../lib/guestIdentity';
 import {
   canDeleteGuest,
+  canDeleteUserProfile,
   canLinkGuestToAnyUser,
   canLinkGuestToSelf,
   canUnlinkGuest,
@@ -25,6 +26,7 @@ import {
 import {
   createOrGetGuest,
   deleteGuest,
+  deleteUserProfile,
   subscribeGuests,
   subscribeRegisteredUsers,
   unlinkGuest,
@@ -207,6 +209,29 @@ export function PlayersPage() {
     }
   }
 
+  async function handleDeleteUserProfile(targetUid: string, name: string) {
+    if (
+      !window.confirm(
+        `Remove player profile "${name}" from the directory? Existing match history is kept (their Firebase Auth login must be removed separately in Firebase Console).`
+      )
+    ) {
+      return;
+    }
+    setBusyActionId(targetUid);
+    setError(null);
+    setFeedback(null);
+    try {
+      await deleteUserProfile(targetUid);
+      setFeedback(`Removed "${name}" from the player directory.`);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to remove user profile.'
+      );
+    } finally {
+      setBusyActionId(null);
+    }
+  }
+
   const loading = loadingUsers && loadingGuests;
 
   return (
@@ -349,6 +374,9 @@ export function PlayersPage() {
                 : null;
               const isLinkedGuest = Boolean(player.linkedUserId);
               const canDelete = canDeleteGuest(guestRecord, user?.uid);
+              const canDeleteUser =
+                !player.isGuestWalkIn &&
+                canDeleteUserProfile(player.id, user?.uid);
               const canUnlink = canUnlinkGuest(guestRecord, user?.uid);
               const canLinkAny = canLinkGuestToAnyUser(guestRecord, user?.uid);
               const canLinkSelf = canLinkGuestToSelf(
@@ -491,6 +519,23 @@ export function PlayersPage() {
                           <Trash2 className="h-4 w-4" />
                         </button>
                       )}
+                    </div>
+                  )}
+
+                  {/* Super Admin User Profile Actions */}
+                  {canDeleteUser && (
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={busyActionId === player.id}
+                        onClick={() =>
+                          handleDeleteUserProfile(player.id, player.displayName)
+                        }
+                        aria-label={`Delete user ${player.displayName}`}
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50 dark:text-slate-500 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
                     </div>
                   )}
                 </li>

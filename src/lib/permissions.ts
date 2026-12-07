@@ -6,6 +6,15 @@ type GuestPermissionSubject = Pick<
   'createdBy' | 'linkedUserId' | 'linkedBy'
 >;
 
+const SUPER_ADMIN_UIDS = new Set<string>(['6Y5diCvRaRWB4Kujtk656B1J7hE3']);
+
+/**
+ * Returns true if the given UID is configured as a super admin.
+ */
+export function isSuperAdmin(uid: string | null | undefined): boolean {
+  return Boolean(uid && SUPER_ADMIN_UIDS.has(uid));
+}
+
 /**
  * Returns true if the given user is the host (creator) of the meet.
  */
@@ -14,6 +23,16 @@ export function isMeetHost(
   uid: string | null | undefined
 ): boolean {
   return Boolean(meet && uid && meet.hostId === uid);
+}
+
+/**
+ * Returns true if the given user can administer the meet (host or super admin).
+ */
+export function canManageMeet(
+  meet: Pick<Meet, 'hostId'> | null | undefined,
+  uid: string | null | undefined
+): boolean {
+  return isMeetHost(meet, uid) || Boolean(meet && isSuperAdmin(uid));
 }
 
 /**
@@ -30,15 +49,18 @@ export function isMeetMember(
 }
 
 /**
- * Host and joined meet members can start scheduled matches on court,
- * return an in-progress match to the queue, and submit scores.
+ * Host, super admins, and joined meet members can start scheduled matches on
+ * court, return an in-progress match to the queue, and submit scores.
  * Non-members have read-only access.
  */
 export function canStartAndScoreMatch(
   meet: MeetPermissionSubject | null | undefined,
   uid: string | null | undefined
 ): boolean {
-  return isMeetHost(meet, uid) || isMeetMember(meet, uid);
+  return (
+    canManageMeet(meet, uid) ||
+    isMeetMember(meet, uid)
+  );
 }
 
 /**
@@ -61,25 +83,31 @@ export function canSelfJoinOrLeaveMeet(
 }
 
 /**
- * Only the meet host can generate/add matches, delete matches, reorder/skip
- * the Order of Play queue, or unlock finalized scores.
+ * Meet hosts and super admins can generate/add matches, delete matches,
+ * reorder/skip the Order of Play queue, or unlock finalized scores.
  */
 export function canManageMeetMatches(
   meet: Pick<Meet, 'hostId'> | null | undefined,
   uid: string | null | undefined
 ): boolean {
-  return isMeetHost(meet, uid);
+  return canManageMeet(meet, uid);
 }
 
 /**
- * A guest's creator can link it to any registered account; any other
- * non-anonymous registered user can link an unlinked guest to themselves.
+ * A guest's creator or a super admin can link an unlinked guest to any
+ * registered account; any other non-anonymous registered user can link an
+ * unlinked guest to themselves.
  */
 export function canLinkGuestToAnyUser(
   guest: Pick<GuestPlayer, 'createdBy' | 'linkedUserId'> | null | undefined,
   uid: string | null | undefined
 ): boolean {
-  return Boolean(guest && uid && !guest.linkedUserId && guest.createdBy === uid);
+  return Boolean(
+    guest &&
+      uid &&
+      !guest.linkedUserId &&
+      (guest.createdBy === uid || isSuperAdmin(uid))
+  );
 }
 
 export function canLinkGuestToSelf(
@@ -92,7 +120,7 @@ export function canLinkGuestToSelf(
 
 /**
  * A linked guest can be unlinked by its creator, the linked user themselves,
- * or the user who created the link.
+ * the user who created the link, or a super admin.
  */
 export function canUnlinkGuest(
   guest: GuestPermissionSubject | null | undefined,
@@ -100,6 +128,7 @@ export function canUnlinkGuest(
 ): boolean {
   if (!guest || !uid || !guest.linkedUserId) return false;
   return (
+    isSuperAdmin(uid) ||
     guest.createdBy === uid ||
     guest.linkedUserId === uid ||
     guest.linkedBy === uid
@@ -107,11 +136,29 @@ export function canUnlinkGuest(
 }
 
 /**
- * Only the creator can delete an unlinked guest from the directory.
+ * Only the creator can delete an unlinked guest from the directory, unless the
+ * caller is a super admin.
  */
 export function canDeleteGuest(
   guest: Pick<GuestPlayer, 'createdBy' | 'linkedUserId'> | null | undefined,
   uid: string | null | undefined
 ): boolean {
-  return Boolean(guest && uid && !guest.linkedUserId && guest.createdBy === uid);
+  if (!guest || !uid) return false;
+  if (isSuperAdmin(uid)) return true;
+  return Boolean(!guest.linkedUserId && guest.createdBy === uid);
+}
+
+/**
+ * Only a super admin can delete another user's Firestore directory profile.
+ */
+export function canDeleteUserProfile(
+  targetUid: string | null | undefined,
+  currentUid: string | null | undefined
+): boolean {
+  return Boolean(
+    targetUid &&
+      currentUid &&
+      targetUid !== currentUid &&
+      isSuperAdmin(currentUid)
+  );
 }

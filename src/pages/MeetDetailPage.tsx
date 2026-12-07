@@ -82,8 +82,8 @@ import {
   hasParticipantFlag,
 } from '../lib/participantFlags';
 import {
+  canManageMeet,
   canStartAndScoreMatch,
-  isMeetHost,
   isMeetRosterLocked,
 } from '../lib/permissions';
 import { downloadMeetScorePdf } from '../lib/pdfExport';
@@ -386,7 +386,7 @@ export function MeetDetailPage() {
     );
   }
 
-  const isHost = isMeetHost(meet, user?.uid);
+  const isHost = canManageMeet(meet, user?.uid);
   const canStartAndScore = canStartAndScoreMatch(meet, user?.uid);
   const preset = getScoringPreset(meet.scoringPresetId);
   const padelMeta = SPORT_META.padel;

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   canDeleteGuest,
+  canDeleteUserProfile,
   canLinkGuestToAnyUser,
   canLinkGuestToSelf,
+  canManageMeet,
   canManageMeetMatches,
   canSelfJoinOrLeaveMeet,
   canStartAndScoreMatch,
@@ -10,6 +12,7 @@ import {
   isMeetHost,
   isMeetMember,
   isMeetRosterLocked,
+  isSuperAdmin,
 } from '../permissions';
 
 describe('meet match permissions', () => {
@@ -98,5 +101,43 @@ describe('guest directory permissions', () => {
     expect(canUnlinkGuest(linkedGuest, 'stranger-uid')).toBe(false);
     expect(canUnlinkGuest(unlinkedGuest, 'andy-uid')).toBe(false);
     expect(canDeleteGuest(linkedGuest, 'andy-uid')).toBe(false);
+  });
+});
+
+describe('super admin permissions', () => {
+  const superAdminUid = '6Y5diCvRaRWB4Kujtk656B1J7hE3';
+  const meet = {
+    hostId: 'andy-uid',
+    participantUids: ['budi-uid'],
+  };
+  const linkedGuest = {
+    createdBy: 'andy-uid',
+    linkedUserId: 'budi-uid',
+    linkedBy: 'citra-uid',
+  };
+  const unlinkedGuest = {
+    createdBy: 'andy-uid',
+    linkedUserId: null,
+    linkedBy: null,
+  };
+
+  it('recognizes configured super admin UID and grants full meet/match control without changing host identity', () => {
+    expect(isSuperAdmin(superAdminUid)).toBe(true);
+    expect(isSuperAdmin('andy-uid')).toBe(false);
+    expect(isMeetHost(meet, superAdminUid)).toBe(false);
+    expect(canManageMeet(meet, superAdminUid)).toBe(true);
+    expect(canManageMeetMatches(meet, superAdminUid)).toBe(true);
+    expect(canStartAndScoreMatch(meet, superAdminUid)).toBe(true);
+    expect(canManageMeet(null, superAdminUid)).toBe(false);
+  });
+
+  it('allows super admin to manage any guest and delete other user profiles', () => {
+    expect(canDeleteGuest(unlinkedGuest, superAdminUid)).toBe(true);
+    expect(canDeleteGuest(linkedGuest, superAdminUid)).toBe(true);
+    expect(canUnlinkGuest(linkedGuest, superAdminUid)).toBe(true);
+    expect(canLinkGuestToAnyUser(unlinkedGuest, superAdminUid)).toBe(true);
+    expect(canDeleteUserProfile('andy-uid', superAdminUid)).toBe(true);
+    expect(canDeleteUserProfile(superAdminUid, superAdminUid)).toBe(false);
+    expect(canDeleteUserProfile('budi-uid', 'andy-uid')).toBe(false);
   });
 });
