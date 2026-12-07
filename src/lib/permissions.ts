@@ -42,6 +42,25 @@ export function canStartAndScoreMatch(
 }
 
 /**
+ * Returns true if the meet is completed and self-service roster changes are locked.
+ */
+export function isMeetRosterLocked(
+  meet: Pick<Meet, 'status'> | null | undefined
+): boolean {
+  return Boolean(meet && meet.status === 'completed');
+}
+
+/**
+ * Returns true if a user can self-join or self-leave the meet.
+ */
+export function canSelfJoinOrLeaveMeet(
+  meet: Pick<Meet, 'status'> | null | undefined,
+  uid: string | null | undefined
+): boolean {
+  return Boolean(meet && uid && meet.status !== 'completed');
+}
+
+/**
  * Only the meet host can generate/add matches, delete matches, reorder/skip
  * the Order of Play queue, or unlock finalized scores.
  */

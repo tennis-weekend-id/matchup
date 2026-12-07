@@ -7,6 +7,7 @@ import {
   computeLeaderboard,
   filterMatchesBySeason,
   getCurrentSeasonYear,
+  getMatchFormat,
 } from '../lib/leaderboard';
 import { subscribeCompletedMatches } from '../lib/matchService';
 import {
@@ -14,7 +15,13 @@ import {
   subscribeRegisteredUsers,
 } from '../lib/playerService';
 import { SPORTS, SPORT_META } from '../lib/sports';
-import type { GuestPlayer, Match, Sport, UserProfile } from '../types';
+import type {
+  GuestPlayer,
+  Match,
+  MatchFormat,
+  Sport,
+  UserProfile,
+} from '../types';
 
 export function LeaderboardPage() {
   const { meets } = useChatReads();
@@ -22,7 +29,8 @@ export function LeaderboardPage() {
   const [guests, setGuests] = useState<GuestPlayer[]>([]);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(true);
-  const [sportFilter, setSportFilter] = useState<Sport | 'all'>('all');
+  const [sportFilter, setSportFilter] = useState<Sport>(SPORTS[0]);
+  const [formatFilter, setFormatFilter] = useState<MatchFormat>('singles');
   const [scope, setScope] = useState<'overall' | 'meet'>('overall');
   const [selectedMeetId, setSelectedMeetId] = useState<string>('');
   const [includeGuests, setIncludeGuests] = useState<boolean>(true);
@@ -46,15 +54,20 @@ export function LeaderboardPage() {
     [meets, currentSeasonYear]
   );
 
+  const sportSeasonMeets = useMemo(
+    () => seasonMeets.filter((m) => m.sport === sportFilter),
+    [seasonMeets, sportFilter]
+  );
+
   useEffect(() => {
-    if (seasonMeets.length > 0) {
+    if (sportSeasonMeets.length > 0) {
       setSelectedMeetId((prev) =>
-        seasonMeets.some((m) => m.id === prev) ? prev : seasonMeets[0].id
+        sportSeasonMeets.some((m) => m.id === prev) ? prev : sportSeasonMeets[0].id
       );
     } else {
       setSelectedMeetId('');
     }
-  }, [seasonMeets]);
+  }, [sportSeasonMeets]);
 
   useEffect(() => {
     const unsubMatches = subscribeCompletedMatches(
@@ -87,25 +100,38 @@ export function LeaderboardPage() {
   );
 
   const scopedMatches = useMemo(() => {
-    if (scope === 'meet' && selectedMeetId) {
-      return seasonMatches.filter((m) => m.meetId === selectedMeetId);
+    const bySport = seasonMatches.filter((m) => m.sport === sportFilter);
+    if (scope === 'meet') {
+      if (!selectedMeetId) return [];
+      return bySport.filter((m) => m.meetId === selectedMeetId);
     }
-    return seasonMatches;
-  }, [seasonMatches, scope, selectedMeetId]);
+    return bySport;
+  }, [seasonMatches, sportFilter, scope, selectedMeetId]);
+
+  const singlesCount = useMemo(
+    () =>
+      scopedMatches.filter((m) => getMatchFormat(m) === 'singles').length,
+    [scopedMatches]
+  );
+
+  const doublesCount = useMemo(
+    () =>
+      scopedMatches.filter((m) => getMatchFormat(m) === 'doubles').length,
+    [scopedMatches]
+  );
 
   const rows = useMemo(
     () =>
       computeLeaderboard(scopedMatches, sportFilter, {
+        formatFilter,
         includeWalkInGuests: includeGuests,
         guestLinks,
       }),
-    [scopedMatches, sportFilter, includeGuests, guestLinks]
+    [scopedMatches, sportFilter, formatFilter, includeGuests, guestLinks]
   );
 
-  const completedCount = useMemo(() => {
-    if (sportFilter === 'all') return scopedMatches.length;
-    return scopedMatches.filter((m) => m.sport === sportFilter).length;
-  }, [scopedMatches, sportFilter]);
+  const completedCount =
+    formatFilter === 'singles' ? singlesCount : doublesCount;
 
   return (
     <div className="mx-auto max-w-lg space-y-4 px-4 pb-24 pt-4">
@@ -164,10 +190,12 @@ export function LeaderboardPage() {
             onChange={(e) => setSelectedMeetId(e.target.value)}
             className="mt-1 h-11 w-full rounded-2xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-900"
           >
-            {seasonMeets.length === 0 ? (
-              <option value="">No {currentSeasonYear} meets available</option>
+            {sportSeasonMeets.length === 0 ? (
+              <option value="">
+                No {SPORT_META[sportFilter].label} {currentSeasonYear} meets available
+              </option>
             ) : (
-              seasonMeets.map((m) => (
+              sportSeasonMeets.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.title} ({m.date})
                 </option>
@@ -179,17 +207,6 @@ export function LeaderboardPage() {
 
       {/* Sport Filter Tabs */}
       <div className="flex gap-2 overflow-x-auto pb-1">
-        <button
-          type="button"
-          onClick={() => setSportFilter('all')}
-          className={`min-h-[38px] shrink-0 rounded-full border px-3.5 text-xs font-bold transition ${
-            sportFilter === 'all'
-              ? 'border-slate-900 bg-slate-900 text-white'
-              : 'border-slate-200 bg-white text-slate-600'
-          }`}
-        >
-          All Sports
-        </button>
         {SPORTS.map((s) => {
           const meta = SPORT_META[s];
           const active = sportFilter === s;
@@ -201,13 +218,39 @@ export function LeaderboardPage() {
               className={`min-h-[38px] shrink-0 rounded-full border px-3.5 text-xs font-bold transition ${
                 active
                   ? meta.activePillClass
-                  : 'border-slate-200 bg-white text-slate-600'
+                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
               }`}
             >
               {meta.label}
             </button>
           );
         })}
+      </div>
+
+      {/* Singles (1v1) vs Doubles (2v2) Toggle */}
+      <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-200/70 p-1">
+        <button
+          type="button"
+          onClick={() => setFormatFilter('singles')}
+          className={`min-h-[40px] rounded-xl text-xs font-bold transition ${
+            formatFilter === 'singles'
+              ? 'bg-white text-slate-900 shadow-2xs'
+              : 'text-slate-600'
+          }`}
+        >
+          Singles (1v1) · {singlesCount}
+        </button>
+        <button
+          type="button"
+          onClick={() => setFormatFilter('doubles')}
+          className={`min-h-[40px] rounded-xl text-xs font-bold transition ${
+            formatFilter === 'doubles'
+              ? 'bg-white text-slate-900 shadow-2xs'
+              : 'text-slate-600'
+          }`}
+        >
+          Doubles (2v2) · {doublesCount}
+        </button>
       </div>
 
       {/* Summary & Guest Filter */}
@@ -238,8 +281,10 @@ export function LeaderboardPage() {
       ) : (
         <LeaderboardTable
           rows={rows}
-          showSportBadge={sportFilter === 'all'}
-          emptyMessage={`No completed matches in Season ${currentSeasonYear} for this filter yet.`}
+          showSportBadge={false}
+          emptyMessage={`No completed ${SPORT_META[sportFilter].label} ${
+            formatFilter === 'singles' ? 'Singles (1v1)' : 'Doubles (2v2)'
+          } matches in Season ${currentSeasonYear} yet.`}
         />
       )}
     </div>

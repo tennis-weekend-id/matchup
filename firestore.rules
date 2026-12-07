@@ -43,6 +43,7 @@ service cloud.firestore {
     function isSelfJoin() {
       return request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(['participants', 'participantUids', 'updatedAt'])
+        && resource.data.status != 'completed'
         && resource.data.participantUids is list
         && request.resource.data.participantUids is list
         && resource.data.participants is list
@@ -70,6 +71,7 @@ service cloud.firestore {
     function isSelfLeave() {
       return request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(['participants', 'participantUids', 'updatedAt'])
+        && resource.data.status != 'completed'
         && resource.data.participantUids is list
         && request.resource.data.participantUids is list
         && resource.data.participants is list

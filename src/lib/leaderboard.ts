@@ -2,7 +2,13 @@ import {
   normalizePlayerName,
   resolveLeaderboardIdentity,
 } from './guestIdentity';
-import type { GuestLinkTarget, LeaderboardRow, Match, Sport } from '../types';
+import type {
+  GuestLinkTarget,
+  LeaderboardRow,
+  Match,
+  MatchFormat,
+  Sport,
+} from '../types';
 
 interface MutableStats {
   playerId: string;
@@ -43,16 +49,29 @@ export function filterMatchesBySeason(
   );
 }
 
+export function getMatchFormat(
+  match: Pick<Match, 'format' | 'teamA' | 'teamB'>
+): MatchFormat {
+  if (match.format === 'singles' || match.format === 'doubles') {
+    return match.format;
+  }
+  return match.teamA.playerIds.length <= 1 && match.teamB.playerIds.length <= 1
+    ? 'singles'
+    : 'doubles';
+}
+
 export function computeLeaderboard(
   matches: Match[],
   sportFilter: Sport | 'all' = 'all',
   options?: {
+    formatFilter?: MatchFormat | 'all';
     includeWalkInGuests?: boolean;
     guestLinks?: ReadonlyMap<string, GuestLinkTarget>;
     seasonYear?: number;
     meetDateById?: ReadonlyMap<string, string>;
   }
 ): LeaderboardRow[] {
+  const formatFilter = options?.formatFilter ?? 'all';
   const includeGuests = options?.includeWalkInGuests ?? true;
   const guestLinks = options?.guestLinks;
   const seasonYear = options?.seasonYear;
@@ -109,6 +128,9 @@ export function computeLeaderboard(
   for (const match of matches) {
     if (match.status !== 'completed' || !match.score) continue;
     if (sportFilter !== 'all' && match.sport !== sportFilter) continue;
+    if (formatFilter !== 'all' && getMatchFormat(match) !== formatFilter) {
+      continue;
+    }
     if (
       seasonYear !== undefined &&
       getMatchSeasonYear(match, meetDateById) !== seasonYear

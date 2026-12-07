@@ -32,7 +32,7 @@ import { SportBadge } from '../components/SportBadge';
 import { useAuth } from '../contexts/AuthContext';
 import { useChatReads } from '../contexts/ChatReadsContext';
 import { buildGuestLinkMap } from '../lib/guestIdentity';
-import { computeLeaderboard } from '../lib/leaderboard';
+import { computeLeaderboard, getMatchFormat } from '../lib/leaderboard';
 import {
   applyRecalculatedOop,
   reassignMatchCourt,
@@ -75,7 +75,11 @@ import {
   getFlagDisplay,
   hasParticipantFlag,
 } from '../lib/participantFlags';
-import { canStartAndScoreMatch, isMeetHost } from '../lib/permissions';
+import {
+  canStartAndScoreMatch,
+  isMeetHost,
+  isMeetRosterLocked,
+} from '../lib/permissions';
 import {
   subscribeGuests,
   subscribeRegisteredUsers,
@@ -84,6 +88,7 @@ import { SPORT_META, formatTimeRange, getScoringPreset } from '../lib/sports';
 import type {
   GuestPlayer,
   Match,
+  MatchFormat,
   MatchScore,
   Meet,
   MeetStatus,
@@ -129,6 +134,9 @@ export function MeetDetailPage() {
   const [showEditMeet, setShowEditMeet] = useState(false);
   const [matchesView, setMatchesView] = useState<'oop' | 'rounds'>('oop');
   const [oopBusy, setOopBusy] = useState(false);
+  const [standingsFormat, setStandingsFormat] = useState<MatchFormat | null>(
+    null
+  );
 
   useEffect(() => {
     const param = searchParams.get('tab');
@@ -300,9 +308,41 @@ export function MeetDetailPage() {
     [guests, users]
   );
 
+  const singlesCompletedCount = useMemo(
+    () =>
+      completedMatches.filter((m) => getMatchFormat(m) === 'singles').length,
+    [completedMatches]
+  );
+
+  const doublesCompletedCount = useMemo(
+    () =>
+      completedMatches.filter((m) => getMatchFormat(m) === 'doubles').length,
+    [completedMatches]
+  );
+
+  const effectiveStandingsFormat: MatchFormat = useMemo(() => {
+    if (standingsFormat) return standingsFormat;
+    if (doublesCompletedCount > 0 && singlesCompletedCount === 0) {
+      return 'doubles';
+    }
+    if (singlesCompletedCount > 0 && doublesCompletedCount === 0) {
+      return 'singles';
+    }
+    return activeFormat;
+  }, [
+    standingsFormat,
+    doublesCompletedCount,
+    singlesCompletedCount,
+    activeFormat,
+  ]);
+
   const standings = useMemo(
-    () => computeLeaderboard(matches, 'all', { guestLinks }),
-    [matches, guestLinks]
+    () =>
+      computeLeaderboard(matches, meet?.sport ?? 'all', {
+        formatFilter: effectiveStandingsFormat,
+        guestLinks,
+      }),
+    [matches, meet?.sport, effectiveStandingsFormat, guestLinks]
   );
 
   function selectTab(nextTab: DetailTab) {
@@ -343,10 +383,11 @@ export function MeetDetailPage() {
   const isJoined = joined.some((p) => p.id === user?.uid);
   const waitlistIdx = waitlist.findIndex((p) => p.id === user?.uid);
   const isWaitlisted = waitlistIdx !== -1;
+  const isRosterLocked = isMeetRosterLocked(meet);
   const hasUnreadChat = activeTab !== 'chat' && isMeetUnread(meet);
 
   async function handleJoinOrLeave() {
-    if (!user || !profile || !meet) return;
+    if (!user || !profile || !meet || isRosterLocked) return;
     setBusy(true);
     setError(null);
     try {
@@ -1034,28 +1075,46 @@ export function MeetDetailPage() {
             )}
           </div>
 
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleJoinOrLeave}
-            className={`min-h-[44px] rounded-xl px-4 text-xs font-bold transition disabled:opacity-60 ${
-              isJoined
-                ? 'border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+          {isRosterLocked ? (
+            <span
+              className={`inline-flex min-h-[44px] items-center rounded-xl border px-4 text-xs font-bold ${
+                isJoined
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                  : isWaitlisted
+                  ? 'border-amber-200 bg-amber-50 text-amber-800'
+                  : 'border-slate-200 bg-slate-100 text-slate-600'
+              }`}
+            >
+              {isJoined
+                ? 'Joined'
                 : isWaitlisted
-                ? 'border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                ? `Waitlist #${waitlistIdx + 1}`
+                : 'Meet Completed'}
+            </span>
+          ) : (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleJoinOrLeave}
+              className={`min-h-[44px] rounded-xl px-4 text-xs font-bold transition disabled:opacity-60 ${
+                isJoined
+                  ? 'border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                  : isWaitlisted
+                  ? 'border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                  : joined.length >= meet.maxPlayers
+                  ? 'bg-amber-500 text-white hover:bg-amber-600'
+                  : 'bg-emerald-600 text-white hover:bg-emerald-700'
+              }`}
+            >
+              {isJoined
+                ? 'Leave Meet'
+                : isWaitlisted
+                ? `Waitlist #${waitlistIdx + 1} · Leave`
                 : joined.length >= meet.maxPlayers
-                ? 'bg-amber-500 text-white hover:bg-amber-600'
-                : 'bg-emerald-600 text-white hover:bg-emerald-700'
-            }`}
-          >
-            {isJoined
-              ? 'Leave Meet'
-              : isWaitlisted
-              ? `Waitlist #${waitlistIdx + 1} · Leave`
-              : joined.length >= meet.maxPlayers
-              ? 'Join Waitlist'
-              : 'Join Meet'}
-          </button>
+                ? 'Join Waitlist'
+                : 'Join Meet'}
+            </button>
+          )}
         </div>
       </section>
 
@@ -1552,10 +1611,38 @@ export function MeetDetailPage() {
               Ranked by Win % → Wins → Diff
             </span>
           </div>
+          <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-200/70 p-1">
+            <button
+              type="button"
+              onClick={() => setStandingsFormat('singles')}
+              className={`min-h-[38px] rounded-xl text-xs font-bold transition ${
+                effectiveStandingsFormat === 'singles'
+                  ? 'bg-white text-slate-900 shadow-2xs'
+                  : 'text-slate-600'
+              }`}
+            >
+              Singles (1v1) · {singlesCompletedCount}
+            </button>
+            <button
+              type="button"
+              onClick={() => setStandingsFormat('doubles')}
+              className={`min-h-[38px] rounded-xl text-xs font-bold transition ${
+                effectiveStandingsFormat === 'doubles'
+                  ? 'bg-white text-slate-900 shadow-2xs'
+                  : 'text-slate-600'
+              }`}
+            >
+              Doubles (2v2) · {doublesCompletedCount}
+            </button>
+          </div>
           <LeaderboardTable
             rows={standings}
             showSportBadge={false}
-            emptyMessage="No completed matches in this meet yet."
+            emptyMessage={`No completed ${
+              effectiveStandingsFormat === 'singles'
+                ? 'Singles (1v1)'
+                : 'Doubles (2v2)'
+            } matches in this meet yet.`}
           />
         </div>
       )}

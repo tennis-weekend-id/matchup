@@ -4,6 +4,7 @@ import {
   computeLeaderboard,
   filterMatchesBySeason,
   getCurrentSeasonYear,
+  getMatchFormat,
 } from '../leaderboard';
 import type { GuestPlayer, Match, UserProfile } from '../../types';
 
@@ -241,5 +242,60 @@ describe('computeLeaderboard', () => {
     });
     expect(rows2027.map((r) => r.playerId)).toEqual(['u3', 'u4']);
     expect(rows2027.some((r) => r.playerId === 'u1')).toBe(false);
+  });
+
+  it('splits singles (1v1) and doubles (2v2) leaderboards independently per sport', () => {
+    const singlesWin = makeMatch('s1', 'padel', ['u1'], ['u2'], 6, 3, 'A');
+    const doublesLoss = makeMatch(
+      'd1',
+      'padel',
+      ['u1', 'u3'],
+      ['u2', 'u4'],
+      2,
+      6,
+      'B'
+    );
+    const legacyMissingFormat = makeMatch(
+      'd2',
+      'padel',
+      ['u1', 'u4'],
+      ['u2', 'u3'],
+      6,
+      4,
+      'A'
+    );
+    // Simulate a legacy match record missing explicit format metadata
+    (legacyMissingFormat as { format?: string }).format = undefined;
+
+    expect(getMatchFormat(singlesWin)).toBe('singles');
+    expect(getMatchFormat(doublesLoss)).toBe('doubles');
+    expect(getMatchFormat(legacyMissingFormat)).toBe('doubles');
+
+    const singlesRows = computeLeaderboard(
+      [singlesWin, doublesLoss, legacyMissingFormat],
+      'padel',
+      { formatFilter: 'singles' }
+    );
+    expect(singlesRows.map((r) => r.playerId)).toEqual(['u1', 'u2']);
+    expect(singlesRows[0].mp).toBe(1);
+    expect(singlesRows[0].winRate).toBe(100);
+    expect(singlesRows[1].mp).toBe(1);
+    expect(singlesRows[1].winRate).toBe(0);
+
+    const doublesRows = computeLeaderboard(
+      [singlesWin, doublesLoss, legacyMissingFormat],
+      'padel',
+      { formatFilter: 'doubles' }
+    );
+    expect(doublesRows).toHaveLength(4);
+    const u1Doubles = doublesRows.find((r) => r.playerId === 'u1');
+    const u4Doubles = doublesRows.find((r) => r.playerId === 'u4');
+    expect(u1Doubles?.mp).toBe(2);
+    expect(u1Doubles?.wins).toBe(1);
+    expect(u1Doubles?.losses).toBe(1);
+    expect(u1Doubles?.winRate).toBe(50);
+    expect(u4Doubles?.mp).toBe(2);
+    expect(u4Doubles?.wins).toBe(2);
+    expect(u4Doubles?.winRate).toBe(100);
   });
 });

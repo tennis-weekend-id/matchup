@@ -312,6 +312,9 @@ export async function joinMeet(
     const snap = await tx.get(meetRef);
     if (!snap.exists()) throw new Error('Meet not found.');
     const meet = snap.data() as Omit<Meet, 'id'>;
+    if (meet.status === 'completed') {
+      throw new Error('This meet has already been completed.');
+    }
     const participants = [...(meet.participants ?? [])];
 
     if (participants.some((p) => p.id === player.uid)) {
@@ -369,6 +372,9 @@ export async function addParticipantToMeet(
     const snap = await tx.get(meetRef);
     if (!snap.exists()) throw new Error('Meet not found.');
     const meet = snap.data() as Omit<Meet, 'id'>;
+    if (meet.status === 'completed') {
+      throw new Error('This meet has already been completed.');
+    }
     const participants = [...(meet.participants ?? [])];
 
     if (participants.some((p) => p.id === participant.id)) {

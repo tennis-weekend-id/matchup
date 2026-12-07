@@ -15,6 +15,7 @@ import { SportBadge } from '../components/SportBadge';
 import { useAuth } from '../contexts/AuthContext';
 import { useChatReads } from '../contexts/ChatReadsContext';
 import { joinMeet, leaveMeet, splitRoster } from '../lib/meetService';
+import { isMeetRosterLocked } from '../lib/permissions';
 import {
   SPORTS,
   SPORT_META,
@@ -46,7 +47,7 @@ export function HomePage() {
   }, [meets, sportFilter, search]);
 
   async function handleToggleJoin(meet: Meet) {
-    if (!user || !profile) return;
+    if (!user || !profile || isMeetRosterLocked(meet)) return;
     setBusyMeetId(meet.id);
     setActionError(null);
     try {
@@ -187,6 +188,7 @@ export function HomePage() {
             );
             const isWaitlisted = waitlistIndex !== -1;
             const isFull = joined.length >= meet.maxPlayers;
+            const isCompleted = isMeetRosterLocked(meet);
             const isInvolved =
               meet.hostId === user?.uid || isJoined || isWaitlisted;
             const hasUnread = isInvolved && isMeetUnread(meet);
@@ -280,39 +282,68 @@ export function HomePage() {
 
                 {/* Actions */}
                 <div className="mt-3.5 grid grid-cols-2 gap-2">
-                  <Link
-                    to={`/meets/${meet.id}`}
-                    className="relative flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-slate-800 transition hover:bg-slate-100"
-                  >
-                    <span>Open Lobby</span>
-                    {hasUnread && (
-                      <span className="h-2 w-2 rounded-full bg-rose-500" />
-                    )}
-                  </Link>
-                  <button
-                    type="button"
-                    disabled={busyMeetId === meet.id}
-                    onClick={() => handleToggleJoin(meet)}
-                    className={`flex min-h-[44px] items-center justify-center rounded-xl px-3 text-xs font-bold transition disabled:opacity-60 ${
-                      isJoined
-                        ? 'border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                        : isWaitlisted
-                        ? 'border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                        : isFull
-                        ? 'bg-amber-500 text-white hover:bg-amber-600'
-                        : 'bg-slate-900 text-white hover:bg-slate-800'
-                    }`}
-                  >
-                    {busyMeetId === meet.id
-                      ? 'Updating...'
-                      : isJoined
-                      ? 'Joined (Tap to Leave)'
-                      : isWaitlisted
-                      ? `Waitlist #${waitlistIndex + 1} (Leave)`
-                      : isFull
-                      ? 'Join Waitlist'
-                      : 'Join Meet'}
-                  </button>
+                  {isCompleted ? (
+                    <>
+                      <Link
+                        to={`/meets/${meet.id}`}
+                        className={`relative flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-slate-800 transition hover:bg-slate-100 ${
+                          isJoined || isWaitlisted ? '' : 'col-span-2'
+                        }`}
+                      >
+                        <span>View Results</span>
+                        {hasUnread && (
+                          <span className="h-2 w-2 rounded-full bg-rose-500" />
+                        )}
+                      </Link>
+                      {(isJoined || isWaitlisted) && (
+                        <span
+                          className={`flex min-h-[44px] items-center justify-center rounded-xl border px-3 text-xs font-bold ${
+                            isJoined
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                              : 'border-amber-200 bg-amber-50 text-amber-800'
+                          }`}
+                        >
+                          {isJoined ? 'Joined' : `Waitlist #${waitlistIndex + 1}`}
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <Link
+                        to={`/meets/${meet.id}`}
+                        className="relative flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-slate-800 transition hover:bg-slate-100"
+                      >
+                        <span>Open Lobby</span>
+                        {hasUnread && (
+                          <span className="h-2 w-2 rounded-full bg-rose-500" />
+                        )}
+                      </Link>
+                      <button
+                        type="button"
+                        disabled={busyMeetId === meet.id}
+                        onClick={() => handleToggleJoin(meet)}
+                        className={`flex min-h-[44px] items-center justify-center rounded-xl px-3 text-xs font-bold transition disabled:opacity-60 ${
+                          isJoined
+                            ? 'border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                            : isWaitlisted
+                            ? 'border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                            : isFull
+                            ? 'bg-amber-500 text-white hover:bg-amber-600'
+                            : 'bg-slate-900 text-white hover:bg-slate-800'
+                        }`}
+                      >
+                        {busyMeetId === meet.id
+                          ? 'Updating...'
+                          : isJoined
+                          ? 'Joined (Tap to Leave)'
+                          : isWaitlisted
+                          ? `Waitlist #${waitlistIndex + 1} (Leave)`
+                          : isFull
+                          ? 'Join Waitlist'
+                          : 'Join Meet'}
+                      </button>
+                    </>
+                  )}
                 </div>
               </article>
             );

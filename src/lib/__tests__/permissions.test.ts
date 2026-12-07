@@ -4,10 +4,12 @@ import {
   canLinkGuestToAnyUser,
   canLinkGuestToSelf,
   canManageMeetMatches,
+  canSelfJoinOrLeaveMeet,
   canStartAndScoreMatch,
   canUnlinkGuest,
   isMeetHost,
   isMeetMember,
+  isMeetRosterLocked,
 } from '../permissions';
 
 describe('meet match permissions', () => {
@@ -48,6 +50,18 @@ describe('meet match permissions', () => {
     expect(canManageMeetMatches(meet, 'stranger-uid')).toBe(false);
     expect(canStartAndScoreMatch(meet, null)).toBe(false);
     expect(canStartAndScoreMatch(null, 'andy-uid')).toBe(false);
+  });
+
+  it('locks self-join and self-leave when a meet is completed', () => {
+    expect(isMeetRosterLocked({ status: 'upcoming' })).toBe(false);
+    expect(isMeetRosterLocked({ status: 'live' })).toBe(false);
+    expect(isMeetRosterLocked({ status: 'completed' })).toBe(true);
+    expect(isMeetRosterLocked(null)).toBe(false);
+
+    expect(canSelfJoinOrLeaveMeet({ status: 'upcoming' }, 'budi-uid')).toBe(true);
+    expect(canSelfJoinOrLeaveMeet({ status: 'live' }, 'budi-uid')).toBe(true);
+    expect(canSelfJoinOrLeaveMeet({ status: 'completed' }, 'budi-uid')).toBe(false);
+    expect(canSelfJoinOrLeaveMeet({ status: 'upcoming' }, null)).toBe(false);
   });
 });
 
