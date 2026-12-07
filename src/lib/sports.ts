@@ -514,7 +514,17 @@ export function evaluateMatchScore(
   let teamATotal = 0;
   let teamBTotal = 0;
 
-  for (const s of nonEmptySets) {
+  for (let i = 0; i < nonEmptySets.length; i++) {
+    const s = nonEmptySets[i];
+    if (
+      preset.setsToWin > 1 &&
+      (teamASetsWon >= preset.setsToWin || teamBSetsWon >= preset.setsToWin)
+    ) {
+      return {
+        valid: false,
+        error: `Match already decided in ${i} ${preset.unitLabel.toLowerCase()}s — remove extra ${preset.unitLabel.toLowerCase()}.`,
+      };
+    }
     if (s.a === s.b) {
       return {
         valid: false,

@@ -685,4 +685,36 @@ describe('scheduleEngine', () => {
     // At 09:40 (live finishes) -> slot 1, 09:55 -> slot 1, 10:00 -> slot 2!
     expect(midDrafts.map((d) => d.court)).toEqual([1, 1, 2]);
   });
+
+  it('respects existing scheduled matches when includeScheduledInHistory is true', () => {
+    const players = makePlayers(4);
+    const existingScheduled = makeMatch({
+      id: 's1',
+      round: 1,
+      court: 1,
+      order: 1,
+      status: 'scheduled',
+      teamAIds: ['p1', 'p2'],
+      teamBIds: ['p3', 'p4'],
+    });
+
+    const appended = recalculateRemainingOop({
+      players,
+      allMatches: [existingScheduled],
+      courtsCount: 1,
+      format: 'doubles',
+      generationMode: 'round_robin',
+      targetScheduledCount: 1,
+      includeScheduledInHistory: true,
+      rng: seededRng(1),
+    });
+
+    expect(appended).toHaveLength(1);
+    const prevSig = getMatchSignature(['p1', 'p2'], ['p3', 'p4']);
+    const nextSig = getMatchSignature(
+      appended[0].teamA.playerIds,
+      appended[0].teamB.playerIds
+    );
+    expect(nextSig).not.toBe(prevSig);
+  });
 });

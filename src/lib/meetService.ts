@@ -402,7 +402,11 @@ export async function joinMeet(
   });
 }
 
-export async function leaveMeet(meetId: string, uid: string): Promise<void> {
+export async function leaveMeet(
+  meetId: string,
+  uid: string,
+  options?: { stripCoHost?: boolean }
+): Promise<void> {
   if (!db) throw new Error('Firestore is not configured.');
   const firestore = db;
   const meetRef = doc(firestore, 'meets', meetId);
@@ -411,13 +415,24 @@ export async function leaveMeet(meetId: string, uid: string): Promise<void> {
     const snap = await tx.get(meetRef);
     if (!snap.exists()) throw new Error('Meet not found.');
     const meet = snap.data() as Omit<Meet, 'id'>;
+    if (meet.status === 'completed') {
+      throw new Error('This meet has already been completed.');
+    }
     const updated = (meet.participants ?? []).filter((p) => p.id !== uid);
-
-    tx.update(meetRef, {
+    const updateData: Record<string, unknown> = {
       participants: updated,
       participantUids: updated.map((p) => p.id),
       updatedAt: Date.now(),
-    });
+    };
+    if (
+      options?.stripCoHost &&
+      Array.isArray(meet.coHostIds) &&
+      meet.coHostIds.includes(uid)
+    ) {
+      updateData.coHostIds = meet.coHostIds.filter((id) => id !== uid);
+    }
+
+    tx.update(meetRef, updateData);
   });
 }
 
@@ -562,9 +577,10 @@ export async function addGuestParticipant(
 
 export async function removeParticipant(
   meetId: string,
-  participantId: string
+  participantId: string,
+  options?: { stripCoHost?: boolean }
 ): Promise<void> {
-  await leaveMeet(meetId, participantId);
+  await leaveMeet(meetId, participantId, options);
 }
 
 export async function toggleParticipantFlag(

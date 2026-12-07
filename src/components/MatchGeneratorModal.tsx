@@ -15,6 +15,7 @@ import {
   estimateSessionScheduleSummary,
   getMatchOrder,
   recalculateRemainingOop,
+  resolveFixedTeams,
 } from '../lib/scheduleEngine';
 import {
   SPORT_META,
@@ -123,10 +124,18 @@ export function MatchGeneratorModal({
   const [teamAIds, setTeamAIds] = useState<string[]>(['', '']);
   const [teamBIds, setTeamBIds] = useState<string[]>(['', '']);
 
-  // Fixed partner teams state
-  const [fixedTeams, setFixedTeams] = useState<FixedTeam[]>(() =>
-    pairPlayersIntoFixedTeams(joinedPlayers, { shuffle: true }).teams
-  );
+  // Fixed partner teams state (hydrate from saved config/matches if valid, else random)
+  const [fixedTeams, setFixedTeams] = useState<FixedTeam[]>(() => {
+    const existing = resolveFixedTeams(
+      joinedPlayers,
+      matches,
+      meet.scheduleConfig?.fixedTeamPlayerIds
+    );
+    if (existing.length >= 2) {
+      return existing;
+    }
+    return pairPlayersIntoFixedTeams(joinedPlayers, { shuffle: true }).teams;
+  });
   const [manualTeamP1, setManualTeamP1] = useState<string>('');
   const [manualTeamP2, setManualTeamP2] = useState<string>('');
 
@@ -218,6 +227,7 @@ export function MatchGeneratorModal({
                   (t) => [t.players[0].id, t.players[1].id] as [string, string]
                 )
               : undefined,
+          includeScheduledInHistory: !replaceScheduled,
         });
         return {
           matches: drafts.map((m) => ({

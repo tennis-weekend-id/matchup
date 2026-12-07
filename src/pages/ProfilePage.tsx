@@ -1,4 +1,4 @@
-import { useMemo, useState, type SubmitEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type SubmitEvent } from 'react';
 import {
   Check,
   Link2,
@@ -37,7 +37,23 @@ export function ProfilePage() {
   const [preferredSports, setPreferredSports] = useState<Sport[]>(
     profile?.preferredSports ?? ['table_tennis', 'tennis', 'padel']
   );
+  const nameDirtyRef = useRef(false);
+  const sportsDirtyRef = useRef(false);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!profile) return;
+    if (!nameDirtyRef.current) {
+      setDisplayName(profile.displayName);
+    }
+    if (!sportsDirtyRef.current) {
+      setPreferredSports(
+        profile.preferredSports.length > 0
+          ? profile.preferredSports
+          : ['table_tennis', 'tennis', 'padel']
+      );
+    }
+  }, [profile]);
   const [savedToast, setSavedToast] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showInstallGuide, setShowInstallGuide] = useState(false);
@@ -131,6 +147,7 @@ export function ProfilePage() {
   }
 
   function toggleSport(sport: Sport) {
+    sportsDirtyRef.current = true;
     setPreferredSports((prev) =>
       prev.includes(sport) ? prev.filter((s) => s !== sport) : [...prev, sport]
     );
@@ -143,6 +160,8 @@ export function ProfilePage() {
     setSavedToast(false);
     try {
       await updateUserProfile({ displayName, preferredSports });
+      nameDirtyRef.current = false;
+      sportsDirtyRef.current = false;
       setSavedToast(true);
       setTimeout(() => setSavedToast(false), 2500);
     } catch (err) {
@@ -251,7 +270,10 @@ export function ProfilePage() {
             type="text"
             required
             value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
+            onChange={(e) => {
+              nameDirtyRef.current = true;
+              setDisplayName(e.target.value);
+            }}
             className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:ring-emerald-900/60"
           />
         </div>

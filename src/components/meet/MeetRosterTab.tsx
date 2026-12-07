@@ -67,6 +67,9 @@ export function MeetRosterTab({
 
   const paidJoinedCount = countPaidParticipants(joined);
   const coHostSet = new Set(meet.coHostIds ?? []);
+  const anonymousUserIdSet = new Set(
+    users.filter((u) => u.isAnonymous).map((u) => u.uid)
+  );
 
   async function handleGuestSubmit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -100,7 +103,10 @@ export function MeetRosterTab({
     const isPrimaryHost = p.id === meet.hostId;
     const isCoHost = coHostSet.has(p.id);
     const canPromoteCoHost =
-      canAssignCoHosts && !isPrimaryHost && !p.isGuestWalkIn;
+      canAssignCoHosts &&
+      !isPrimaryHost &&
+      !p.isGuestWalkIn &&
+      !anonymousUserIdSet.has(p.id);
 
     return (
       <li key={p.id} className="px-4 py-3">

@@ -187,3 +187,23 @@ export interface LeaderboardRow {
   diff: number;
   winRate: number;
 }
+
+export interface CloneMeetTemplate {
+  title: string;
+  clubName: string;
+  sport: Sport;
+  scoringPresetId: ScoringPresetId;
+  padelGoldenPoint?: boolean;
+  padelTiebreak?: boolean;
+  padelTargetPoints?: number;
+  date: string;
+  startHour: number;
+  durationHours: 1 | 2 | 3 | 4;
+  maxPlayers: number;
+  courtBookings?: CourtBooking[];
+  participants: Array<{
+    id: string;
+    displayName: string;
+    isGuestWalkIn: boolean;
+  }>;
+}

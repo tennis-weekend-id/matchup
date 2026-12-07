@@ -3,6 +3,7 @@ import {
   Calendar,
   Clock,
   Copy,
+  CopyPlus,
   FileDown,
   MapPin,
   Pencil,
@@ -43,6 +44,7 @@ export function MeetHeaderCard({
   onExportPdf,
   onCopyWhatsAppInvite,
   onCopyWhatsAppResults,
+  onCloneMeet,
 }: {
   meet: Meet;
   joined: Participant[];
@@ -67,6 +69,7 @@ export function MeetHeaderCard({
   onExportPdf: () => void;
   onCopyWhatsAppInvite: () => void;
   onCopyWhatsAppResults: () => void;
+  onCloneMeet?: () => void;
 }) {
   const preset = getScoringPreset(meet.scoringPresetId);
   const padelMeta = SPORT_META.padel;
@@ -217,6 +220,16 @@ export function MeetHeaderCard({
             >
               <Copy className="h-3 w-3" />
               Copy Results
+            </button>
+          )}
+          {onCloneMeet && (
+            <button
+              type="button"
+              onClick={onCloneMeet}
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              <CopyPlus className="h-3 w-3" />
+              Clone
             </button>
           )}
         </div>

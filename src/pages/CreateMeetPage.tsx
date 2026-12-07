@@ -1,6 +1,6 @@
-import { useMemo, useState, type SubmitEvent } from 'react';
-import { Calendar, Clock, Sparkles } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState, type SubmitEvent } from 'react';
+import { Calendar, Clock, CopyPlus, Sparkles, X } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { CourtBookingsField } from '../components/CourtBookingsField';
 import { MaxPlayersSlider } from '../components/MaxPlayersSlider';
 import { RegisteredUserPicker } from '../components/RegisteredUserPicker';
@@ -8,7 +8,10 @@ import { VenueField } from '../components/VenueField';
 import { useAppData } from '../contexts/AppDataContext';
 import { useAuth } from '../contexts/AuthContext';
 import { createMeet, type ParticipantInput } from '../lib/meetService';
-import { formatIsoDateInGmt7 } from '../lib/meetStatus';
+import {
+  buildGmt7StartsAtMs,
+  formatIsoDateInGmt7,
+} from '../lib/meetStatus';
 import {
   DEFAULT_TIMEZONE_LABEL,
   DURATION_HOURS,
@@ -21,33 +24,90 @@ import {
   getPresetsForSport,
 } from '../lib/sports';
 import { findVenueByName, usesVenueDropdown } from '../lib/venues';
-import type { CourtBooking, ScoringPresetId, Sport } from '../types';
+import type {
+  CloneMeetTemplate,
+  CourtBooking,
+  ScoringPresetId,
+  Sport,
+} from '../types';
+
+function computeNextWeekOrTodayIsoDate(sourceDate: string): string {
+  const today = formatIsoDateInGmt7();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(sourceDate)) return today;
+  const plus7Ms = buildGmt7StartsAtMs(sourceDate, 12) + 7 * 24 * 60 * 60 * 1000;
+  const candidate = formatIsoDateInGmt7(plus7Ms);
+  return candidate >= today ? candidate : today;
+}
 
 export function CreateMeetPage() {
   const { user, profile } = useAuth();
   const { users: registeredUsers } = useAppData();
   const navigate = useNavigate();
+  const location = useLocation();
+  const cloneFrom = (location.state as { cloneFrom?: CloneMeetTemplate } | null)
+    ?.cloneFrom;
 
-  const [title, setTitle] = useState('');
-  const [clubName, setClubName] = useState('');
-  const [sport, setSport] = useState<Sport>('tennis');
+  const initialSport: Sport =
+    cloneFrom?.sport ?? profile?.preferredSports?.[0] ?? 'tennis';
+  const sportTouchedRef = useRef(Boolean(cloneFrom));
+
+  const [title, setTitle] = useState(cloneFrom?.title ?? '');
+  const [clubName, setClubName] = useState(cloneFrom?.clubName ?? '');
+  const [sport, setSport] = useState<Sport>(initialSport);
   const [scoringPresetId, setScoringPresetId] = useState<ScoringPresetId>(
-    getDefaultPresetForSport('tennis')
+    cloneFrom?.scoringPresetId ?? getDefaultPresetForSport(initialSport)
   );
-  const [padelGoldenPoint, setPadelGoldenPoint] = useState(true);
-  const [padelTiebreak, setPadelTiebreak] = useState(true);
-  const [padelTargetPoints, setPadelTargetPoints] = useState(24);
-  const [date, setDate] = useState(() => formatIsoDateInGmt7());
-  const [startHour, setStartHour] = useState<number>(19);
-  const [durationHours, setDurationHours] = useState<1 | 2 | 3 | 4>(2);
-  const [courtBookings, setCourtBookings] = useState<CourtBooking[]>([]);
-  const [maxPlayers, setMaxPlayers] = useState<number>(8);
+  const [padelGoldenPoint, setPadelGoldenPoint] = useState(
+    cloneFrom?.padelGoldenPoint ?? true
+  );
+  const [padelTiebreak, setPadelTiebreak] = useState(
+    cloneFrom?.padelTiebreak ?? true
+  );
+  const [padelTargetPoints, setPadelTargetPoints] = useState(
+    cloneFrom?.padelTargetPoints ?? 24
+  );
+  const [date, setDate] = useState(() =>
+    cloneFrom ? computeNextWeekOrTodayIsoDate(cloneFrom.date) : formatIsoDateInGmt7()
+  );
+  const [startHour, setStartHour] = useState<number>(
+    cloneFrom?.startHour ?? 19
+  );
+  const [durationHours, setDurationHours] = useState<1 | 2 | 3 | 4>(
+    cloneFrom?.durationHours ?? 2
+  );
+  const [courtBookings, setCourtBookings] = useState<CourtBooking[]>(
+    () =>
+      cloneFrom?.courtBookings?.map((cb, idx) => ({
+        ...cb,
+        id: `cb-clone-${Date.now()}-${idx}`,
+      })) ?? []
+  );
+  const [maxPlayers, setMaxPlayers] = useState<number>(
+    cloneFrom?.maxPlayers ?? 8
+  );
   const [autoJoinHost, setAutoJoinHost] = useState(true);
   const [initialParticipants, setInitialParticipants] = useState<
     ParticipantInput[]
-  >([]);
+  >(() =>
+    cloneFrom
+      ? cloneFrom.participants.filter(
+          (p) => !p.isGuestWalkIn && p.id !== user?.uid
+        )
+      : []
+  );
+  const [clonedGuests, setClonedGuests] = useState<ParticipantInput[]>(() =>
+    cloneFrom ? cloneFrom.participants.filter((p) => p.isGuestWalkIn) : []
+  );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const preferred = profile?.preferredSports?.[0];
+    if (!sportTouchedRef.current && preferred) {
+      setSport(preferred);
+      setScoringPresetId(getDefaultPresetForSport(preferred));
+    }
+  }, [profile?.preferredSports]);
 
   const presets = getPresetsForSport(sport);
   const padelMeta = SPORT_META.padel;
@@ -58,6 +118,7 @@ export function CreateMeetPage() {
   );
 
   function handleSportChange(nextSport: Sport) {
+    sportTouchedRef.current = true;
     setSport(nextSport);
     setScoringPresetId(getDefaultPresetForSport(nextSport));
     if (usesVenueDropdown(nextSport) && !findVenueByName(nextSport, clubName)) {
@@ -96,7 +157,7 @@ export function CreateMeetPage() {
           maxPlayers,
           courtBookings,
           autoJoinHost,
-          initialParticipants,
+          initialParticipants: [...initialParticipants, ...clonedGuests],
         },
         { uid: user.uid, displayName: profile.displayName }
       );
@@ -111,12 +172,23 @@ export function CreateMeetPage() {
     <div className="mx-auto max-w-lg space-y-4 px-4 pb-24 pt-4">
       <header>
         <h1 className="text-xl font-black tracking-tight text-slate-900 dark:text-slate-100">
-          Create a Meet
+          {cloneFrom ? 'Clone Meet' : 'Create a Meet'}
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Whole-hour scheduling with sport-specific scoring presets
+          {cloneFrom
+            ? `Cloned from "${cloneFrom.title}" · Date shifted forward automatically`
+            : 'Whole-hour scheduling with sport-specific scoring presets'}
         </p>
       </header>
+
+      {cloneFrom && (
+        <div className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/80 px-3.5 py-2.5 text-xs font-medium text-emerald-900 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-200">
+          <CopyPlus className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          <span>
+            Review date, court times, and roster below before publishing.
+          </span>
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* Sport Selector */}
@@ -365,10 +437,42 @@ export function CreateMeetPage() {
             selected={initialParticipants}
             onChange={setInitialParticipants}
             maxPlayers={maxPlayers}
-            baseParticipantCount={autoJoinHost ? 1 : 0}
+            baseParticipantCount={(autoJoinHost ? 1 : 0) + clonedGuests.length}
             title="Add Registered Players (Optional)"
             subtitle="Add registered users straight to the roster without them needing to join."
           />
+
+          {clonedGuests.length > 0 && (
+            <div className="mt-3 border-t border-slate-100 pt-3 dark:border-slate-800">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <span>Cloned Walk-in Guests ({clonedGuests.length})</span>
+                <button
+                  type="button"
+                  onClick={() => setClonedGuests([])}
+                  className="text-[11px] font-semibold normal-case text-rose-600 hover:text-rose-700 dark:text-rose-400"
+                >
+                  Clear guests
+                </button>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {clonedGuests.map((g) => (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() =>
+                      setClonedGuests((prev) =>
+                        prev.filter((item) => item.id !== g.id)
+                      )
+                    }
+                    className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-200 dark:bg-amber-950/70 dark:text-amber-300"
+                  >
+                    <span>{g.displayName}</span>
+                    <X className="h-3 w-3" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
 
         {error && (

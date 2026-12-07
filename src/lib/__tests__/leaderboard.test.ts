@@ -374,5 +374,13 @@ describe('computeLeaderboard', () => {
 
     const detail = computePlayerDetailStats('u1', [m1, m2], { userNames });
     expect(detail.recentMatches[0].opponentNames).toEqual(['Bob New']);
+    expect(detail.topOpponents[0]).toEqual({
+      opponentId: 'u2',
+      opponentName: 'Bob New',
+      mp: 2,
+      wins: 2,
+      losses: 0,
+      winRate: 100,
+    });
   });
 });

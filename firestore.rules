@@ -113,6 +113,7 @@ service cloud.firestore {
       let linkKeysOnly = request.resource.data.diff(resource.data).affectedKeys()
         .hasOnly(['linkedUserId', 'linkedUserName', 'linkedAt', 'linkedBy', 'updatedAt']);
       let isLinking = existingLinkedUid == null
+        && request.auth.token.firebase.sign_in_provider != 'anonymous'
         && request.resource.data.linkedUserId is string
         && request.resource.data.linkedUserId.size() > 0
         && request.resource.data.linkedBy == request.auth.uid
@@ -182,6 +183,14 @@ service cloud.firestore {
         && request.resource.data.startedAt == null;
     }
 
+    function isMemberMatchReassignCourt() {
+      return resource.data.status == 'in_progress'
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['court', 'updatedAt'])
+        && request.resource.data.court is int
+        && request.resource.data.court >= 1;
+    }
+
     function isMemberMatchScoreSubmit() {
       return resource.data.status in ['scheduled', 'in_progress']
         && request.resource.data.diff(resource.data).affectedKeys()
@@ -221,7 +230,11 @@ service cloud.firestore {
       allow update: if isSuperAdmin()
         || (isVerifiedOrGuest() && (isGuestLinkUpdate() || isGuestRenameUpdate()));
       allow delete: if isSuperAdmin()
-        || (isVerifiedOrGuest() && resource.data.createdBy == request.auth.uid);
+        || (
+          isVerifiedOrGuest()
+          && resource.data.createdBy == request.auth.uid
+          && resource.data.get('linkedUserId', null) == null
+        );
     }
 
     match /meets/{meetId} {
@@ -302,6 +315,7 @@ service cloud.firestore {
             && (
               isMemberMatchStart()
               || isMemberMatchReturnToQueue()
+              || isMemberMatchReassignCourt()
               || isMemberMatchScoreSubmit()
             )
           )

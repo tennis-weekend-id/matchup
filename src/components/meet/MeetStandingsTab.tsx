@@ -7,12 +7,14 @@ export function MeetStandingsTab({
   singlesCompletedCount,
   doublesCompletedCount,
   onSelectFormat,
+  onSelectPlayer,
 }: {
   standings: LeaderboardRow[];
   effectiveStandingsFormat: MatchFormat;
   singlesCompletedCount: number;
   doublesCompletedCount: number;
   onSelectFormat: (format: MatchFormat) => void;
+  onSelectPlayer?: (row: LeaderboardRow) => void;
 }) {
   return (
     <div className="space-y-3">
@@ -21,7 +23,7 @@ export function MeetStandingsTab({
           Meet Standings
         </h2>
         <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500">
-          Ranked by Win % → Wins → Diff
+          Win % → Wins → Diff{onSelectPlayer ? ' · Tap player' : ''}
         </span>
       </div>
       <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-200/70 p-1 dark:bg-slate-800">
@@ -51,6 +53,7 @@ export function MeetStandingsTab({
       <LeaderboardTable
         rows={standings}
         showSportBadge={false}
+        onSelectPlayer={onSelectPlayer}
         emptyMessage={`No completed ${
           effectiveStandingsFormat === 'singles'
             ? 'Singles (1v1)'

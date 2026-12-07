@@ -1,8 +1,9 @@
-import { useState } from 'react';
-import { Play, RefreshCw, Sparkles, Zap } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Play, RefreshCw, Sparkles, UserCheck, Zap } from 'lucide-react';
 import { MatchCard } from '../MatchCard';
 import {
   getMatchConflicts,
+  getMatchPlayerIds,
   type CourtSlotAvailability,
   type ScheduleHistory,
 } from '../../lib/scheduleEngine';
@@ -33,6 +34,7 @@ export function MeetMatchesTab({
   isHost,
   canStartAndScore,
   currentUserId,
+  myPlayerIds,
   oopBusy,
   nowMs,
   onOpenGenerator,
@@ -63,6 +65,7 @@ export function MeetMatchesTab({
   isHost: boolean;
   canStartAndScore: boolean;
   currentUserId: string;
+  myPlayerIds?: ReadonlySet<string>;
   oopBusy: boolean;
   nowMs: number;
   onOpenGenerator: () => void;
@@ -79,7 +82,53 @@ export function MeetMatchesTab({
   onCompleteMatch: (match: Match, score: MatchScore) => Promise<void>;
 }) {
   const [matchesView, setMatchesView] = useState<'oop' | 'rounds'>('oop');
-  const compactScheduledScores = scheduledMatches.length > 4;
+  const [onlyMyMatches, setOnlyMyMatches] = useState(false);
+
+  const effectiveMyIds = useMemo(() => {
+    const ids = new Set<string>(myPlayerIds);
+    if (currentUserId) ids.add(currentUserId);
+    return ids;
+  }, [myPlayerIds, currentUserId]);
+
+  const isMyMatch = (m: Match) =>
+    getMatchPlayerIds(m).some((id) => effectiveMyIds.has(id));
+
+  const myMatchesCount = useMemo(
+    () => matches.filter(isMyMatch).length,
+    [matches, effectiveMyIds]
+  );
+
+  const visibleInProgressMatches = useMemo(
+    () => (onlyMyMatches ? inProgressMatches.filter(isMyMatch) : inProgressMatches),
+    [onlyMyMatches, inProgressMatches, effectiveMyIds]
+  );
+  const visibleScheduledMatches = useMemo(
+    () => (onlyMyMatches ? scheduledMatches.filter(isMyMatch) : scheduledMatches),
+    [onlyMyMatches, scheduledMatches, effectiveMyIds]
+  );
+  const visibleCompletedMatches = useMemo(
+    () => (onlyMyMatches ? completedMatches.filter(isMyMatch) : completedMatches),
+    [onlyMyMatches, completedMatches, effectiveMyIds]
+  );
+  const visibleMatchesByRound = useMemo(() => {
+    if (!onlyMyMatches) return matchesByRound;
+    return matchesByRound
+      .map(([r, list]) => [r, list.filter(isMyMatch)] as [number, Match[]])
+      .filter(([, list]) => list.length > 0);
+  }, [onlyMyMatches, matchesByRound, effectiveMyIds]);
+
+  const myLiveMatch = useMemo(
+    () => inProgressMatches.find(isMyMatch) ?? null,
+    [inProgressMatches, effectiveMyIds]
+  );
+  const myNextQueueIdx = useMemo(
+    () => scheduledMatches.findIndex(isMyMatch),
+    [scheduledMatches, effectiveMyIds]
+  );
+  const myNextMatch =
+    myNextQueueIdx !== -1 ? scheduledMatches[myNextQueueIdx] : null;
+
+  const compactScheduledScores = visibleScheduledMatches.length > 4;
 
   return (
     <div className="space-y-4">
@@ -134,6 +183,22 @@ export function MeetMatchesTab({
               </button>
             </div>
 
+            {myMatchesCount > 0 && (
+              <button
+                type="button"
+                aria-pressed={onlyMyMatches}
+                onClick={() => setOnlyMyMatches((prev) => !prev)}
+                className={`inline-flex h-8 items-center gap-1 rounded-xl border px-2.5 text-[11px] font-bold transition ${
+                  onlyMyMatches
+                    ? 'border-emerald-600 bg-emerald-600 text-white'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+                }`}
+              >
+                <UserCheck className="h-3 w-3" />
+                My Matches ({myMatchesCount})
+              </button>
+            )}
+
             {isHost && autoScheduledMatches.length > 0 && (
               <div className="flex items-center gap-1.5">
                 <button
@@ -165,6 +230,43 @@ export function MeetMatchesTab({
               </div>
             )}
           </div>
+
+          {/* Personal Live / Up Next Callout */}
+          {(myLiveMatch || myNextMatch) && (
+            <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/80 px-3.5 py-2.5 text-xs dark:border-emerald-800/70 dark:bg-emerald-950/45">
+              <div className="min-w-0">
+                {myLiveMatch ? (
+                  <p className="font-bold text-emerald-900 dark:text-emerald-200">
+                    You&apos;re live now on{' '}
+                    <span className="underline decoration-emerald-400">
+                      {getCourtDisplayLabel(
+                        meet.sport,
+                        myLiveMatch.court,
+                        meet.courtBookings
+                      )}
+                    </span>{' '}
+                    ({myLiveMatch.teamA.playerNames.join(' & ')} vs{' '}
+                    {myLiveMatch.teamB.playerNames.join(' & ')})
+                  </p>
+                ) : (
+                  myNextMatch && (
+                    <p className="font-bold text-emerald-900 dark:text-emerald-200">
+                      Your next match is{' '}
+                      <span className="font-extrabold">
+                        #{myNextQueueIdx + 1} in queue
+                      </span>{' '}
+                      ({getCourtDisplayLabel(
+                        meet.sport,
+                        myNextMatch.court,
+                        meet.courtBookings
+                      )}
+                      )
+                    </p>
+                  )
+                )}
+              </div>
+            </div>
+          )}
 
           {matchesView === 'oop' ? (
             <div className="space-y-5">
@@ -285,19 +387,19 @@ export function MeetMatchesTab({
               )}
 
               {/* On Court Now */}
-              {inProgressMatches.length > 0 && (
+              {visibleInProgressMatches.length > 0 && (
                 <section className="space-y-2.5">
                   <div className="flex items-center justify-between px-1">
                     <h2 className="text-xs font-extrabold uppercase tracking-wider text-sky-700 dark:text-sky-400">
                       On {SPORT_META[meet.sport].venueUnit} Now (
-                      {inProgressMatches.length})
+                      {visibleInProgressMatches.length})
                     </h2>
                     <span className="text-[11px] font-semibold text-slate-400 dark:text-slate-500">
                       Enter score when finished
                     </span>
                   </div>
                   <div className="space-y-2.5">
-                    {inProgressMatches.map((m) => (
+                    {visibleInProgressMatches.map((m) => (
                       <MatchCard
                         key={m.id}
                         match={m}
@@ -320,15 +422,15 @@ export function MeetMatchesTab({
               )}
 
               {/* Up Next: Order of Play Queue */}
-              {scheduledMatches.length > 0 && (
+              {visibleScheduledMatches.length > 0 && (
                 <section className="space-y-2.5">
                   <div className="flex items-center justify-between px-1">
                     <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      Up Next · Order of Play ({scheduledMatches.length})
+                      Up Next · Order of Play ({visibleScheduledMatches.length})
                     </h2>
                     <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                       {
-                        scheduledMatches.filter(
+                        visibleScheduledMatches.filter(
                           (m) =>
                             !getMatchConflicts(m, scheduleHistory).hasConflict
                         ).length
@@ -337,7 +439,9 @@ export function MeetMatchesTab({
                     </span>
                   </div>
                   <div className="space-y-2.5">
-                    {scheduledMatches.map((m, idx) => (
+                    {visibleScheduledMatches.map((m) => {
+                      const idx = scheduledIndexMap.get(m.id) ?? 0;
+                      return (
                       <MatchCard
                         key={m.id}
                         match={m}
@@ -352,8 +456,8 @@ export function MeetMatchesTab({
                         padelTargetPoints={meet.padelTargetPoints}
                         compactScoreEntry={compactScheduledScores}
                         actionBusy={oopBusy}
-                        canMoveUp={idx > 0}
-                        canMoveDown={idx < scheduledMatches.length - 1}
+                        canMoveUp={!onlyMyMatches && idx > 0}
+                        canMoveDown={!onlyMyMatches && idx < scheduledMatches.length - 1}
                         onStartOnCourt={onStartMatch}
                         onSkip={onSkipMatch}
                         onMoveUp={(item) => onMoveScheduledMatch(item, 'up')}
@@ -362,21 +466,22 @@ export function MeetMatchesTab({
                         }
                         onComplete={onCompleteMatch}
                       />
-                    ))}
+                      );
+                    })}
                   </div>
                 </section>
               )}
 
               {/* Completed Matches */}
-              {completedMatches.length > 0 && (
+              {visibleCompletedMatches.length > 0 && (
                 <section className="space-y-2.5">
                   <div className="flex items-center justify-between px-1">
                     <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      Completed ({completedMatches.length})
+                      Completed ({visibleCompletedMatches.length})
                     </h2>
                   </div>
                   <div className="space-y-2.5">
-                    {completedMatches.map((m) => (
+                    {visibleCompletedMatches.map((m) => (
                       <MatchCard
                         key={m.id}
                         match={m}
@@ -395,7 +500,7 @@ export function MeetMatchesTab({
             </div>
           ) : (
             <div className="space-y-5">
-              {matchesByRound.map(([roundNum, roundMatches]) => (
+              {visibleMatchesByRound.map(([roundNum, roundMatches]) => (
                 <div key={roundNum} className="space-y-2.5">
                   <div className="flex items-center justify-between px-1">
                     <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">

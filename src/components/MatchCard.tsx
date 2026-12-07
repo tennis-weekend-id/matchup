@@ -135,7 +135,18 @@ export function MatchCard({
     setEditingCompleted(false);
     setDraftSets(toDraftSets(createInitialSets(match)));
     setError(null);
-  }, [match.id, match.status]);
+  }, [match.id]);
+
+  useEffect(() => {
+    if (match.status !== 'completed') {
+      setEditingCompleted(false);
+    }
+    if (match.status === 'completed' || !isDirtyRef.current) {
+      isDirtyRef.current = false;
+      setDraftSets(toDraftSets(createInitialSets(match)));
+      setError(null);
+    }
+  }, [match.status]);
 
   useEffect(() => {
     if (!isDirtyRef.current && !editingCompleted) {
@@ -212,6 +223,12 @@ export function MatchCard({
   function applyQuickScore(a: number, b: number) {
     isDirtyRef.current = true;
     setDraftSets([{ a: String(a), b: String(b) }]);
+    setError(null);
+  }
+
+  function swapDraftSides() {
+    isDirtyRef.current = true;
+    setDraftSets((prev) => prev.map((s) => ({ a: s.b, b: s.a })));
     setError(null);
   }
 
@@ -733,6 +750,40 @@ export function MatchCard({
                         {a}-{b}
                       </button>
                     ))}
+                  </div>
+                )}
+
+                {(match.scoringPresetId === 'ten_set_6' ||
+                  match.scoringPresetId === 'pad_set_6') && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        [6, 0],
+                        [6, 1],
+                        [6, 2],
+                        [6, 3],
+                        [6, 4],
+                        [7, 5],
+                        [7, 6],
+                      ] as const
+                    ).map(([a, b]) => (
+                      <button
+                        key={`${a}-${b}`}
+                        type="button"
+                        onClick={() => applyQuickScore(a, b)}
+                        className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                      >
+                        {a}-{b}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={swapDraftSides}
+                      title="Swap Team A and Team B scores"
+                      className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                    >
+                      Swap A↔B
+                    </button>
                   </div>
                 )}
 

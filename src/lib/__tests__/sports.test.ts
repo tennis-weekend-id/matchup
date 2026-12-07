@@ -65,6 +65,23 @@ describe('evaluateMatchScore', () => {
     expect(res.valid).toBe(false);
   });
 
+  it('rejects extra sets entered after a Best of 3 match is already clinched', () => {
+    const res = evaluateMatchScore('tt_bo3_11', [
+      { a: 11, b: 5 },
+      { a: 11, b: 7 },
+      { a: 11, b: 9 },
+    ]);
+    expect(res.valid).toBe(false);
+    expect(res.error).toMatch(/already decided/i);
+
+    const padelRes = evaluateMatchScore('pad_bo3_6', [
+      { a: 6, b: 4 },
+      { a: 6, b: 3 },
+      { a: 6, b: 2 },
+    ]);
+    expect(padelRes.valid).toBe(false);
+  });
+
   it('evaluates Table Tennis Single Game to 11', () => {
     const res = evaluateMatchScore('tt_single_11', [{ a: 11, b: 9 }]);
     expect(res.valid).toBe(true);

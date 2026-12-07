@@ -441,6 +441,9 @@ export function EditMeetModal({
             {projectedWaitlist > 0 ? (
               <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
                 {projectedTotalParticipants} total participants → {projectedWaitlist} on waitlist.
+                {maxPlayers < currentTotalParticipants && scheduledMatchCount > 0
+                  ? ' Existing scheduled matches will keep those players unless you tap Recalc.'
+                  : ''}
               </p>
             ) : maxPlayers > meet.maxPlayers &&
               currentTotalParticipants > meet.maxPlayers ? (

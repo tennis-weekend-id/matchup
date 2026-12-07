@@ -77,7 +77,8 @@ export function getMatchPlayerIds(
  */
 export function buildScheduleHistory(
   matches: readonly Match[],
-  players: readonly Participant[] = []
+  players: readonly Participant[] = [],
+  options?: { includeScheduled?: boolean }
 ): ScheduleHistory {
   const gamesPlayed = new Map<string, number>();
   const lastPlayedStep = new Map<string, number>();
@@ -93,11 +94,18 @@ export function buildScheduleHistory(
     lastPlayedStep.set(p.id, 0);
   }
 
+  const includeScheduled = options?.includeScheduled ?? false;
   const committed = matches
-    .filter((m) => m.status === 'completed' || m.status === 'in_progress')
+    .filter(
+      (m) =>
+        m.status === 'completed' ||
+        m.status === 'in_progress' ||
+        (includeScheduled && m.status === 'scheduled')
+    )
     .sort((a, b) => {
-      // Completed first, then in_progress; chronological within each group
-      const statusRank = (m: Match) => (m.status === 'completed' ? 0 : 1);
+      // Completed first, then in_progress, then scheduled; chronological within each group
+      const statusRank = (m: Match) =>
+        m.status === 'completed' ? 0 : m.status === 'in_progress' ? 1 : 2;
       if (statusRank(a) !== statusRank(b)) {
         return statusRank(a) - statusRank(b);
       }
@@ -554,6 +562,7 @@ export interface RecalculateOopParams {
   fixedTeamPlayerIds?: readonly [string, string][];
   deferPlayerIds?: ReadonlySet<string>;
   deferMatchSignature?: string;
+  includeScheduledInHistory?: boolean;
   rng?: () => number;
 }
 
@@ -613,7 +622,9 @@ export function recalculateRemainingOop(
   );
 
   // Build mutable simulation state from immutable committed history
-  const baseHistory = buildScheduleHistory(allMatches, players);
+  const baseHistory = buildScheduleHistory(allMatches, players, {
+    includeScheduled: params.includeScheduledInHistory,
+  });
   const gamesPlayed = new Map(baseHistory.gamesPlayed);
   const lastPlayedStep = new Map(baseHistory.lastPlayedStep);
   const partnerCounts = new Map(baseHistory.partnerCounts);

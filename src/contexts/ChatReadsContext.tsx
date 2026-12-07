@@ -134,16 +134,15 @@ export function ChatReadsProvider({ children }: { children: ReactNode }) {
     let historyCount = 0;
 
     for (const meet of meets) {
+      const joinedMeet = hasUserJoinedMeet(meet, user.uid, linkedGuestIds);
       const involved =
         meet.hostId === user.uid ||
-        hasUserJoinedMeet(meet, user.uid, linkedGuestIds);
+        Boolean(meet.coHostIds?.includes(user.uid)) ||
+        joinedMeet;
       if (!involved) continue;
       if (!hasUnreadChat(meet, user.uid, chatReads[meet.id])) continue;
 
-      if (
-        isMeetPast(meet, nowMs) &&
-        hasUserJoinedMeet(meet, user.uid, linkedGuestIds)
-      ) {
+      if (isMeetPast(meet, nowMs) && joinedMeet) {
         historyCount += 1;
       } else {
         activeCount += 1;

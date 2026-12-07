@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from 'react';
-import { Award, Trophy, Users, X } from 'lucide-react';
+import { Award, ChevronRight, Swords, Trophy, Users, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { SportBadge } from './SportBadge';
 import { computePlayerDetailStats } from '../lib/leaderboard';
 import { SPORT_META } from '../lib/sports';
@@ -18,6 +19,7 @@ export function PlayerStatsModal({
   formatFilter,
   seasonYear,
   meetDateById,
+  meetTitleById,
   guestLinks,
   guestNames,
   userNames,
@@ -29,6 +31,7 @@ export function PlayerStatsModal({
   formatFilter: MatchFormat | 'all';
   seasonYear?: number;
   meetDateById?: ReadonlyMap<string, string>;
+  meetTitleById?: ReadonlyMap<string, string>;
   guestLinks?: ReadonlyMap<string, GuestLinkTarget>;
   guestNames?: ReadonlyMap<string, string>;
   userNames?: ReadonlyMap<string, string>;
@@ -197,6 +200,31 @@ export function PlayerStatsModal({
           </section>
         )}
 
+        {/* Top Opponents (Head-to-Head) */}
+        {detail.topOpponents.length > 0 && (
+          <section className="mt-4 space-y-2">
+            <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <Swords className="h-3.5 w-3.5" />
+              Frequent Opponents (H2H)
+            </h3>
+            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+              {detail.topOpponents.map((opp) => (
+                <div
+                  key={opp.opponentId}
+                  className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-800/50"
+                >
+                  <span className="truncate font-semibold text-slate-900 dark:text-slate-100">
+                    {opp.opponentName}
+                  </span>
+                  <span className="shrink-0 text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                    {opp.wins}W-{opp.losses}L ({opp.winRate.toFixed(0)}%)
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* Recent Matches */}
         <section className="mt-4 space-y-2">
           <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -209,41 +237,55 @@ export function PlayerStatsModal({
             </p>
           ) : (
             <ul className="space-y-1.5">
-              {detail.recentMatches.map((m) => (
-                <li
-                  key={m.matchId}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-white px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-800/40"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold uppercase ${
-                          m.outcome === 'win'
-                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
-                            : m.outcome === 'draw'
-                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
-                            : 'bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300'
-                        }`}
-                      >
-                        {m.outcome === 'win'
-                          ? 'W'
-                          : m.outcome === 'draw'
-                          ? 'D'
-                          : 'L'}
-                      </span>
-                      <span className="truncate font-semibold text-slate-900 dark:text-slate-100">
-                        {m.partnerNames.length > 0
-                          ? `w/ ${m.partnerNames.join(' & ')} `
-                          : ''}
-                        vs {m.opponentNames.join(' & ')}
-                      </span>
-                    </div>
-                  </div>
-                  <span className="shrink-0 font-mono text-xs font-bold text-slate-700 dark:text-slate-200">
-                    {m.scoreSummary}
-                  </span>
-                </li>
-              ))}
+              {detail.recentMatches.map((m) => {
+                const meetTitle = meetTitleById?.get(m.meetId);
+                return (
+                  <li key={m.matchId}>
+                    <Link
+                      to={`/meets/${m.meetId}`}
+                      onClick={onClose}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-white px-3 py-2 text-xs transition hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-800/40 dark:hover:bg-slate-800"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold uppercase ${
+                              m.outcome === 'win'
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                                : m.outcome === 'draw'
+                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+                                : 'bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300'
+                            }`}
+                          >
+                            {m.outcome === 'win'
+                              ? 'W'
+                              : m.outcome === 'draw'
+                              ? 'D'
+                              : 'L'}
+                          </span>
+                          <span className="truncate font-semibold text-slate-900 dark:text-slate-100">
+                            {m.partnerNames.length > 0
+                              ? `w/ ${m.partnerNames.join(' & ')} `
+                              : ''}
+                            vs {m.opponentNames.join(' & ')}
+                          </span>
+                        </div>
+                        {meetTitle && (
+                          <div className="mt-0.5 truncate text-[10px] text-slate-400 dark:text-slate-500">
+                            {meetTitle}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <span className="font-mono text-xs font-bold text-slate-700 dark:text-slate-200">
+                          {m.scoreSummary}
+                        </span>
+                        <ChevronRight className="h-3.5 w-3.5 text-slate-300 dark:text-slate-600" />
+                      </div>
+                    </Link>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>

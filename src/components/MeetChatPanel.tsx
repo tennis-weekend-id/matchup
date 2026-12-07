@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type SubmitEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent, type SubmitEvent } from 'react';
 import {
   Crown,
   Download,
@@ -83,6 +83,7 @@ export function MeetChatPanel({
   const [error, setError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const prevCountRef = useRef(0);
 
@@ -185,8 +186,7 @@ export function MeetChatPanel({
     setError(null);
   }
 
-  async function handleSend(e: SubmitEvent<HTMLFormElement>) {
-    e.preventDefault();
+  async function submitChatMessage() {
     if (sending || encodingPhoto) return;
     if (!text.trim() && !encodedPhoto) return;
 
@@ -199,6 +199,9 @@ export function MeetChatPanel({
         photoQuality,
       });
       setText('');
+      if (composerRef.current) {
+        composerRef.current.style.height = 'auto';
+      }
       setSelectedFile(null);
       setEncodedPhoto(null);
       setTimeout(() => {
@@ -214,6 +217,18 @@ export function MeetChatPanel({
       );
     } finally {
       setSending(false);
+    }
+  }
+
+  async function handleSend(e: SubmitEvent<HTMLFormElement>) {
+    e.preventDefault();
+    await submitChatMessage();
+  }
+
+  function handleComposerKeyDown(e: ReactKeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      void submitChatMessage();
     }
   }
 
@@ -484,15 +499,22 @@ export function MeetChatPanel({
           <ImagePlus className="h-5 w-5" />
         </button>
 
-        <input
-          type="text"
+        <textarea
+          ref={composerRef}
+          rows={1}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            const el = e.currentTarget;
+            el.style.height = 'auto';
+            el.style.height = `${Math.min(112, el.scrollHeight)}px`;
+          }}
+          onKeyDown={handleComposerKeyDown}
           placeholder={
             selectedFile ? 'Add a caption (optional)...' : 'Message this meet...'
           }
           maxLength={2000}
-          className="h-11 min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:ring-emerald-900/60"
+          className="max-h-28 min-h-[44px] min-w-0 flex-1 resize-none rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium leading-snug text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:ring-emerald-900/60"
         />
 
         <button

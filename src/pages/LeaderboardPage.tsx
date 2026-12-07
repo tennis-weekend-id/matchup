@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Award, Filter } from 'lucide-react';
+import { Award, Filter, Search } from 'lucide-react';
 import { LeaderboardTable } from '../components/LeaderboardTable';
 import { PlayerStatsModal } from '../components/PlayerStatsModal';
 import { useAppData } from '../contexts/AppDataContext';
@@ -30,11 +30,21 @@ export function LeaderboardPage() {
   const [sportFilter, setSportFilter] = useState<Sport>(
     () => profile?.preferredSports?.[0] ?? SPORTS[0]
   );
+  const sportTouchedRef = useRef(false);
   const [formatFilter, setFormatFilter] = useState<MatchFormat>('singles');
   const formatTouchedRef = useRef(false);
+
+  useEffect(() => {
+    const preferred = profile?.preferredSports?.[0];
+    if (!sportTouchedRef.current && preferred) {
+      setSportFilter(preferred);
+    }
+  }, [profile?.preferredSports]);
   const [scope, setScope] = useState<'overall' | 'meet'>('overall');
   const [selectedMeetId, setSelectedMeetId] = useState<string>('');
   const [includeGuests, setIncludeGuests] = useState<boolean>(true);
+  const [minMatches, setMinMatches] = useState<number>(1);
+  const [playerSearch, setPlayerSearch] = useState('');
   const [selectedSeason, setSelectedSeason] = useState<number | 'all'>(() =>
     getCurrentSeasonYear()
   );
@@ -48,6 +58,10 @@ export function LeaderboardPage() {
 
   const meetDateById = useMemo(
     () => new Map(meets.map((m) => [m.id, m.date])),
+    [meets]
+  );
+  const meetTitleById = useMemo(
+    () => new Map(meets.map((m) => [m.id, m.title])),
     [meets]
   );
 
@@ -113,25 +127,31 @@ export function LeaderboardPage() {
     }
   }, [singlesCount, doublesCount]);
 
-  const rows = useMemo(
-    () =>
-      computeLeaderboard(scopedMatches, sportFilter, {
-        formatFilter,
-        includeWalkInGuests: includeGuests,
-        guestLinks,
-        guestNames,
-        userNames,
-      }),
-    [
-      scopedMatches,
-      sportFilter,
+  const rows = useMemo(() => {
+    const base = computeLeaderboard(scopedMatches, sportFilter, {
       formatFilter,
-      includeGuests,
+      includeWalkInGuests: includeGuests,
       guestLinks,
       guestNames,
       userNames,
-    ]
-  );
+    });
+    const term = playerSearch.trim().toLowerCase();
+    return base.filter((row) => {
+      if (minMatches > 1 && row.mp < minMatches) return false;
+      if (term && !row.displayName.toLowerCase().includes(term)) return false;
+      return true;
+    });
+  }, [
+    scopedMatches,
+    sportFilter,
+    formatFilter,
+    includeGuests,
+    minMatches,
+    playerSearch,
+    guestLinks,
+    guestNames,
+    userNames,
+  ]);
 
   const completedCount =
     formatFilter === 'singles' ? singlesCount : doublesCount;
@@ -232,10 +252,13 @@ export function LeaderboardPage() {
           const meta = SPORT_META[s];
           const active = sportFilter === s;
           return (
-            <button
-              key={s}
-              type="button"
-              onClick={() => setSportFilter(s)}
+              <button
+                key={s}
+                type="button"
+                onClick={() => {
+                  sportTouchedRef.current = true;
+                  setSportFilter(s);
+                }}
               className={`min-h-[38px] shrink-0 rounded-full border px-3.5 text-xs font-bold transition ${
                 active
                   ? meta.activePillClass
@@ -280,21 +303,52 @@ export function LeaderboardPage() {
         </button>
       </div>
 
-      {/* Summary & Guest Filter */}
-      <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-900">
-        <div className="font-semibold text-slate-600 dark:text-slate-400">
-          {rows.length} players · {completedCount} completed matches
-        </div>
-        <label className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300">
-          <Filter className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
+      {/* Search, Min MP & Guest Filter */}
+      <div className="space-y-2">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
           <input
-            type="checkbox"
-            checked={includeGuests}
-            onChange={(e) => setIncludeGuests(e.target.checked)}
-            className="h-4 w-4 rounded border-slate-300 text-emerald-600 dark:border-slate-600"
+            type="search"
+            value={playerSearch}
+            onChange={(e) => setPlayerSearch(e.target.value)}
+            placeholder="Search player on leaderboard..."
+            className="h-10 w-full rounded-2xl border border-slate-200 bg-white pl-10 pr-4 text-xs font-medium text-slate-900 shadow-2xs focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:ring-emerald-900/60"
           />
-          Walk-in Guests
-        </label>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center gap-2 font-semibold text-slate-600 dark:text-slate-400">
+            <span>
+              {rows.length} players · {completedCount} matches
+            </span>
+            <div className="inline-flex rounded-lg bg-slate-100 p-0.5 dark:bg-slate-800">
+              {([1, 3, 5] as const).map((threshold) => (
+                <button
+                  key={threshold}
+                  type="button"
+                  onClick={() => setMinMatches(threshold)}
+                  className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition ${
+                    minMatches === threshold
+                      ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
+                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {threshold === 1 ? 'All MP' : `${threshold}+ MP`}
+                </button>
+              ))}
+            </div>
+          </div>
+          <label className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300">
+            <Filter className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
+            <input
+              type="checkbox"
+              checked={includeGuests}
+              onChange={(e) => setIncludeGuests(e.target.checked)}
+              className="h-4 w-4 rounded border-slate-300 text-emerald-600 dark:border-slate-600"
+            />
+            Walk-in Guests
+          </label>
+        </div>
       </div>
 
       {error && (
@@ -324,6 +378,7 @@ export function LeaderboardPage() {
           formatFilter={formatFilter}
           seasonYear={selectedSeason === 'all' ? undefined : selectedSeason}
           meetDateById={meetDateById}
+          meetTitleById={meetTitleById}
           guestLinks={guestLinks}
           guestNames={guestNames}
           userNames={userNames}

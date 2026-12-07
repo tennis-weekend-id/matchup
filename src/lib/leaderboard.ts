@@ -281,6 +281,15 @@ export interface PlayerPartnerStat {
   winRate: number;
 }
 
+export interface PlayerOpponentStat {
+  opponentId: string;
+  opponentName: string;
+  mp: number;
+  wins: number;
+  losses: number;
+  winRate: number;
+}
+
 export interface PlayerRecentMatchItem {
   matchId: string;
   meetId: string;
@@ -307,6 +316,7 @@ export interface PlayerDetailStats {
   playerId: string;
   sportBreakdown: PlayerSportBreakdown[];
   topPartners: PlayerPartnerStat[];
+  topOpponents: PlayerOpponentStat[];
   recentMatches: PlayerRecentMatchItem[];
 }
 
@@ -340,6 +350,10 @@ export function computePlayerDetailStats(
   const partnerMap = new Map<
     string,
     { partnerId: string; partnerName: string; mp: number; wins: number }
+  >();
+  const opponentMap = new Map<
+    string,
+    { opponentId: string; opponentName: string; mp: number; wins: number; losses: number }
   >();
   const recentMatches: PlayerRecentMatchItem[] = [];
 
@@ -410,6 +424,21 @@ export function computePlayerDetailStats(
       partnerMap.set(partner.canonicalId, existing);
     }
 
+    for (const opp of oppTeam) {
+      const existing = opponentMap.get(opp.canonicalId) ?? {
+        opponentId: opp.canonicalId,
+        opponentName: opp.displayName,
+        mp: 0,
+        wins: 0,
+        losses: 0,
+      };
+      existing.mp += 1;
+      if (outcome === 'win') existing.wins += 1;
+      else if (outcome === 'loss') existing.losses += 1;
+      existing.opponentName = opp.displayName;
+      opponentMap.set(opp.canonicalId, existing);
+    }
+
     const scoreSummary = sets
       .map((s) => (mySide === 'A' ? `${s.a}-${s.b}` : `${s.b}-${s.a}`))
       .join(', ');
@@ -447,10 +476,19 @@ export function computePlayerDetailStats(
     .sort((a, b) => b.mp - a.mp || b.winRate - a.winRate)
     .slice(0, 5);
 
+  const topOpponents: PlayerOpponentStat[] = Array.from(opponentMap.values())
+    .map((o) => ({
+      ...o,
+      winRate: o.mp > 0 ? Number(((o.wins / o.mp) * 100).toFixed(1)) : 0,
+    }))
+    .sort((a, b) => b.mp - a.mp || b.winRate - a.winRate)
+    .slice(0, 5);
+
   return {
     playerId: targetPlayerId,
     sportBreakdown,
     topPartners,
+    topOpponents,
     recentMatches: recentMatches.slice(0, maxRecent),
   };
 }

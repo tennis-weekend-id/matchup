@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
-import { MessageCircle } from 'lucide-react';
+import { MessageCircle, X } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { MeetHeaderCard } from '../components/meet/MeetHeaderCard';
@@ -67,6 +67,8 @@ import {
   formatMeetWhatsAppResults,
 } from '../lib/whatsappExport';
 import type {
+  CloneMeetTemplate,
+  LeaderboardRow,
   Match,
   MatchFormat,
   MatchScore,
@@ -93,6 +95,11 @@ const MatchGeneratorModal = lazy(() =>
 const MeetChatPanel = lazy(() =>
   import('../components/MeetChatPanel').then((m) => ({
     default: m.MeetChatPanel,
+  }))
+);
+const PlayerStatsModal = lazy(() =>
+  import('../components/PlayerStatsModal').then((m) => ({
+    default: m.PlayerStatsModal,
   }))
 );
 
@@ -144,6 +151,8 @@ export function MeetDetailPage() {
   const [showPlayerPicker, setShowPlayerPicker] = useState(false);
   const [showEditMeet, setShowEditMeet] = useState(false);
   const [confirmDeleteMeet, setConfirmDeleteMeet] = useState(false);
+  const [confirmRemoveTarget, setConfirmRemoveTarget] =
+    useState<Participant | null>(null);
   const [transferHostTarget, setTransferHostTarget] =
     useState<Participant | null>(null);
   const [oopBusy, setOopBusy] = useState(false);
@@ -151,6 +160,8 @@ export function MeetDetailPage() {
   const [standingsFormat, setStandingsFormat] = useState<MatchFormat | null>(
     null
   );
+  const [selectedStandingsPlayer, setSelectedStandingsPlayer] =
+    useState<LeaderboardRow | null>(null);
   const nowMs = useCurrentTimeMs(meet ? [meet] : []);
 
   const linkedGuestIds = useMemo(() => {
@@ -159,6 +170,18 @@ export function MeetDetailPage() {
       guests.filter((g) => g.linkedUserId === user.uid).map((g) => g.id)
     );
   }, [guests, user?.uid]);
+
+  const myPlayerIds = useMemo(() => {
+    const ids = new Set<string>(linkedGuestIds);
+    if (user?.uid) ids.add(user.uid);
+    return ids;
+  }, [linkedGuestIds, user?.uid]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
 
   const coHostNames = useMemo(() => {
     if (!meet?.coHostIds || meet.coHostIds.length === 0) return [];
@@ -419,13 +442,20 @@ export function MeetDetailPage() {
               'Auto-adjusted upcoming Order of Play around active courts.',
           });
         } catch {
-          // Ignore transient contention if another co-host reconciled simultaneously
+          // Clear signature on transient failure so reconciliation can retry
+          if (lastAutoOopSigRef.current === sig) {
+            lastAutoOopSigRef.current = '';
+          }
         } finally {
           setOopBusy(false);
         }
       })();
     } else if (action.type === 'reassign_court') {
-      void reassignMatchCourt(action.matchId, action.court).catch(() => {});
+      void reassignMatchCourt(action.matchId, action.court).catch(() => {
+        if (lastAutoOopSigRef.current === sig) {
+          lastAutoOopSigRef.current = '';
+        }
+      });
     }
   }, [
     meet,
@@ -570,13 +600,15 @@ export function MeetDetailPage() {
     }
   }
 
-  async function handleRemovePlayer(participantId: string) {
+  async function executeRemovePlayer(participantId: string) {
     if (!meet) return;
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      await removeParticipant(meet.id, participantId);
+      await removeParticipant(meet.id, participantId, {
+        stripCoHost: canDeleteMeet,
+      });
 
       const wasInScheduled = scheduledMatches.some((m) =>
         getMatchPlayerIds(m).includes(participantId)
@@ -607,6 +639,25 @@ export function MeetDetailPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function handleRemovePlayer(participantId: string) {
+    if (!meet) return;
+    const isInActiveOrQueuedMatch = matches.some(
+      (m) =>
+        (m.status === 'in_progress' || m.status === 'scheduled') &&
+        getMatchPlayerIds(m).includes(participantId)
+    );
+    if (isInActiveOrQueuedMatch) {
+      const target = (meet.participants ?? []).find(
+        (p) => p.id === participantId
+      );
+      if (target) {
+        setConfirmRemoveTarget(target);
+        return;
+      }
+    }
+    await executeRemovePlayer(participantId);
   }
 
   async function handleToggleFlag(participantId: string, flag: string) {
@@ -989,16 +1040,22 @@ export function MeetDetailPage() {
       activeCourtsCount,
       buildCourtScheduleContext(meet, activeCourtsCount, now)
     );
-    if (action.type === 'recalculate') {
-      await runOopRecalculation(nextMatches, {
-        noticeText: `${getCourtDisplayLabel(
-          meet.sport,
-          match.court,
-          meet.courtBookings
-        )} opened — next OOP auto-adjusted around busy players.`,
-      });
-    } else if (action.type === 'reassign_court') {
-      await reassignMatchCourt(action.matchId, action.court);
+    try {
+      if (action.type === 'recalculate') {
+        await runOopRecalculation(nextMatches, {
+          noticeText: `${getCourtDisplayLabel(
+            meet.sport,
+            match.court,
+            meet.courtBookings
+          )} opened — next OOP auto-adjusted around busy players.`,
+        });
+      } else if (action.type === 'reassign_court') {
+        await reassignMatchCourt(action.matchId, action.court);
+      }
+    } catch {
+      setNotice(
+        'Score saved, but Auto-OOP could not adjust the queue. Tap Recalc in Matches if needed.'
+      );
     }
   }
 
@@ -1049,6 +1106,30 @@ export function MeetDetailPage() {
     }
   }
 
+  function handleCloneMeet() {
+    if (!meet) return;
+    const template: CloneMeetTemplate = {
+      title: meet.title,
+      clubName: meet.clubName,
+      sport: meet.sport,
+      scoringPresetId: meet.scoringPresetId,
+      padelGoldenPoint: meet.padelGoldenPoint,
+      padelTiebreak: meet.padelTiebreak,
+      padelTargetPoints: meet.padelTargetPoints,
+      date: meet.date,
+      startHour: meet.startHour,
+      durationHours: meet.durationHours,
+      maxPlayers: meet.maxPlayers,
+      courtBookings: meet.courtBookings,
+      participants: (meet.participants ?? []).map((p) => ({
+        id: p.id,
+        displayName: p.displayName,
+        isGuestWalkIn: p.isGuestWalkIn,
+      })),
+    };
+    navigate('/create', { state: { cloneFrom: template } });
+  }
+
   return (
     <div className="mx-auto max-w-lg space-y-4 px-4 pb-24 pt-4">
       <MeetHeaderCard
@@ -1079,11 +1160,20 @@ export function MeetDetailPage() {
         onExportPdf={handleExportPdf}
         onCopyWhatsAppInvite={handleCopyWhatsAppInvite}
         onCopyWhatsAppResults={handleCopyWhatsAppResults}
+        onCloneMeet={handleCloneMeet}
       />
 
       {notice && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300">
-          {notice}
+        <div className="flex items-start justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300">
+          <span>{notice}</span>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            aria-label="Dismiss notice"
+            className="shrink-0 text-emerald-600 hover:text-emerald-900 dark:text-emerald-400 dark:hover:text-emerald-200"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 
@@ -1172,6 +1262,7 @@ export function MeetDetailPage() {
           isHost={isHost}
           canStartAndScore={canStartAndScore}
           currentUserId={user?.uid ?? ''}
+          myPlayerIds={myPlayerIds}
           oopBusy={oopBusy}
           nowMs={nowMs}
           onOpenGenerator={() => setShowGenerator(true)}
@@ -1193,6 +1284,7 @@ export function MeetDetailPage() {
           singlesCompletedCount={singlesCompletedCount}
           doublesCompletedCount={doublesCompletedCount}
           onSelectFormat={setStandingsFormat}
+          onSelectPlayer={(row) => setSelectedStandingsPlayer(row)}
         />
       )}
 
@@ -1231,6 +1323,21 @@ export function MeetDetailPage() {
         </Suspense>
       )}
 
+      {selectedStandingsPlayer && (
+        <Suspense fallback={null}>
+          <PlayerStatsModal
+            row={selectedStandingsPlayer}
+            matches={matches}
+            sportFilter={meet.sport}
+            formatFilter={effectiveStandingsFormat}
+            guestLinks={guestLinks}
+            guestNames={guestNames}
+            userNames={userNames}
+            onClose={() => setSelectedStandingsPlayer(null)}
+          />
+        </Suspense>
+      )}
+
       {showEditMeet && (
         <Suspense fallback={null}>
           <EditMeetModal
@@ -1252,6 +1359,29 @@ export function MeetDetailPage() {
         busy={busy}
         onCancel={() => setConfirmDeleteMeet(false)}
         onConfirm={handleConfirmDeleteMeet}
+      />
+
+      <ConfirmModal
+        open={Boolean(confirmRemoveTarget)}
+        title="Remove Active Player?"
+        message={
+          confirmRemoveTarget
+            ? `${confirmRemoveTarget.displayName} is still in scheduled or live matches. Removing them will update the roster${
+                autoAdjustOop && autoScheduledMatches.length > 0
+                  ? ' and recalculate upcoming Order of Play'
+                  : ''
+              }.`
+            : ''
+        }
+        confirmLabel="Remove Player"
+        busy={busy}
+        onCancel={() => setConfirmRemoveTarget(null)}
+        onConfirm={async () => {
+          if (!confirmRemoveTarget) return;
+          const targetId = confirmRemoveTarget.id;
+          setConfirmRemoveTarget(null);
+          await executeRemovePlayer(targetId);
+        }}
       />
 
       <ConfirmModal

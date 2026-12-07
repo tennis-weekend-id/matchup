@@ -80,8 +80,8 @@ export function HomePage() {
       const isInvolved =
         Boolean(user?.uid) &&
         (meet.hostId === user?.uid ||
-          meet.participantUids?.includes(user!.uid) ||
-          meet.participants.some((p) => p.id === user?.uid));
+          Boolean(meet.coHostIds?.includes(user!.uid)) ||
+          hasUserJoinedMeet(meet, user!.uid, linkedGuestIds));
       const unread = isInvolved && isMeetUnread(meet);
 
       if (effectiveStatus === 'completed') {
@@ -101,7 +101,7 @@ export function HomePage() {
       hasUnreadActive: unreadActive,
       hasUnreadCompleted: unreadCompleted,
     };
-  }, [meets, nowMs, user, isMeetUnread]);
+  }, [meets, nowMs, user, isMeetUnread, linkedGuestIds]);
 
   const scopedMeets = meetTab === 'active' ? activeMeets : completedMeets;
   const otherTabMeets = meetTab === 'active' ? completedMeets : activeMeets;
