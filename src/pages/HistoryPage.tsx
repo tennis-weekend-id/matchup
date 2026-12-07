@@ -89,22 +89,6 @@ export function HistoryPage() {
     [scopedMeets, sportFilter, search, dateFrom, dateTo]
   );
 
-  const aggregateRecord = useMemo(() => {
-    if (!user?.uid) return { mp: 0, wins: 0, losses: 0, draws: 0 };
-    return scopedMeets.reduce(
-      (acc, meet) => {
-        const r = computeUserMeetRecord(matches, meet.id, user.uid, guestLinks);
-        return {
-          mp: acc.mp + r.mp,
-          wins: acc.wins + r.wins,
-          losses: acc.losses + r.losses,
-          draws: acc.draws + r.draws,
-        };
-      },
-      { mp: 0, wins: 0, losses: 0, draws: 0 }
-    );
-  }, [scopedMeets, matches, user?.uid, guestLinks]);
-
   return (
     <div className="mx-auto max-w-lg space-y-4 px-4 pb-24 pt-4">
       <header className="flex items-center justify-between gap-2">
@@ -145,36 +129,6 @@ export function HistoryPage() {
         >
           All Joined ({joinedMeets.length})
         </button>
-      </div>
-
-      {/* Personal Summary Strip */}
-      <div className="grid grid-cols-3 gap-2 rounded-2xl border border-slate-200 bg-white p-3 text-center shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-        <div>
-          <div className="text-lg font-black text-slate-900 dark:text-slate-100">
-            {scopedMeets.length}
-          </div>
-          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-            Meets
-          </div>
-        </div>
-        <div className="border-x border-slate-100 dark:border-slate-800">
-          <div className="text-lg font-black text-emerald-700 dark:text-emerald-400">
-            {aggregateRecord.wins}W – {aggregateRecord.losses}L
-          </div>
-          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-            Match Record
-          </div>
-        </div>
-        <div>
-          <div className="text-lg font-black text-slate-900 dark:text-slate-100">
-            {aggregateRecord.mp > 0
-              ? `${Math.round((aggregateRecord.wins / aggregateRecord.mp) * 100)}%`
-              : '—'}
-          </div>
-          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-            Win Rate
-          </div>
-        </div>
       </div>
 
       {/* Search & Date Range Filter */}
