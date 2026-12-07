@@ -21,7 +21,7 @@ function AppRoutes() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50">
+      <div className="pt-safe flex min-h-screen items-center justify-center bg-slate-50">
         <div className="flex flex-col items-center gap-3">
           <BrandLogo size="lg" />
           <div className="h-7 w-7 animate-spin rounded-full border-3 border-emerald-200 border-t-emerald-600" />
@@ -56,7 +56,11 @@ function AppRoutes() {
 
   return (
     <ChatReadsProvider>
-      <div className="min-h-screen bg-slate-50">
+      <div className="pt-safe min-h-screen bg-slate-50">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-x-0 top-0 z-40 h-[env(safe-area-inset-top)] bg-slate-50/90 backdrop-blur-md"
+        />
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/history" element={<HistoryPage />} />

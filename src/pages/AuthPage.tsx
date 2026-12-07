@@ -129,8 +129,12 @@ export function AuthPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 px-4 py-6">
-      <div className="mx-auto max-w-md space-y-5">
+    <div className="pt-safe min-h-screen bg-slate-50 px-4">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 top-0 z-40 h-[env(safe-area-inset-top)] bg-slate-50/90 backdrop-blur-md"
+      />
+      <div className="mx-auto max-w-md space-y-5 pt-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
         {/* Brand Header */}
         <div className="flex items-center gap-3.5 pt-2">
           <BrandLogo size="lg" />

@@ -495,7 +495,7 @@ export function MeetChatPanel({
       {/* Lightbox Modal for Photos */}
       {lightboxMsg?.imageDataUrl && (
         <div
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-950/90 p-4"
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-950/90 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]"
           onClick={() => setLightboxMsg(null)}
         >
           <div
