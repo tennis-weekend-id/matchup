@@ -7,9 +7,8 @@ import {
   type ReactNode,
 } from 'react';
 import {
-  DARK_THEME_COLOR,
-  LIGHT_THEME_COLOR,
   THEME_STORAGE_KEY,
+  applyThemeToDocument,
   getNextQuickTheme,
   parseThemePreference,
   resolveTheme,
@@ -67,18 +66,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const resolvedTheme = resolveTheme(preference, systemPrefersDark);
 
   useEffect(() => {
-    const root = document.documentElement;
-    root.classList.toggle('dark', resolvedTheme === 'dark');
-    root.style.colorScheme = resolvedTheme;
-
-    const themeMeta = document.querySelector('meta[name="theme-color"]');
-    if (themeMeta) {
-      themeMeta.setAttribute(
-        'content',
-        resolvedTheme === 'dark' ? DARK_THEME_COLOR : LIGHT_THEME_COLOR
-      );
-    }
-  }, [resolvedTheme]);
+    applyThemeToDocument(preference, resolvedTheme);
+  }, [preference, resolvedTheme]);
 
   function setPreference(next: ThemePreference) {
     setPreferenceState(next);

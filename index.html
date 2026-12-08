@@ -6,7 +6,17 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#f8fafc" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      name="theme-color"
+      content="#f8fafc"
+      media="(prefers-color-scheme: light)"
+    />
+    <meta
+      name="theme-color"
+      content="#020617"
+      media="(prefers-color-scheme: dark)"
+    />
     <meta
       name="description"
       content="MatchUp by Tennis Weekend — Organize Table Tennis, Tennis, and Padel meets with smart match generation, live scores, and win-rate leaderboards."
@@ -20,19 +30,37 @@
     <script>
       (function () {
         try {
-          var pref = localStorage.getItem('matchup_theme_v1');
+          var raw = localStorage.getItem('matchup_theme_v1');
+          var pref = raw === 'light' || raw === 'dark' || raw === 'system' ? raw : 'system';
           var isDark =
             pref === 'dark' ||
-            (pref !== 'light' &&
+            (pref === 'system' &&
               window.matchMedia &&
               window.matchMedia('(prefers-color-scheme: dark)').matches);
-          if (isDark) {
-            document.documentElement.classList.add('dark');
-            document.documentElement.style.colorScheme = 'dark';
-            var meta = document.querySelector('meta[name="theme-color"]');
-            if (meta) meta.setAttribute('content', '#020617');
-          } else {
-            document.documentElement.style.colorScheme = 'light';
+          var resolved = isDark ? 'dark' : 'light';
+          var root = document.documentElement;
+          root.classList.toggle('dark', isDark);
+          root.classList.toggle('light', !isDark);
+          root.style.colorScheme = resolved;
+          var colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
+          if (colorSchemeMeta) {
+            colorSchemeMeta.setAttribute(
+              'content',
+              pref === 'system' ? 'light dark' : resolved
+            );
+          }
+          var themeMetas = document.querySelectorAll('meta[name="theme-color"]');
+          for (var i = 0; i < themeMetas.length; i++) {
+            var meta = themeMetas[i];
+            if (pref === 'system') {
+              var media = meta.getAttribute('media') || '';
+              meta.setAttribute(
+                'content',
+                media.indexOf('dark') !== -1 ? '#020617' : '#f8fafc'
+              );
+            } else {
+              meta.setAttribute('content', isDark ? '#020617' : '#f8fafc');
+            }
           }
         } catch (e) {}
       })();

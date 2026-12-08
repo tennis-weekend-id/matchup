@@ -2,6 +2,23 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
+  html {
+    color-scheme: light;
+    background-color: #f8fafc;
+  }
+
+  html.dark {
+    color-scheme: dark;
+    background-color: #020617;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    html:not(.light) {
+      color-scheme: dark;
+      background-color: #020617;
+    }
+  }
+
   html,
   body {
     overflow-x: hidden;
