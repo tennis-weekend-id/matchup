@@ -66,6 +66,12 @@ A mobile-first Progressive Web App (PWA) for organizing racket sports meets — 
    npm run build
    ```
 
+6. **Bump app version before a release build**
+   `package.json` is the single source of truth for the app version (injected at build time via `vite.config.ts` and displayed in the app UI). To increment the patch version by 1 (e.g. `1.0.0` → `1.0.1`):
+   ```bash
+   npm run version:bump
+   ```
+
 ## GitHub Pages Deployment
 
 1. In your GitHub repository **Settings → Pages**, set **Source** to **GitHub Actions**.

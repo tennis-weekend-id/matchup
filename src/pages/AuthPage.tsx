@@ -1,5 +1,6 @@
 import { useState, type SubmitEvent } from 'react';
 import { LogIn, UserPlus, Zap } from 'lucide-react';
+import { AppFooter } from '../components/AppFooter';
 import { BrandLogo } from '../components/BrandLogo';
 import { InstallBanner } from '../components/InstallBanner';
 import { ThemeToggleButton } from '../components/ThemeToggleButton';
@@ -334,6 +335,9 @@ export function AuthPage() {
             </button>
           </form>
         </div>
+
+        {/* Brand & Version Footer */}
+        <AppFooter className="pt-1" />
       </div>
     </div>
   );
