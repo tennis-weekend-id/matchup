@@ -19,6 +19,7 @@ export function PlayerStatsModal({
   formatFilter,
   seasonYear,
   meetDateById,
+  meetStartsAtMsById,
   meetTitleById,
   guestLinks,
   guestNames,
@@ -31,6 +32,7 @@ export function PlayerStatsModal({
   formatFilter: MatchFormat | 'all';
   seasonYear?: number;
   meetDateById?: ReadonlyMap<string, string>;
+  meetStartsAtMsById?: ReadonlyMap<string, number>;
   meetTitleById?: ReadonlyMap<string, string>;
   guestLinks?: ReadonlyMap<string, GuestLinkTarget>;
   guestNames?: ReadonlyMap<string, string>;
@@ -44,6 +46,7 @@ export function PlayerStatsModal({
         formatFilter,
         seasonYear,
         meetDateById,
+        meetStartsAtMsById,
         guestLinks,
         guestNames,
         userNames,
@@ -55,6 +58,7 @@ export function PlayerStatsModal({
       formatFilter,
       seasonYear,
       meetDateById,
+      meetStartsAtMsById,
       guestLinks,
       guestNames,
       userNames,

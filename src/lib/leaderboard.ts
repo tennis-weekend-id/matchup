@@ -2,6 +2,7 @@ import {
   normalizePlayerName,
   resolveLeaderboardIdentity,
 } from './guestIdentity';
+import { buildGmt7StartsAtMs } from './meetStatus';
 import type {
   GuestLinkTarget,
   LeaderboardRow,
@@ -293,12 +294,14 @@ export interface PlayerOpponentStat {
 export interface PlayerRecentMatchItem {
   matchId: string;
   meetId: string;
+  round: number;
   sport: Sport;
   format: MatchFormat;
   outcome: 'win' | 'loss' | 'draw';
   scoreSummary: string;
   partnerNames: string[];
   opponentNames: string[];
+  meetDateTime: number;
   timestamp: number;
 }
 
@@ -320,6 +323,22 @@ export interface PlayerDetailStats {
   recentMatches: PlayerRecentMatchItem[];
 }
 
+function getMatchMeetDateTime(
+  match: Pick<Match, 'meetId' | 'completedAt' | 'createdAt'>,
+  meetStartsAtMsById?: ReadonlyMap<string, number>,
+  meetDateById?: ReadonlyMap<string, string>
+): number {
+  const meetStartsAtMs = meetStartsAtMsById?.get(match.meetId);
+  if (typeof meetStartsAtMs === 'number' && Number.isFinite(meetStartsAtMs)) {
+    return meetStartsAtMs;
+  }
+  const meetDate = meetDateById?.get(match.meetId);
+  if (meetDate && /^\d{4}-\d{2}-\d{2}$/.test(meetDate)) {
+    return buildGmt7StartsAtMs(meetDate, 0);
+  }
+  return match.completedAt ?? match.createdAt;
+}
+
 export function computePlayerDetailStats(
   targetPlayerId: string,
   matches: readonly Match[],
@@ -331,6 +350,7 @@ export function computePlayerDetailStats(
     userNames?: ReadonlyMap<string, string>;
     seasonYear?: number;
     meetDateById?: ReadonlyMap<string, string>;
+    meetStartsAtMsById?: ReadonlyMap<string, number>;
     maxRecent?: number;
   }
 ): PlayerDetailStats {
@@ -341,6 +361,7 @@ export function computePlayerDetailStats(
   const userNames = options?.userNames;
   const seasonYear = options?.seasonYear;
   const meetDateById = options?.meetDateById;
+  const meetStartsAtMsById = options?.meetStartsAtMsById;
   const maxRecent = options?.maxRecent ?? 15;
 
   const sportMap = new Map<
@@ -443,20 +464,35 @@ export function computePlayerDetailStats(
       .map((s) => (mySide === 'A' ? `${s.a}-${s.b}` : `${s.b}-${s.a}`))
       .join(', ');
 
+    const timestamp = match.completedAt ?? match.createdAt;
+    const round = Number.isFinite(match.round) ? match.round : 0;
+    const meetDateTime = getMatchMeetDateTime(
+      match,
+      meetStartsAtMsById,
+      meetDateById
+    );
+
     recentMatches.push({
       matchId: match.id,
       meetId: match.meetId,
+      round,
       sport: match.sport,
       format: fmt,
       outcome,
       scoreSummary,
       partnerNames: partners.map((p) => p.displayName),
       opponentNames: oppTeam.map((p) => p.displayName),
-      timestamp: match.completedAt ?? match.createdAt,
+      meetDateTime,
+      timestamp,
     });
   }
 
-  recentMatches.sort((a, b) => b.timestamp - a.timestamp);
+  recentMatches.sort(
+    (a, b) =>
+      b.meetDateTime - a.meetDateTime ||
+      b.round - a.round ||
+      b.timestamp - a.timestamp
+  );
 
   const sportBreakdown: PlayerSportBreakdown[] = Array.from(
     sportMap.entries()

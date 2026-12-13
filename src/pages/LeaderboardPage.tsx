@@ -12,6 +12,7 @@ import {
   getCurrentSeasonYear,
   getMatchFormat,
 } from '../lib/leaderboard';
+import { getMeetStartsAtMs } from '../lib/meetStatus';
 import { SPORTS, SPORT_META } from '../lib/sports';
 import type { LeaderboardRow, MatchFormat, Sport } from '../types';
 
@@ -58,6 +59,10 @@ export function LeaderboardPage() {
 
   const meetDateById = useMemo(
     () => new Map(meets.map((m) => [m.id, m.date])),
+    [meets]
+  );
+  const meetStartsAtMsById = useMemo(
+    () => new Map(meets.map((m) => [m.id, getMeetStartsAtMs(m)])),
     [meets]
   );
   const meetTitleById = useMemo(
@@ -378,6 +383,7 @@ export function LeaderboardPage() {
           formatFilter={formatFilter}
           seasonYear={selectedSeason === 'all' ? undefined : selectedSeason}
           meetDateById={meetDateById}
+          meetStartsAtMsById={meetStartsAtMsById}
           meetTitleById={meetTitleById}
           guestLinks={guestLinks}
           guestNames={guestNames}

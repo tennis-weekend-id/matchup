@@ -383,4 +383,53 @@ describe('computeLeaderboard', () => {
       winRate: 100,
     });
   });
+
+  it('sorts player recent match history by meet datetime descending, then match round descending', () => {
+    const meetStartsAtMsById = new Map<string, number>([
+      ['meet-morning', Date.parse('2026-12-10T08:00:00+07:00')],
+      ['meet-evening', Date.parse('2026-12-10T19:00:00+07:00')],
+      ['meet-newer-day', Date.parse('2026-12-12T09:00:00+07:00')],
+    ]);
+
+    const mMorningR2 = makeMatch('m-morning-r2', 'padel', ['u1'], ['u2'], 6, 4, 'A');
+    mMorningR2.meetId = 'meet-morning';
+    mMorningR2.round = 2;
+    // Completed later (e.g. edited score) than newer meets, should still sort by meet datetime first
+    mMorningR2.completedAt = Date.UTC(2026, 11, 13, 10, 0);
+
+    const mEveningR1 = makeMatch('m-evening-r1', 'padel', ['u1'], ['u3'], 6, 3, 'A');
+    mEveningR1.meetId = 'meet-evening';
+    mEveningR1.round = 1;
+    mEveningR1.completedAt = Date.UTC(2026, 11, 10, 20, 0);
+
+    const mEveningR3 = makeMatch('m-evening-r3', 'padel', ['u1'], ['u4'], 4, 6, 'B');
+    mEveningR3.meetId = 'meet-evening';
+    mEveningR3.round = 3;
+    // Lower completedAt than R1, should still rank above R1 because round 3 > round 1
+    mEveningR3.completedAt = Date.UTC(2026, 11, 10, 19, 30);
+
+    const mNewerR1 = makeMatch('m-newer-r1', 'padel', ['u1'], ['u5'], 6, 2, 'A');
+    mNewerR1.meetId = 'meet-newer-day';
+    mNewerR1.round = 1;
+    mNewerR1.completedAt = Date.UTC(2026, 11, 12, 10, 0);
+
+    const mNewerR2 = makeMatch('m-newer-r2', 'padel', ['u1'], ['u6'], 6, 1, 'A');
+    mNewerR2.meetId = 'meet-newer-day';
+    mNewerR2.round = 2;
+    mNewerR2.completedAt = Date.UTC(2026, 11, 12, 9, 30);
+
+    const detail = computePlayerDetailStats(
+      'u1',
+      [mMorningR2, mEveningR1, mEveningR3, mNewerR1, mNewerR2],
+      { meetStartsAtMsById }
+    );
+
+    expect(detail.recentMatches.map((m) => m.matchId)).toEqual([
+      'm-newer-r2',
+      'm-newer-r1',
+      'm-evening-r3',
+      'm-evening-r1',
+      'm-morning-r2',
+    ]);
+  });
 });

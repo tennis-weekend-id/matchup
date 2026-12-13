@@ -410,6 +410,11 @@ export function MeetDetailPage() {
     [matches, meet?.sport, effectiveStandingsFormat, guestLinks, guestNames, userNames]
   );
 
+  const meetStartsAtMsById = useMemo(
+    () => (meet ? new Map([[meet.id, getMeetStartsAtMs(meet)]]) : undefined),
+    [meet]
+  );
+
   // Reconcile Auto-OOP on the host/co-host device if a non-host member starts or scores a match
   useEffect(() => {
     if (!meet || !user?.uid) return;
@@ -1333,6 +1338,7 @@ export function MeetDetailPage() {
             matches={matches}
             sportFilter={meet.sport}
             formatFilter={effectiveStandingsFormat}
+            meetStartsAtMsById={meetStartsAtMsById}
             guestLinks={guestLinks}
             guestNames={guestNames}
             userNames={userNames}
