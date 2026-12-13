@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Play, RefreshCw, Sparkles, UserCheck, Zap } from 'lucide-react';
+import { ActionMenu, type ActionMenuItem } from '../ActionMenu';
 import { MatchCard } from '../MatchCard';
 import {
   getMatchConflicts,
@@ -132,6 +133,31 @@ export function MeetMatchesTab({
 
   const compactScheduledScores = visibleScheduledMatches.length > 4;
 
+  const oopMenuItems: ActionMenuItem[] =
+    isHost && autoScheduledMatches.length > 0
+      ? [
+          {
+            id: 'toggle-auto-oop',
+            label: autoAdjustOop ? 'Auto-OOP: ON' : 'Auto-OOP: OFF',
+            icon: <Zap className="h-3.5 w-3.5" />,
+            active: autoAdjustOop,
+            disabled: oopBusy,
+            onSelect: onToggleAutoOop,
+          },
+          {
+            id: 'recalc-oop',
+            label: 'Recalculate OOP',
+            icon: (
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${oopBusy ? 'animate-spin' : ''}`}
+              />
+            ),
+            disabled: oopBusy,
+            onSelect: onManualRecalculateOop,
+          },
+        ]
+      : [];
+
   return (
     <div className="space-y-4">
       {isHost && (
@@ -185,52 +211,32 @@ export function MeetMatchesTab({
               </button>
             </div>
 
-            {myMatchesCount > 0 && (
-              <button
-                type="button"
-                aria-pressed={onlyMyMatches}
-                onClick={() => setOnlyMyMatches((prev) => !prev)}
-                className={`inline-flex h-8 items-center gap-1 rounded-xl border px-2.5 text-[11px] font-bold transition ${
-                  onlyMyMatches
-                    ? 'border-emerald-600 bg-emerald-600 text-white'
-                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
-                }`}
-              >
-                <UserCheck className="h-3 w-3" />
-                My Matches ({myMatchesCount})
-              </button>
-            )}
-
-            {isHost && autoScheduledMatches.length > 0 && (
-              <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5">
+              {myMatchesCount > 0 && (
                 <button
                   type="button"
-                  disabled={oopBusy}
-                  onClick={onToggleAutoOop}
-                  title="Automatically adjust next Order of Play when skipping, starting out-of-order, or completing a court with conflicts"
-                  className={`inline-flex h-8 items-center gap-1 rounded-xl border px-2.5 text-[11px] font-bold transition disabled:opacity-50 ${
-                    autoAdjustOop
-                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-950'
-                      : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700'
+                  aria-pressed={onlyMyMatches}
+                  onClick={() => setOnlyMyMatches((prev) => !prev)}
+                  className={`inline-flex h-8 items-center gap-1 rounded-xl border px-2.5 text-[11px] font-bold transition ${
+                    onlyMyMatches
+                      ? 'border-emerald-600 bg-emerald-600 text-white'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
                   }`}
                 >
-                  <Zap className="h-3 w-3" />
-                  Auto-OOP {autoAdjustOop ? 'ON' : 'OFF'}
+                  <UserCheck className="h-3 w-3" />
+                  My Matches ({myMatchesCount})
                 </button>
-                <button
-                  type="button"
+              )}
+
+              {oopMenuItems.length > 0 && (
+                <ActionMenu
+                  items={oopMenuItems}
+                  ariaLabel="Order of Play options"
                   disabled={oopBusy}
-                  onClick={onManualRecalculateOop}
-                  title="Recalculate upcoming scheduled matches using played & ongoing history"
-                  className="inline-flex h-8 items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 text-[11px] font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                >
-                  <RefreshCw
-                    className={`h-3 w-3 ${oopBusy ? 'animate-spin' : ''}`}
-                  />
-                  Recalc
-                </button>
-              </div>
-            )}
+                  buttonClassName="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                />
+              )}
+            </div>
           </div>
 
           {/* Personal Live / Up Next Callout */}

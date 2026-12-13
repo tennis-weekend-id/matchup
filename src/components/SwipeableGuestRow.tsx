@@ -4,6 +4,8 @@ import { Check, ChevronLeft, Pencil, Trash2, X } from 'lucide-react';
 interface SwipeableGuestRowProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
+  editing?: boolean;
+  onEditingChange?: (editing: boolean) => void;
   canEdit: boolean;
   canDelete: boolean;
   busy?: boolean;
@@ -16,6 +18,8 @@ interface SwipeableGuestRowProps {
 export function SwipeableGuestRow({
   isOpen,
   onOpenChange,
+  editing: controlledEditing,
+  onEditingChange,
   canEdit,
   canDelete,
   busy = false,
@@ -27,7 +31,14 @@ export function SwipeableGuestRow({
   const hasActions = canEdit || canDelete;
   const actionWidth = (canEdit ? 60 : 0) + (canDelete ? 60 : 0);
 
-  const [editing, setEditing] = useState(false);
+  const [uncontrolledEditing, setUncontrolledEditing] = useState(false);
+  const editing = controlledEditing ?? uncontrolledEditing;
+  function setEditing(next: boolean) {
+    if (controlledEditing === undefined) {
+      setUncontrolledEditing(next);
+    }
+    onEditingChange?.(next);
+  }
   const [draftName, setDraftName] = useState(displayName);
   const [savingRename, setSavingRename] = useState(false);
   const [renameError, setRenameError] = useState<string | null>(null);

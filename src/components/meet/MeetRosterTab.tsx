@@ -5,11 +5,12 @@ import {
   Flag,
   Plus,
   Shield,
-  UserCheck,
   UserMinus,
   UserPlus,
   Users,
 } from 'lucide-react';
+import { ActionMenu, type ActionMenuItem } from '../ActionMenu';
+import { CollapsibleSection } from '../CollapsibleSection';
 import { RegisteredUserPicker } from '../RegisteredUserPicker';
 import type { ParticipantInput } from '../../lib/meetService';
 import {
@@ -108,6 +109,49 @@ export function MeetRosterTab({
       !p.isGuestWalkIn &&
       !anonymousUserIdSet.has(p.id);
 
+    const hostMenuItems: ActionMenuItem[] = [];
+    if (isHost) {
+      hostMenuItems.push({
+        id: 'flags',
+        label: flagTrayOpen ? 'Hide Flags' : 'Manage Flags',
+        icon: <Flag className="h-3.5 w-3.5" />,
+        active: flagTrayOpen,
+        disabled: isUpdatingFlags,
+        onSelect: () => {
+          setOpenFlagTrayId((prev) => (prev === p.id ? null : p.id));
+          setCustomFlagInput('');
+        },
+      });
+      if (canPromoteCoHost) {
+        hostMenuItems.push(
+          {
+            id: 'cohost',
+            label: isCoHost ? 'Remove Co-Host' : 'Make Co-Host',
+            icon: <Shield className="h-3.5 w-3.5" />,
+            active: isCoHost,
+            disabled: busy,
+            onSelect: () => onToggleCoHost(p.id),
+          },
+          {
+            id: 'transfer-host',
+            label: 'Transfer Host',
+            icon: <Crown className="h-3.5 w-3.5 text-amber-500" />,
+            disabled: busy,
+            onSelect: () => onTransferHost(p),
+          }
+        );
+      }
+      hostMenuItems.push({
+        id: 'remove',
+        label: 'Remove from Roster',
+        icon: <UserMinus className="h-3.5 w-3.5" />,
+        tone: 'danger',
+        dividerBefore: true,
+        disabled: busy,
+        onSelect: () => onRemovePlayer(p.id),
+      });
+    }
+
     return (
       <li key={p.id} className="px-4 py-3">
         <div className="flex items-start justify-between gap-2">
@@ -143,18 +187,10 @@ export function MeetRosterTab({
                     You
                   </span>
                 )}
-                {p.isGuestWalkIn ? (
+                {p.isGuestWalkIn && (
                   <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
                     Guest
                   </span>
-                ) : (
-                  p.id !== currentUserId &&
-                  !isPrimaryHost && (
-                    <span className="inline-flex items-center gap-0.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                      <UserCheck className="h-2.5 w-2.5 text-emerald-600 dark:text-emerald-400" />
-                      Registered
-                    </span>
-                  )
                 )}
               </div>
 
@@ -180,7 +216,7 @@ export function MeetRosterTab({
           </div>
 
           {isHost && (
-            <div className="flex shrink-0 items-center gap-1">
+            <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
                 disabled={isUpdatingFlags}
@@ -200,69 +236,11 @@ export function MeetRosterTab({
                 PAID
               </button>
 
-              {canPromoteCoHost && (
-                <>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => onToggleCoHost(p.id)}
-                    title={
-                      isCoHost
-                        ? `Remove ${p.displayName} as Co-Host`
-                        : `Make ${p.displayName} a Co-Host`
-                    }
-                    aria-label={
-                      isCoHost
-                        ? `Remove ${p.displayName} as Co-Host`
-                        : `Make ${p.displayName} a Co-Host`
-                    }
-                    className={`flex h-8 w-8 items-center justify-center rounded-lg border transition disabled:opacity-50 ${
-                      isCoHost
-                        ? 'border-sky-500 bg-sky-600 text-white hover:bg-sky-700'
-                        : 'border-slate-200 bg-white text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    <Shield className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => onTransferHost(p)}
-                    title={`Transfer Host to ${p.displayName}`}
-                    aria-label={`Transfer Host to ${p.displayName}`}
-                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-400 transition hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:border-amber-700 dark:hover:bg-amber-950/60 dark:hover:text-amber-300"
-                  >
-                    <Crown className="h-3.5 w-3.5" />
-                  </button>
-                </>
-              )}
-
-              <button
-                type="button"
-                disabled={isUpdatingFlags}
-                onClick={() => {
-                  setOpenFlagTrayId((prev) => (prev === p.id ? null : p.id));
-                  setCustomFlagInput('');
-                }}
-                aria-label={`Manage flags for ${p.displayName}`}
-                className={`flex h-8 w-8 items-center justify-center rounded-lg border transition ${
-                  flagTrayOpen
-                    ? 'border-slate-900 bg-slate-900 text-white dark:border-emerald-500 dark:bg-emerald-600'
-                    : 'border-slate-200 bg-white text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-200'
-                }`}
-              >
-                <Flag className="h-3.5 w-3.5" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onRemovePlayer(p.id)}
-                disabled={busy}
-                aria-label={`Remove ${p.displayName}`}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:text-slate-500 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
-              >
-                <UserMinus className="h-4 w-4" />
-              </button>
+              <ActionMenu
+                items={hostMenuItems}
+                ariaLabel={`Actions for ${p.displayName}`}
+                buttonClassName="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+              />
             </div>
           )}
         </div>
@@ -336,47 +314,54 @@ export function MeetRosterTab({
   return (
     <div className="space-y-4">
       {isHost && (
-        <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-          <RegisteredUserPicker
-            mode="quick-add"
-            users={users}
-            existingJoinedIds={joinedIdSet}
-            existingWaitlistIds={waitlistIdSet}
-            onQuickAdd={onQuickAddRegistered}
-            busy={busy}
-            collapsible
-            defaultExpanded={false}
-          />
+        <CollapsibleSection
+          title="Add Players"
+          icon={<UserPlus className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />}
+          badge={`${joined.length}/${meet.maxPlayers}`}
+          defaultOpen={joined.length < meet.maxPlayers}
+        >
+          <div className="space-y-3">
+            <form onSubmit={handleGuestSubmit} className="flex gap-2">
+              <input
+                type="text"
+                value={guestName}
+                onChange={(e) => setGuestName(e.target.value)}
+                placeholder="Quick add walk-in guest name..."
+                className="h-10 min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 text-xs font-medium text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+              />
+              <button
+                type="submit"
+                disabled={busy || !guestName.trim()}
+                className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-3 text-xs font-bold text-white disabled:opacity-50 dark:bg-emerald-600"
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                Add Guest
+              </button>
+            </form>
 
-          <div className="h-px bg-slate-100 dark:bg-slate-800" />
-
-          <button
-            type="button"
-            onClick={onOpenPlayerPicker}
-            className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-950"
-          >
-            <Users className="h-4 w-4" />
-            Browse All Players &amp; Guests (Multi-Select)
-          </button>
-
-          <form onSubmit={handleGuestSubmit} className="flex gap-2">
-            <input
-              type="text"
-              value={guestName}
-              onChange={(e) => setGuestName(e.target.value)}
-              placeholder="Quick add walk-in guest name..."
-              className="h-10 min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 text-xs font-medium text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
-            />
             <button
-              type="submit"
-              disabled={busy || !guestName.trim()}
-              className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-3 text-xs font-bold text-white disabled:opacity-50 dark:bg-emerald-600"
+              type="button"
+              onClick={onOpenPlayerPicker}
+              className="flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-950"
             >
-              <UserPlus className="h-3.5 w-3.5" />
-              Add Guest
+              <Users className="h-4 w-4" />
+              Browse All Players &amp; Guests (Multi-Select)
             </button>
-          </form>
-        </div>
+
+            <div className="h-px bg-slate-100 dark:bg-slate-800" />
+
+            <RegisteredUserPicker
+              mode="quick-add"
+              users={users}
+              existingJoinedIds={joinedIdSet}
+              existingWaitlistIds={waitlistIdSet}
+              onQuickAdd={onQuickAddRegistered}
+              busy={busy}
+              collapsible
+              defaultExpanded={false}
+            />
+          </div>
+        </CollapsibleSection>
       )}
 
       {/* Joined Roster */}

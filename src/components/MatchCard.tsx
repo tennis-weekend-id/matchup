@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
+  ArrowRightLeft,
   BarChart3,
   CheckCircle2,
   ChevronDown,
@@ -19,6 +20,7 @@ import {
   Trash2,
   Undo2,
 } from 'lucide-react';
+import { ActionMenu, type ActionMenuItem } from './ActionMenu';
 import { ConfirmModal } from './ConfirmModal';
 import {
   deleteMatch,
@@ -354,6 +356,90 @@ export function MatchCard({
     .map((bp) => `${bp.playerName} (${formatCourtLabel(bp.court)})`)
     .join(', ');
 
+  const cardMenuItems: ActionMenuItem[] = [];
+  if (!isCompleted && canOperate && isInProgress) {
+    if (onReassignCourt && switchableCourts.length > 0) {
+      switchableCourts.forEach((c) => {
+        cardMenuItems.push({
+          id: `move-court-${c}`,
+          label: `Move to ${formatCourtLabel(c)}`,
+          icon: <ArrowRightLeft className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />,
+          disabled: busyFlag,
+          onSelect: () => {
+            void onReassignCourt(match, c);
+          },
+        });
+      });
+    }
+    if (onReturnToQueue) {
+      cardMenuItems.push({
+        id: 'return-queue',
+        label: 'Return to Queue',
+        icon: <Undo2 className="h-3.5 w-3.5" />,
+        disabled: busyFlag,
+        onSelect: () => {
+          void onReturnToQueue(match);
+        },
+      });
+    }
+  }
+  if (isScheduled && isHost) {
+    if (onSkip && match.generationMode !== 'manual') {
+      cardMenuItems.push({
+        id: 'skip-match',
+        label: 'Skip & Recalc OOP',
+        icon: <SkipForward className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />,
+        disabled: busyFlag,
+        onSelect: () => {
+          void onSkip(match);
+        },
+      });
+    }
+    if (onMoveUp) {
+      cardMenuItems.push({
+        id: 'move-up',
+        label: 'Move Earlier in Queue',
+        icon: <ChevronUp className="h-3.5 w-3.5" />,
+        disabled: !canMoveUp || busyFlag,
+        onSelect: () => {
+          void onMoveUp(match);
+        },
+      });
+    }
+    if (onMoveDown) {
+      cardMenuItems.push({
+        id: 'move-down',
+        label: 'Move Later in Queue',
+        icon: <ChevronDown className="h-3.5 w-3.5" />,
+        disabled: !canMoveDown || busyFlag,
+        onSelect: () => {
+          void onMoveDown(match);
+        },
+      });
+    }
+  }
+  if (canResetThisMatch) {
+    cardMenuItems.push({
+      id: 'reset-match',
+      label: 'Reset to 0–0',
+      icon: <RotateCcw className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />,
+      dividerBefore: cardMenuItems.length > 0,
+      disabled: busyFlag,
+      onSelect: () => setConfirmReset(true),
+    });
+  }
+  if (canDeleteThisMatch) {
+    cardMenuItems.push({
+      id: 'delete-match',
+      label: 'Delete Match',
+      icon: <Trash2 className="h-3.5 w-3.5" />,
+      tone: 'danger',
+      dividerBefore: cardMenuItems.length > 0 && !canResetThisMatch,
+      disabled: busyFlag,
+      onSelect: () => setConfirmDelete(true),
+    });
+  }
+
   return (
     <div
       className={`rounded-2xl border bg-white p-3.5 shadow-xs transition dark:bg-slate-900 ${
@@ -367,9 +453,9 @@ export function MatchCard({
       }`}
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           {oopPosition !== undefined && isScheduled && (
-            <span className="rounded-lg bg-emerald-50 px-2 py-0.5 text-[11px] font-extrabold text-emerald-800 ring-1 ring-emerald-200 dark:bg-emerald-950/70 dark:text-emerald-300 dark:ring-emerald-800">
+            <span className="rounded-lg bg-emerald-50 px-1.5 py-0.5 text-[11px] font-extrabold text-emerald-800 ring-1 ring-emerald-200 dark:bg-emerald-950/70 dark:text-emerald-300 dark:ring-emerald-800">
               #{oopPosition}
             </span>
           )}
@@ -380,19 +466,11 @@ export function MatchCard({
           >
             {formatCourtLabel(match.court)}
           </span>
-          {showRoundBadge && (
-            <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-              R{match.round}
-            </span>
-          )}
-          <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+          <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+            {showRoundBadge ? `R${match.round} · ` : ''}
             {match.format === 'singles' ? '1v1' : '2v2'}
+            {match.generationMode === 'manual' ? ' · Manual' : ''}
           </span>
-          {match.generationMode === 'manual' && (
-            <span className="rounded-lg bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-700 dark:bg-violet-950/70 dark:text-violet-300">
-              Manual
-            </span>
-          )}
           {isCompleted ? (
             <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
               <CheckCircle2 className="h-3 w-3" />
@@ -423,6 +501,9 @@ export function MatchCard({
               Pending
             </span>
           )}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
           <Link
             to={`/meets/${match.meetId}/matches/${match.id}${
               match.sport === 'tennis' &&
@@ -430,7 +511,7 @@ export function MatchCard({
                 ? '?tab=stats'
                 : ''
             }`}
-            className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold transition ${
+            className={`inline-flex h-8 items-center gap-1 rounded-lg px-2 text-[11px] font-bold transition ${
               match.sport === 'tennis' && match.courtStatsSummary
                 ? 'bg-amber-100 text-amber-900 hover:bg-amber-200 dark:bg-amber-950/70 dark:text-amber-300 dark:hover:bg-amber-900'
                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
@@ -439,96 +520,27 @@ export function MatchCard({
             {match.sport === 'tennis' && match.courtStatsSummary ? (
               <>
                 <Flame className="h-3 w-3 text-orange-500" />
-                Stats (Beta)
+                Stats
               </>
             ) : match.sport === 'tennis' ? (
               <>
                 <BarChart3 className="h-3 w-3" />
-                {isSuperAdmin ? 'Stats (Beta)' : 'Details'}
+                {isSuperAdmin ? 'Stats' : 'Details'}
               </>
             ) : (
               'Details'
             )}
           </Link>
-        </div>
 
-        {((!isCompleted &&
-          (isHost ||
-            (canOperate &&
-              isInProgress &&
-              (Boolean(onReturnToQueue) ||
-                (Boolean(onReassignCourt) && switchableCourts.length > 0))))) ||
-          (isCompleted && (canResetThisMatch || canDeleteThisMatch))) && (
-          <div className="flex shrink-0 items-center gap-1">
-            {!isCompleted &&
-              canOperate &&
-              isInProgress &&
-              onReassignCourt &&
-              switchableCourts.length > 0 && (
-                <select
-                  aria-label={`Move live match to another ${sportMeta.venueUnit.toLowerCase()}`}
-                  value={match.court}
-                  disabled={busyFlag}
-                  onChange={(e) => {
-                    const nextCourt = Number(e.target.value);
-                    if (nextCourt && nextCourt !== match.court) {
-                      void onReassignCourt(match, nextCourt);
-                    }
-                  }}
-                  className="h-8 rounded-lg border border-sky-200 bg-sky-50 px-1.5 text-[11px] font-bold text-sky-800 focus:outline-none disabled:opacity-40 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300"
-                >
-                  <option value={match.court}>
-                    Move {formatCourtLabel(match.court)}
-                  </option>
-                  {switchableCourts.map((c) => (
-                    <option key={c} value={c}>
-                      → {formatCourtLabel(c)}
-                    </option>
-                  ))}
-                </select>
-              )}
-            {!isCompleted && canOperate && isInProgress && onReturnToQueue && (
-              <button
-                type="button"
-                onClick={() => onReturnToQueue(match)}
-                disabled={busyFlag}
-                title="Move back to queue"
-                aria-label="Return match to queue"
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 disabled:opacity-40 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-              >
-                <Undo2 className="h-4 w-4" />
-              </button>
-            )}
-            {canResetThisMatch && (
-              <button
-                type="button"
-                onClick={() => setConfirmReset(true)}
-                disabled={busyFlag}
-                title="Reset match to 0–0 (Super Admin)"
-                aria-label="Reset completed match to 0–0"
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-amber-50 hover:text-amber-700 disabled:opacity-40 dark:text-slate-500 dark:hover:bg-amber-950/60 dark:hover:text-amber-400"
-              >
-                <RotateCcw className="h-4 w-4" />
-              </button>
-            )}
-            {canDeleteThisMatch && (
-              <button
-                type="button"
-                onClick={() => setConfirmDelete(true)}
-                disabled={busyFlag}
-                title={
-                  isCompleted
-                    ? 'Delete completed match (Super Admin)'
-                    : 'Delete match'
-                }
-                aria-label="Delete match"
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40 dark:text-slate-500 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
-            )}
-          </div>
-        )}
+          {cardMenuItems.length > 0 && (
+            <ActionMenu
+              items={cardMenuItems}
+              ariaLabel="Match actions"
+              disabled={busyFlag}
+              buttonClassName="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+            />
+          )}
+        </div>
       </div>
 
       {/* Busy Player Conflict Banner */}
@@ -574,11 +586,11 @@ export function MatchCard({
 
       {/* Live Queue Controls (Scheduled Matches Only) */}
       {isScheduled &&
-        ((canOperate && (onStartOnCourt || compactScoreEntry)) ||
-          (isHost && (onSkip || onMoveUp || onMoveDown))) && (
+        canOperate &&
+        (onStartOnCourt || compactScoreEntry) && (
         <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5">
           <div className="flex flex-wrap items-center gap-1.5">
-            {canOperate && onStartOnCourt && (
+            {onStartOnCourt && (
               <div className="inline-flex items-center">
                 {availableCourts && availableCourts.length > 1 && !hasConflict && (
                   <select
@@ -615,20 +627,7 @@ export function MatchCard({
               </div>
             )}
 
-            {isHost && onSkip && match.generationMode !== 'manual' && (
-              <button
-                type="button"
-                disabled={busyFlag}
-                onClick={() => onSkip(match)}
-                title="Skip this match and auto-recalculate next Order of Play"
-                className="inline-flex h-9 items-center gap-1 rounded-xl border border-amber-200 bg-amber-50 px-2.5 text-xs font-bold text-amber-800 transition hover:bg-amber-100 disabled:opacity-45 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-300 dark:hover:bg-amber-950"
-              >
-                <SkipForward className="h-3.5 w-3.5" />
-                Skip
-              </button>
-            )}
-
-            {canOperate && compactScoreEntry && (
+            {compactScoreEntry && (
               <button
                 type="button"
                 onClick={() => setScoreExpanded((prev) => !prev)}
@@ -643,33 +642,6 @@ export function MatchCard({
               </button>
             )}
           </div>
-
-          {isHost && (onMoveUp || onMoveDown) && (
-            <div className="flex items-center gap-1">
-              {onMoveUp && (
-                <button
-                  type="button"
-                  disabled={!canMoveUp || busyFlag}
-                  onClick={() => onMoveUp(match)}
-                  aria-label="Move earlier in order of play"
-                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 disabled:opacity-35 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-                >
-                  <ChevronUp className="h-4 w-4" />
-                </button>
-              )}
-              {onMoveDown && (
-                <button
-                  type="button"
-                  disabled={!canMoveDown || busyFlag}
-                  onClick={() => onMoveDown(match)}
-                  aria-label="Move later in order of play"
-                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 disabled:opacity-35 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-                >
-                  <ChevronDown className="h-4 w-4" />
-                </button>
-              )}
-            </div>
-          )}
         </div>
       )}
 

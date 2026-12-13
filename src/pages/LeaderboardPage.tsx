@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Award, Filter, Search } from 'lucide-react';
+import { Award, Search } from 'lucide-react';
 import { LeaderboardTable } from '../components/LeaderboardTable';
 import { PlayerStatsModal } from '../components/PlayerStatsModal';
 import { useAppData } from '../contexts/AppDataContext';
@@ -43,8 +43,6 @@ export function LeaderboardPage() {
   }, [profile?.preferredSports]);
   const [scope, setScope] = useState<'overall' | 'meet'>('overall');
   const [selectedMeetId, setSelectedMeetId] = useState<string>('');
-  const [includeGuests, setIncludeGuests] = useState<boolean>(true);
-  const [minMatches, setMinMatches] = useState<number>(1);
   const [playerSearch, setPlayerSearch] = useState('');
   const [selectedSeason, setSelectedSeason] = useState<number | 'all'>(() =>
     getCurrentSeasonYear()
@@ -135,23 +133,17 @@ export function LeaderboardPage() {
   const rows = useMemo(() => {
     const base = computeLeaderboard(scopedMatches, sportFilter, {
       formatFilter,
-      includeWalkInGuests: includeGuests,
       guestLinks,
       guestNames,
       userNames,
     });
     const term = playerSearch.trim().toLowerCase();
-    return base.filter((row) => {
-      if (minMatches > 1 && row.mp < minMatches) return false;
-      if (term && !row.displayName.toLowerCase().includes(term)) return false;
-      return true;
-    });
+    if (!term) return base;
+    return base.filter((row) => row.displayName.toLowerCase().includes(term));
   }, [
     scopedMatches,
     sportFilter,
     formatFilter,
-    includeGuests,
-    minMatches,
     playerSearch,
     guestLinks,
     guestNames,
@@ -164,75 +156,69 @@ export function LeaderboardPage() {
     selectedSeason === 'all' ? 'All-Time' : `Season ${selectedSeason}`;
 
   return (
-    <div className="mx-auto max-w-lg space-y-4 px-4 pb-24 pt-4">
+    <div className="mx-auto max-w-lg space-y-3 px-4 pb-24 pt-4">
       <header className="flex items-center justify-between gap-2">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl font-black tracking-tight text-slate-900 dark:text-slate-100">
-              Leaderboard
-            </h1>
-            <select
-              aria-label="Season filter"
-              value={selectedSeason === 'all' ? 'all' : String(selectedSeason)}
-              onChange={(e) =>
-                setSelectedSeason(
-                  e.target.value === 'all' ? 'all' : Number(e.target.value)
-                )
-              }
-              className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-700 focus:outline-none dark:border-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300"
-            >
-              {availableSeasons.map((yr) => (
-                <option key={yr} value={yr}>
-                  Season {yr}
-                </option>
-              ))}
-              <option value="all">All-Time</option>
-            </select>
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300">
+            <Award className="h-4 w-4" />
           </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            {seasonLabel} · Win % → Wins → Diff · Tap a player for details
-          </p>
+          <h1 className="text-xl font-black tracking-tight text-slate-900 dark:text-slate-100">
+            Leaderboard
+          </h1>
+          <select
+            aria-label="Season filter"
+            value={selectedSeason === 'all' ? 'all' : String(selectedSeason)}
+            onChange={(e) =>
+              setSelectedSeason(
+                e.target.value === 'all' ? 'all' : Number(e.target.value)
+              )
+            }
+            className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-700 focus:outline-none dark:border-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300"
+          >
+            {availableSeasons.map((yr) => (
+              <option key={yr} value={yr}>
+                {yr}
+              </option>
+            ))}
+            <option value="all">All-Time</option>
+          </select>
         </div>
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300">
-          <Award className="h-5 w-5" />
+
+        {/* Overall vs Meet Scope Toggle */}
+        <div className="inline-flex shrink-0 rounded-xl bg-slate-200/70 p-0.5 dark:bg-slate-800">
+          <button
+            type="button"
+            onClick={() => setScope('overall')}
+            className={`min-h-[32px] rounded-lg px-2.5 text-[11px] font-bold transition ${
+              scope === 'overall'
+                ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            Overall
+          </button>
+          <button
+            type="button"
+            onClick={() => setScope('meet')}
+            className={`min-h-[32px] rounded-lg px-2.5 text-[11px] font-bold transition ${
+              scope === 'meet'
+                ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            By Meet
+          </button>
         </div>
       </header>
 
-      {/* Overall vs Meet Scope Toggle */}
-      <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-200/70 p-1 dark:bg-slate-800">
-        <button
-          type="button"
-          onClick={() => setScope('overall')}
-          className={`min-h-[40px] rounded-xl text-xs font-bold transition ${
-            scope === 'overall'
-              ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
-              : 'text-slate-600 dark:text-slate-400'
-          }`}
-        >
-          Overall Rankings
-        </button>
-        <button
-          type="button"
-          onClick={() => setScope('meet')}
-          className={`min-h-[40px] rounded-xl text-xs font-bold transition ${
-            scope === 'meet'
-              ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
-              : 'text-slate-600 dark:text-slate-400'
-          }`}
-        >
-          Meet Leaderboard
-        </button>
-      </div>
-
-      {scope === 'meet' && (
-        <div>
-          <label className="text-xs font-semibold text-slate-600 dark:text-slate-400">
-            Select Meet
-          </label>
+      {/* Streamlined Controls Card */}
+      <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-white p-3 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+        {scope === 'meet' && (
           <select
+            aria-label="Select Meet"
             value={selectedMeetId}
             onChange={(e) => setSelectedMeetId(e.target.value)}
-            className="mt-1 h-11 w-full rounded-2xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
+            className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           >
             {sportSeasonMeets.length === 0 ? (
               <option value="">
@@ -248,15 +234,14 @@ export function LeaderboardPage() {
               ))
             )}
           </select>
-        </div>
-      )}
+        )}
 
-      {/* Sport Filter Tabs */}
-      <div className="flex gap-2 overflow-x-auto pb-1">
-        {SPORTS.map((s) => {
-          const meta = SPORT_META[s];
-          const active = sportFilter === s;
-          return (
+        {/* Sport Pills */}
+        <div className="flex gap-1.5 overflow-x-auto">
+          {SPORTS.map((s) => {
+            const meta = SPORT_META[s];
+            const active = sportFilter === s;
+            return (
               <button
                 key={s}
                 type="button"
@@ -264,96 +249,68 @@ export function LeaderboardPage() {
                   sportTouchedRef.current = true;
                   setSportFilter(s);
                 }}
-              className={`min-h-[38px] shrink-0 rounded-full border px-3.5 text-xs font-bold transition ${
-                active
-                  ? meta.activePillClass
-                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
-              }`}
-            >
-              {meta.label}
-            </button>
-          );
-        })}
-      </div>
+                className={`min-h-[34px] flex-1 shrink-0 rounded-xl border px-2.5 text-xs font-bold transition ${
+                  active
+                    ? meta.activePillClass
+                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                }`}
+              >
+                {meta.label}
+              </button>
+            );
+          })}
+        </div>
 
-      {/* Singles (1v1) vs Doubles (2v2) Toggle */}
-      <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-200/70 p-1 dark:bg-slate-800">
-        <button
-          type="button"
-          onClick={() => {
-            formatTouchedRef.current = true;
-            setFormatFilter('singles');
-          }}
-          className={`min-h-[40px] rounded-xl text-xs font-bold transition ${
-            formatFilter === 'singles'
-              ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
-              : 'text-slate-600 dark:text-slate-400'
-          }`}
-        >
-          Singles (1v1) · {singlesCount}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            formatTouchedRef.current = true;
-            setFormatFilter('doubles');
-          }}
-          className={`min-h-[40px] rounded-xl text-xs font-bold transition ${
-            formatFilter === 'doubles'
-              ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
-              : 'text-slate-600 dark:text-slate-400'
-          }`}
-        >
-          Doubles (2v2) · {doublesCount}
-        </button>
-      </div>
+        {/* Singles (1v1) vs Doubles (2v2) + Search */}
+        <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800">
+          <button
+            type="button"
+            onClick={() => {
+              formatTouchedRef.current = true;
+              setFormatFilter('singles');
+            }}
+            className={`min-h-[34px] rounded-lg text-xs font-bold transition ${
+              formatFilter === 'singles'
+                ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            Singles (1v1) · {singlesCount}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              formatTouchedRef.current = true;
+              setFormatFilter('doubles');
+            }}
+            className={`min-h-[34px] rounded-lg text-xs font-bold transition ${
+              formatFilter === 'doubles'
+                ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            Doubles (2v2) · {doublesCount}
+          </button>
+        </div>
 
-      {/* Search, Min MP & Guest Filter */}
-      <div className="space-y-2">
         <div className="relative">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
           <input
             type="search"
             value={playerSearch}
             onChange={(e) => setPlayerSearch(e.target.value)}
-            placeholder="Search player on leaderboard..."
-            className="h-10 w-full rounded-2xl border border-slate-200 bg-white pl-10 pr-4 text-xs font-medium text-slate-900 shadow-2xs focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:ring-emerald-900/60"
+            placeholder="Search player..."
+            className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 text-xs font-medium text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-900 dark:focus:ring-emerald-900/60"
           />
         </div>
+      </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center gap-2 font-semibold text-slate-600 dark:text-slate-400">
-            <span>
-              {rows.length} players · {completedCount} matches
-            </span>
-            <div className="inline-flex rounded-lg bg-slate-100 p-0.5 dark:bg-slate-800">
-              {([1, 3, 5] as const).map((threshold) => (
-                <button
-                  key={threshold}
-                  type="button"
-                  onClick={() => setMinMatches(threshold)}
-                  className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition ${
-                    minMatches === threshold
-                      ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
-                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
-                  }`}
-                >
-                  {threshold === 1 ? 'All MP' : `${threshold}+ MP`}
-                </button>
-              ))}
-            </div>
-          </div>
-          <label className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300">
-            <Filter className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
-            <input
-              type="checkbox"
-              checked={includeGuests}
-              onChange={(e) => setIncludeGuests(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300 text-emerald-600 dark:border-slate-600"
-            />
-            Walk-in Guests
-          </label>
-        </div>
+      <div className="flex items-center justify-between px-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+        <span>
+          {rows.length} {rows.length === 1 ? 'player' : 'players'} ·{' '}
+          {completedCount} {completedCount === 1 ? 'match' : 'matches'}
+        </span>
+        <span>Win % → Wins → Diff · Tap row</span>
       </div>
 
       {error && (

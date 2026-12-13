@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Calendar,
-  Clock,
   FileDown,
   History,
   MapPin,
@@ -26,7 +25,6 @@ import {
 import { splitRoster } from '../lib/meetService';
 import { getEffectiveMeetStatus } from '../lib/meetStatus';
 import {
-  SPORTS,
   SPORT_META,
   formatTimeRange,
   getScoringPreset,
@@ -131,7 +129,7 @@ export function HistoryPage() {
         </button>
       </div>
 
-      {/* Search & Date Range Filter */}
+      {/* Unified Search, Sport & Date Range Filter */}
       <MeetSearchAndDateFilter
         search={search}
         onSearchChange={setSearch}
@@ -142,41 +140,10 @@ export function HistoryPage() {
           setDateFrom(from);
           setDateTo(to);
         }}
+        sportFilter={sportFilter}
+        onSportChange={setSportFilter}
         idPrefix="history-filter"
       />
-
-      {/* Sport Filter Tabs */}
-      <div className="flex gap-2 overflow-x-auto pb-1">
-        <button
-          type="button"
-          onClick={() => setSportFilter('all')}
-          className={`min-h-[38px] shrink-0 rounded-full border px-3.5 text-xs font-bold transition ${
-            sportFilter === 'all'
-              ? 'border-slate-900 bg-slate-900 text-white dark:border-emerald-500 dark:bg-emerald-600'
-              : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
-          }`}
-        >
-          All Sports
-        </button>
-        {SPORTS.map((s) => {
-          const meta = SPORT_META[s];
-          const active = sportFilter === s;
-          return (
-            <button
-              key={s}
-              type="button"
-              onClick={() => setSportFilter(s)}
-              className={`min-h-[38px] shrink-0 rounded-full border px-3.5 text-xs font-bold transition ${
-                active
-                  ? meta.activePillClass
-                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
-              }`}
-            >
-              {meta.label}
-            </button>
-          );
-        })}
-      </div>
 
       {meetsError && (
         <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/60 dark:text-rose-300">
@@ -252,10 +219,10 @@ export function HistoryPage() {
                 className={`rounded-2xl border border-slate-200 border-l-4 ${meta.borderAccentClass} bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                     <SportBadge sport={meet.sport} />
-                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                      {preset?.label ?? meet.scoringPresetId}
+                    <span className="truncate text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                      · {preset?.label ?? meet.scoringPresetId}
                     </span>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
@@ -279,24 +246,25 @@ export function HistoryPage() {
                   </div>
                 </div>
 
-                <Link to={`/meets/${meet.id}`} className="mt-2.5 block group">
+                <Link to={`/meets/${meet.id}`} className="mt-2 block group">
                   <h2 className="text-base font-extrabold text-slate-900 group-hover:text-emerald-700 dark:text-slate-100 dark:group-hover:text-emerald-400">
                     {meet.title}
                   </h2>
-                  <div className="mt-2 space-y-1 text-xs text-slate-600 dark:text-slate-400">
+                  <div className="mt-1.5 space-y-1 text-xs text-slate-600 dark:text-slate-400">
                     <div className="flex items-center gap-1.5">
                       <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-slate-500" />
                       <span className="truncate">{meet.clubName}</span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span className="inline-flex items-center gap-1.5">
                         <Calendar className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
                         {meet.date}
                       </span>
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300">
-                        <Clock className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
+                      <span className="text-slate-300 dark:text-slate-600">·</span>
+                      <span className="font-semibold text-slate-700 dark:text-slate-300">
                         {formatTimeRange(meet.startHour, meet.durationHours)}
                       </span>
+                      <span className="text-slate-300 dark:text-slate-600">·</span>
                       <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400">
                         <Users className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
                         {joined.length}/{meet.maxPlayers}

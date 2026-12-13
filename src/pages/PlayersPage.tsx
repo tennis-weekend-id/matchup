@@ -2,12 +2,15 @@ import { useMemo, useState, type SubmitEvent } from 'react';
 import {
   CheckCircle2,
   Link2,
+  Pencil,
   Search,
+  Trash2,
   Unlink,
-  UserCheck,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
+import { ActionMenu, type ActionMenuItem } from '../components/ActionMenu';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { LinkGuestModal } from '../components/LinkGuestModal';
 import { SportBadge } from '../components/SportBadge';
@@ -52,6 +55,8 @@ export function PlayersPage() {
   const [filter, setFilter] = useState<PlayerFilter>('all');
   const [search, setSearch] = useState('');
   const [guestName, setGuestName] = useState('');
+  const [showAddGuest, setShowAddGuest] = useState(false);
+  const [editingGuestId, setEditingGuestId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
   const [swipedGuestId, setSwipedGuestId] = useState<string | null>(null);
@@ -194,56 +199,68 @@ export function PlayersPage() {
             Players
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Registered players, reusable guests &amp; account linking
+            {registeredCount} registered · {guestCount} guests
           </p>
         </div>
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-400">
-          <Users className="h-5 w-5" />
-        </div>
+        <button
+          type="button"
+          onClick={() => setShowAddGuest((prev) => !prev)}
+          aria-expanded={showAddGuest}
+          className={`inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl px-3 text-xs font-bold transition ${
+            showAddGuest
+              ? 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+              : 'bg-emerald-600 text-white shadow-xs hover:bg-emerald-700'
+          }`}
+        >
+          {showAddGuest ? (
+            <>
+              <X className="h-3.5 w-3.5" />
+              Close
+            </>
+          ) : (
+            <>
+              <UserPlus className="h-3.5 w-3.5" />
+              Add Guest
+            </>
+          )}
+        </button>
       </header>
 
-      {/* Add Persistent Guest Card */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
-          <UserPlus className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-          Add Reusable Guest
-        </div>
-        <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-          Guests get a single persistent ID so their scores combine across all
-          meets, and can be linked once they register an account.
-        </p>
+      {/* Collapsible Add Reusable Guest Card */}
+      {showAddGuest && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+          <form onSubmit={handleAddGuest} className="flex gap-2">
+            <input
+              type="text"
+              value={guestName}
+              onChange={(e) => {
+                setGuestName(e.target.value);
+                setFeedback(null);
+              }}
+              placeholder="Reusable guest name (e.g. Budi)..."
+              className="h-10 min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:ring-emerald-900/60"
+            />
+            <button
+              type="submit"
+              disabled={submitting || !guestName.trim()}
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-xs font-bold text-white transition hover:bg-slate-800 disabled:opacity-50 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+            >
+              <UserPlus className="h-4 w-4" />
+              {submitting ? 'Saving...' : 'Save'}
+            </button>
+          </form>
 
-        <form onSubmit={handleAddGuest} className="mt-2.5 flex gap-2">
-          <input
-            type="text"
-            value={guestName}
-            onChange={(e) => {
-              setGuestName(e.target.value);
-              setFeedback(null);
-            }}
-            placeholder="Guest name (e.g. Budi)"
-            className="h-11 min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:ring-emerald-900/60"
-          />
-          <button
-            type="submit"
-            disabled={submitting || !guestName.trim()}
-            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-xs font-bold text-white transition hover:bg-slate-800 disabled:opacity-50 dark:bg-emerald-600 dark:hover:bg-emerald-500"
-          >
-            <UserPlus className="h-4 w-4" />
-            {submitting ? 'Saving...' : 'Add Guest'}
-          </button>
-        </form>
-
-        {matchingExistingGuest && (
-          <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-            Guest <strong>{matchingExistingGuest.displayName}</strong> already
-            exists ({matchingExistingGuest.id})
-            {matchingExistingGuest.linkedUserName
-              ? ` and is linked to ${matchingExistingGuest.linkedUserName}.`
-              : ' — adding again will reuse the same ID.'}
-          </p>
-        )}
-      </section>
+          {matchingExistingGuest && (
+            <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+              Guest <strong>{matchingExistingGuest.displayName}</strong> already
+              exists ({matchingExistingGuest.id})
+              {matchingExistingGuest.linkedUserName
+                ? ` and is linked to ${matchingExistingGuest.linkedUserName}.`
+                : ' — saving will reuse the same ID.'}
+            </p>
+          )}
+        </section>
+      )}
 
       {feedback && (
         <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-medium text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300">
@@ -336,11 +353,69 @@ export function PlayersPage() {
               );
               const canLink = canLinkAny || canLinkSelf;
 
+              const guestMenuItems: ActionMenuItem[] = [];
+              if (guestRecord) {
+                if (isLinkedGuest && canUnlink) {
+                  guestMenuItems.push({
+                    id: 'unlink',
+                    label: 'Unlink Account',
+                    icon: <Unlink className="h-3.5 w-3.5" />,
+                    disabled: busyActionId === player.id,
+                    onSelect: () =>
+                      setConfirmGuestAction({
+                        kind: 'unlink',
+                        guestId: player.id,
+                        name: player.displayName,
+                      }),
+                  });
+                } else if (!isLinkedGuest && canLink) {
+                  guestMenuItems.push({
+                    id: 'link',
+                    label: 'Link to Account',
+                    icon: <Link2 className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />,
+                    disabled: busyActionId === player.id,
+                    onSelect: () => {
+                      setError(null);
+                      setFeedback(null);
+                      setLinkingGuest(guestRecord);
+                    },
+                  });
+                }
+                if (canEditGuest) {
+                  guestMenuItems.push({
+                    id: 'rename',
+                    label: 'Rename Guest',
+                    icon: <Pencil className="h-3.5 w-3.5" />,
+                    disabled: busyActionId === player.id,
+                    onSelect: () => {
+                      setSwipedGuestId(null);
+                      setEditingGuestId(player.id);
+                    },
+                  });
+                }
+                if (canDelete) {
+                  guestMenuItems.push({
+                    id: 'delete',
+                    label: 'Remove Guest',
+                    icon: <Trash2 className="h-3.5 w-3.5" />,
+                    tone: 'danger',
+                    dividerBefore: guestMenuItems.length > 0,
+                    disabled: busyActionId === player.id,
+                    onSelect: () =>
+                      setConfirmGuestAction({
+                        kind: 'delete',
+                        guestId: player.id,
+                        name: player.displayName,
+                      }),
+                  });
+                }
+              }
+
               const rowContent = (
                 <div className="flex items-center justify-between gap-2.5">
                   <div className="flex min-w-0 items-center gap-3">
                     <div
-                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xs font-extrabold ${
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-extrabold ${
                         player.kind === 'registered'
                           ? 'bg-slate-900 text-emerald-400 dark:bg-slate-800 dark:ring-1 dark:ring-slate-700'
                           : isLinkedGuest
@@ -363,42 +438,33 @@ export function PlayersPage() {
                             You
                           </span>
                         )}
-                        {player.kind === 'registered' ? (
-                          <span className="inline-flex items-center gap-0.5 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300">
-                            <UserCheck className="h-2.5 w-2.5" />
-                            Registered
-                          </span>
-                        ) : player.isGuestWalkIn ? (
-                          <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-950/70 dark:text-amber-300">
-                            Guest
-                          </span>
-                        ) : (
-                          <span className="rounded bg-sky-50 px-1.5 py-0.5 text-[10px] font-bold text-sky-700 dark:bg-sky-950/70 dark:text-sky-300">
-                            Quick Guest
+                        {player.kind === 'guest' && (
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                              player.isGuestWalkIn
+                                ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300'
+                                : 'bg-sky-50 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300'
+                            }`}
+                          >
+                            {player.isGuestWalkIn ? 'Guest' : 'Quick Guest'}
                           </span>
                         )}
                       </div>
 
                       {player.isGuestWalkIn ? (
-                        <div className="mt-0.5 space-y-0.5">
-                          {isLinkedGuest && (
-                            <div className="inline-flex items-center gap-1 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300">
-                              <Link2 className="h-2.5 w-2.5" />
-                              Linked to {player.linkedUserName || 'Account'}
-                            </div>
-                          )}
-                          <div className="truncate font-mono text-[10px] text-slate-400 dark:text-slate-500">
-                            ID: {player.id}
+                        isLinkedGuest && (
+                          <div className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
+                            <Link2 className="h-3 w-3 shrink-0" />
+                            Linked → {player.linkedUserName || 'Account'}
                           </div>
-                        </div>
+                        )
                       ) : (
-                        <div className="mt-1 space-y-1">
+                        <div className="mt-0.5 space-y-1">
                           {player.linkedGuestNames &&
                             player.linkedGuestNames.length > 0 && (
-                              <div className="inline-flex items-center gap-1 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300">
-                                <Link2 className="h-2.5 w-2.5" />
-                                Linked guest:{' '}
-                                {player.linkedGuestNames.join(', ')}
+                              <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
+                                <Link2 className="h-3 w-3 shrink-0" />
+                                Linked: {player.linkedGuestNames.join(', ')}
                               </div>
                             )}
                           {player.preferredSports &&
@@ -418,45 +484,13 @@ export function PlayersPage() {
                     </div>
                   </div>
 
-                  {/* Guest Link / Unlink Action */}
-                  {guestRecord && (canUnlink || canLink) && (
-                    <div className="flex shrink-0 items-center gap-1">
-                      {isLinkedGuest ? (
-                        canUnlink && (
-                          <button
-                            type="button"
-                            disabled={busyActionId === player.id}
-                            onClick={() =>
-                              setConfirmGuestAction({
-                                kind: 'unlink',
-                                guestId: player.id,
-                                name: player.displayName,
-                              })
-                            }
-                            className="inline-flex h-9 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-bold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                          >
-                            <Unlink className="h-3.5 w-3.5" />
-                            Unlink
-                          </button>
-                        )
-                      ) : (
-                        canLink && (
-                          <button
-                            type="button"
-                            disabled={busyActionId === player.id}
-                            onClick={() => {
-                              setError(null);
-                              setFeedback(null);
-                              setLinkingGuest(guestRecord);
-                            }}
-                            className="inline-flex h-9 items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 text-[11px] font-bold text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50 dark:border-indigo-800 dark:bg-indigo-950/70 dark:text-indigo-300 dark:hover:bg-indigo-950"
-                          >
-                            <Link2 className="h-3.5 w-3.5" />
-                            Link
-                          </button>
-                        )
-                      )}
-                    </div>
+                  {guestRecord && guestMenuItems.length > 0 && (
+                    <ActionMenu
+                      items={guestMenuItems}
+                      ariaLabel={`Actions for ${player.displayName}`}
+                      disabled={busyActionId === player.id}
+                      buttonClassName="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+                    />
                   )}
                 </div>
               );
@@ -468,6 +502,10 @@ export function PlayersPage() {
                     isOpen={swipedGuestId === player.id}
                     onOpenChange={(open) =>
                       setSwipedGuestId(open ? player.id : null)
+                    }
+                    editing={editingGuestId === player.id}
+                    onEditingChange={(next) =>
+                      setEditingGuestId(next ? player.id : null)
                     }
                     canEdit={canEditGuest}
                     canDelete={canDelete}
