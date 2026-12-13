@@ -41,7 +41,7 @@ import {
   getEffectiveMeetStatus,
   getMeetStartsAtMs,
 } from '../lib/meetStatus';
-import { downloadMeetScorePdf } from '../lib/pdfExport';
+import { exportMeetScorePdfWithAnalytics } from '../lib/pdfExport';
 import {
   canDeleteOrAssignCoHosts,
   canManageMeet,
@@ -1066,11 +1066,11 @@ export function MeetDetailPage() {
     }
   }
 
-  function handleExportPdf() {
+  async function handleExportPdf() {
     if (!meet || !canExportPdf) return;
     setError(null);
     try {
-      const filename = downloadMeetScorePdf({
+      const filename = await exportMeetScorePdfWithAnalytics({
         meet,
         matches,
         guestLinks,

@@ -4,7 +4,7 @@ import {
   buildMeetScorePdfFilename,
   sanitizePdfText,
 } from '../pdfExport';
-import type { Match, Meet } from '../../types';
+import type { CourtSightMatchAnalytics, Match, Meet } from '../../types';
 
 function makeCompletedMeet(overrides: Partial<Meet> = {}): Meet {
   return {
@@ -150,9 +150,10 @@ describe('pdfExport', () => {
     });
 
     const text = new TextDecoder('latin1').decode(bytes);
-    expect(text).toContain('/Count 2');
-    expect(text).toContain('Page 1 of 2');
-    expect(text).toContain('Page 2 of 2');
+    expect(text).toContain('/Count 3');
+    expect(text).toContain('Page 1 of 3');
+    expect(text).toContain('Page 2 of 3');
+    expect(text).toContain('Page 3 of 3');
   });
 
   it('resolves renamed guests and updated registered user names in PDF standings and scores', () => {
@@ -171,9 +172,167 @@ describe('pdfExport', () => {
     });
 
     const text = new TextDecoder('latin1').decode(bytes);
+    expect(text).not.toContain('Pro Court Analytics & Heatmaps');
     expect(text).toContain('Alex Updated');
     expect(text).toContain('Budi Renamed');
     expect(text).not.toContain('Alex Old');
     expect(text).not.toContain('Budi Old');
+  });
+
+  it('includes pro player statistics highlights and vector court heatmaps when analytics data is available', () => {
+    const meet = makeCompletedMeet({
+      sport: 'tennis',
+      scoringPresetId: 'ten_set_6',
+      title: 'Weekend Tennis Pro Cup',
+    });
+    const match = makeCompletedMatch({
+      id: 'ten-1',
+      sport: 'tennis',
+      scoringPresetId: 'ten_set_6',
+      format: 'singles',
+      teamA: { playerIds: ['u1'], playerNames: ['Alex'] },
+      teamB: { playerIds: ['u2'], playerNames: ['Budi'] },
+      courtStatsSummary: {
+        source: 'courtsight',
+        schemaVersion: 1,
+        importedAt: 2000,
+        importedBy: 'admin',
+        nearSideTeam: 'A',
+        hasPlayerCoverageGrid: true,
+        hasHeatmapImage: false,
+        bounceCount: 38,
+        hitCount: 92,
+        inPercentage: 84.2,
+        maxShotSpeedKmh: 178,
+        totalRallies: 19,
+      },
+    });
+
+    const grid = new Array<number>(36 * 72).fill(0);
+    grid[10 * 36 + 18] = 95;
+    grid[55 * 36 + 18] = 80;
+
+    const analytics: CourtSightMatchAnalytics = {
+      matchId: 'ten-1',
+      meetId: 'meet-1',
+      source: 'courtsight',
+      schemaVersion: 1,
+      importedAt: 2000,
+      importedBy: 'admin',
+      nearSideTeam: 'A',
+      mode: 'singles',
+      totalRallies: 19,
+      avgRallyShots: 4.8,
+      avgRallyDurationSec: 6.2,
+      totalBounces: 38,
+      bouncesIn: 32,
+      bouncesOut: 4,
+      bouncesFault: 2,
+      inPercentage: 84.2,
+      servesCalled: 24,
+      servesIn: 18,
+      servesFault: 6,
+      serveInPercentage: 75.0,
+      totalHits: 92,
+      avgShotSpeedKmh: 112,
+      maxShotSpeedKmh: 178,
+      avgServeSpeedKmh: 145,
+      maxServeSpeedKmh: 178,
+      strokeBreakdown: { forehand: 48, backhand: 30, serve: 14 },
+      outcomeBreakdown: { winner: 11, unforced_error: 8 },
+      sides: {
+        near: {
+          framesTracked: 2000,
+          distanceRunM: 412.5,
+          maxSprintKmh: 21.4,
+          netApproachPct: 18.5,
+          avgDepthFromBaselineM: 1.42,
+          totalShots: 49,
+          avgShotSpeedKmh: 116,
+          maxShotSpeedKmh: 178,
+          strokeBreakdown: { forehand: 28, backhand: 21 },
+        },
+        far: {
+          framesTracked: 2000,
+          distanceRunM: 389.0,
+          maxSprintKmh: 19.8,
+          netApproachPct: 12.0,
+          avgDepthFromBaselineM: 1.75,
+          totalShots: 43,
+          avgShotSpeedKmh: 108,
+          maxShotSpeedKmh: 162,
+          strokeBreakdown: { forehand: 20, backhand: 23 },
+        },
+      },
+      tactical: {
+        bounceZones: {
+          near: { short: 4, mid: 8, deep: 6, left: 6, center: 6, right: 6 },
+          far: { short: 5, mid: 7, deep: 8, left: 7, center: 6, right: 7 },
+        },
+        servePlacement: {
+          near: { deuceTotal: 6, deuceIn: 5, adTotal: 6, adIn: 4, wide: 4, body: 3, t: 5 },
+          far: { deuceTotal: 6, deuceIn: 5, adTotal: 6, adIn: 4, wide: 5, body: 2, t: 5 },
+        },
+        shotDirections: {
+          near: { crosscourt: 28, downTheLine: 21 },
+          far: { crosscourt: 25, downTheLine: 18 },
+        },
+        rallyDistribution: {
+          len1_2: 5,
+          len3_5: 8,
+          len6_9: 4,
+          len10Plus: 2,
+          longestRallyShots: 14,
+          longestRallySec: 18.4,
+          totalActiveSec: 118,
+          activePlayPct: 44,
+        },
+      },
+      quality: {
+        trustScore: 92,
+        trustGrade: 'A',
+        reprojErrorPx: 2.1,
+        maxDriftPx: 4.0,
+        farBaselineErrCm: 8,
+        nearBaselineErrCm: 5,
+        closeCallCount: 2,
+        warnings: [],
+      },
+      heatmaps: {
+        gridCols: 36,
+        gridRows: 72,
+        bounds: { xMin: -2.6, xMax: 13.57, yMin: -3.2, yMax: 26.97 },
+        playerCoverage: {
+          all: grid,
+          near: grid,
+          far: grid,
+        },
+      },
+      courtPoints: [
+        { t: 10, type: 'BOUNCE', side: 'far', x: 4.2, y: 3.5, call: 'IN' },
+        { t: 14, type: 'BOUNCE', side: 'near', x: 9.8, y: 24.4, call: 'OUT' },
+        { t: 18, type: 'BOUNCE', side: 'far', x: 5.0, y: 5.0, call: 'FAULT' },
+      ],
+      rallies: [],
+    };
+
+    const bytes = buildMeetScorePdfBytes({
+      meet,
+      matches: [match],
+      analyticsByMatchId: new Map([['ten-1', analytics]]),
+      exportedAt: new Date(2026, 11, 7, 22, 0),
+    });
+
+    const text = new TextDecoder('latin1').decode(bytes);
+    expect(text.startsWith('%PDF-1.4\n')).toBe(true);
+    expect(text.trimEnd().endsWith('%%EOF')).toBe(true);
+    expect(text).toContain('Pro Player Statistics Highlights');
+    expect(text).toContain('COURTSIGHT PRO PEAK');
+    expect(text).toContain('178 km/h Max Shot');
+    expect(text).toContain('Pro Court Analytics & Heatmaps \\(1\\)');
+    expect(text).toContain('412.5 m');
+    expect(text).toContain('21.4 km/h');
+    expect(text).toContain('84.2%');
+    expect(text).toContain('Heatmap: Player coverage density');
   });
 });

@@ -1,8 +1,20 @@
-import { useEffect, useMemo } from 'react';
-import { Award, BarChart3, ChevronRight, Swords, Trophy, Users, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Activity,
+  Award,
+  BarChart3,
+  Check,
+  ChevronRight,
+  Flame,
+  Share2,
+  Swords,
+  Trophy,
+  Users,
+  X,
+} from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { SportBadge } from './SportBadge';
-import { computePlayerDetailStats } from '../lib/leaderboard';
+import { computePlayerDetailStats, getPlayerInitials } from '../lib/leaderboard';
 import { SPORT_META } from '../lib/sports';
 import type {
   GuestLinkTarget,
@@ -12,8 +24,12 @@ import type {
   Sport,
 } from '../types';
 
+type ModalTab = 'overview' | 'matches' | 'court';
+
 export function PlayerStatsModal({
   row,
+  rank,
+  currentUserId,
   matches,
   sportFilter,
   formatFilter,
@@ -27,6 +43,8 @@ export function PlayerStatsModal({
   onClose,
 }: {
   row: LeaderboardRow;
+  rank?: number;
+  currentUserId?: string;
   matches: Match[];
   sportFilter: Sport | 'all';
   formatFilter: MatchFormat | 'all';
@@ -39,6 +57,9 @@ export function PlayerStatsModal({
   userNames?: ReadonlyMap<string, string>;
   onClose: () => void;
 }) {
+  const [activeTab, setActiveTab] = useState<ModalTab>('overview');
+  const [copied, setCopied] = useState(false);
+
   const detail = useMemo(
     () =>
       computePlayerDetailStats(row.playerId, matches, {
@@ -66,6 +87,10 @@ export function PlayerStatsModal({
   );
 
   useEffect(() => {
+    setActiveTab('overview');
+  }, [row.playerId]);
+
+  useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') onClose();
     }
@@ -73,234 +98,599 @@ export function PlayerStatsModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
 
+  const isMe = Boolean(currentUserId && row.playerId === currentUserId);
+  const seasonLabel = seasonYear ? `Season ${seasonYear}` : 'All-Time';
+  const sportLabel =
+    sportFilter === 'all' ? 'All Sports' : SPORT_META[sportFilter].label;
+  const formatLabel =
+    formatFilter === 'singles'
+      ? 'Singles (1v1)'
+      : formatFilter === 'doubles'
+      ? 'Doubles (2v2)'
+      : 'All Formats';
+  const diffStr = row.diff > 0 ? `+${row.diff}` : String(row.diff);
+  const avgDiffStr =
+    detail.avgDiff > 0 ? `+${detail.avgDiff}` : String(detail.avgDiff);
+  const hasCourtStats = detail.courtTelemetry.trackedMatches > 0;
+
+  async function handleShareStats() {
+    const streakText = detail.currentStreak
+      ? `${detail.currentStreak.count}${detail.currentStreak.type}`
+      : '—';
+    const formText =
+      detail.recentForm.length > 0 ? detail.recentForm.join('') : '—';
+    const lines = [
+      `🏆 *${row.displayName}*${rank ? ` (#${rank})` : ''}`,
+      `${seasonLabel} · ${sportLabel} · ${formatLabel}`,
+      `Win Rate: ${row.winRate.toFixed(0)}% (${row.wins}W-${row.losses}L${
+        row.draws > 0 ? `-${row.draws}D` : ''
+      })`,
+      `Diff: ${diffStr} (${row.scoreFor} PF / ${row.scoreAgainst} PA) · Avg ${avgDiffStr}/match`,
+      `Meets: ${detail.meetsPlayed} · Streak: ${streakText} (Best ${detail.bestWinStreak}W) · L5: ${formText}`,
+    ];
+    if (hasCourtStats) {
+      lines.push(
+        `CourtSight Pro: ${detail.courtTelemetry.maxShotSpeedKmh} km/h peak · ${detail.courtTelemetry.avgInPercentage}% In (${detail.courtTelemetry.trackedMatches} tracked)`
+      );
+    }
+    const text = lines.join('\n');
+
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Fallback ignored if clipboard is unavailable
+    }
+  }
+
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 sm:items-center sm:p-4 dark:bg-black/70">
-      <div className="max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-4 shadow-xl sm:rounded-3xl dark:border dark:border-slate-800 dark:bg-slate-900">
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 sm:items-center sm:p-4 dark:bg-black/70"
+      onClick={onClose}
+    >
+      <div
+        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-4 shadow-xl sm:rounded-3xl dark:border dark:border-slate-800 dark:bg-slate-900"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Pro Header */}
         <div className="flex items-start justify-between gap-2">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-lg font-black text-slate-900 dark:text-slate-100">
-                {row.displayName}
-              </h2>
-              {row.isWalkInGuest && (
-                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-                  Guest
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-slate-900 text-sm font-black text-white dark:bg-slate-800 dark:ring-1 dark:ring-slate-700">
+              {getPlayerInitials(row.displayName)}
+              {rank !== undefined && (
+                <span className="absolute -bottom-1 -right-1 rounded-full bg-amber-400 px-1.5 py-0.2 text-[10px] font-black text-amber-950 shadow-2xs">
+                  #{rank}
                 </span>
               )}
             </div>
-            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              {seasonYear ? `Season ${seasonYear}` : 'All-Time'} ·{' '}
-              {sportFilter === 'all'
-                ? 'All Sports'
-                : SPORT_META[sportFilter].label}{' '}
-              · {formatFilter === 'singles' ? 'Singles (1v1)' : formatFilter === 'doubles' ? 'Doubles (2v2)' : 'All Formats'}
-            </p>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <h2 className="truncate text-lg font-black text-slate-900 dark:text-slate-100">
+                  {row.displayName}
+                </h2>
+                {isMe && (
+                  <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300">
+                    You
+                  </span>
+                )}
+                {row.isWalkInGuest && (
+                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                    Guest
+                  </span>
+                )}
+              </div>
+              <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
+                {seasonLabel} · {sportLabel} · {formatLabel}
+              </p>
+            </div>
           </div>
+
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={handleShareStats}
+              aria-label="Copy player stats summary"
+              title="Copy stats summary"
+              className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+            >
+              {copied ? (
+                <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+              ) : (
+                <Share2 className="h-4 w-4" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close player stats"
+              className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Form & Streak Strip */}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-100 bg-slate-50/80 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-800/50">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+              L5 Form
+            </span>
+            {detail.recentForm.length === 0 ? (
+              <span className="text-[11px] text-slate-400">—</span>
+            ) : (
+              <div className="flex items-center gap-1">
+                {detail.recentForm.map((res, idx) => (
+                  <span
+                    key={idx}
+                    className={`flex h-5 w-5 items-center justify-center rounded-md text-[10px] font-black ${
+                      res === 'W'
+                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300'
+                        : res === 'D'
+                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300'
+                        : 'bg-rose-100 text-rose-700 dark:bg-rose-950/80 dark:text-rose-300'
+                    }`}
+                  >
+                    {res}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 text-[11px] font-bold">
+            {detail.currentStreak && (
+              <span
+                className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 ${
+                  detail.currentStreak.type === 'W'
+                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+                    : 'bg-slate-200/80 text-slate-700 dark:bg-slate-700 dark:text-slate-200'
+                }`}
+              >
+                {detail.currentStreak.type === 'W' && (
+                  <Flame className="h-3 w-3" />
+                )}
+                {detail.currentStreak.count}
+                {detail.currentStreak.type}
+              </span>
+            )}
+            <span className="text-slate-500 dark:text-slate-400">
+              Best: <strong className="text-slate-800 dark:text-slate-200">{detail.bestWinStreak}W</strong>
+            </span>
+            <span className="text-slate-500 dark:text-slate-400">
+              Meets: <strong className="text-slate-800 dark:text-slate-200">{detail.meetsPlayed}</strong>
+            </span>
+          </div>
+        </div>
+
+        {/* Segmented Tab Switcher */}
+        <div
+          className={`mt-3 grid gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800 ${
+            hasCourtStats ? 'grid-cols-3' : 'grid-cols-2'
+          }`}
+        >
           <button
             type="button"
-            onClick={onClose}
-            aria-label="Close player stats"
-            className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+            onClick={() => setActiveTab('overview')}
+            className={`min-h-[34px] rounded-lg text-xs font-bold transition ${
+              activeTab === 'overview'
+                ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
           >
-            <X className="h-5 w-5" />
+            Overview
           </button>
-        </div>
-
-        {/* Summary KPI Strip */}
-        <div className="mt-3 grid grid-cols-4 gap-2">
-          <div className="rounded-2xl bg-slate-50 p-2.5 text-center dark:bg-slate-800/70">
-            <div className="text-[10px] font-bold uppercase text-slate-400">
-              Win %
-            </div>
-            <div className="mt-0.5 text-base font-black text-emerald-700 dark:text-emerald-400">
-              {row.winRate.toFixed(0)}%
-            </div>
-          </div>
-          <div className="rounded-2xl bg-slate-50 p-2.5 text-center dark:bg-slate-800/70">
-            <div className="text-[10px] font-bold uppercase text-slate-400">
-              Record
-            </div>
-            <div className="mt-0.5 text-sm font-extrabold text-slate-900 dark:text-slate-100">
-              {row.wins}W-{row.losses}L
-              {row.draws > 0 ? `-${row.draws}D` : ''}
-            </div>
-          </div>
-          <div className="rounded-2xl bg-slate-50 p-2.5 text-center dark:bg-slate-800/70">
-            <div className="text-[10px] font-bold uppercase text-slate-400">
-              Matches
-            </div>
-            <div className="mt-0.5 text-base font-black text-slate-900 dark:text-slate-100">
-              {row.mp}
-            </div>
-          </div>
-          <div className="rounded-2xl bg-slate-50 p-2.5 text-center dark:bg-slate-800/70">
-            <div className="text-[10px] font-bold uppercase text-slate-400">
-              Diff
-            </div>
-            <div
-              className={`mt-0.5 text-base font-black ${
-                row.diff > 0
-                  ? 'text-emerald-600 dark:text-emerald-400'
-                  : row.diff < 0
-                  ? 'text-rose-600 dark:text-rose-400'
-                  : 'text-slate-500'
+          <button
+            type="button"
+            onClick={() => setActiveTab('matches')}
+            className={`min-h-[34px] rounded-lg text-xs font-bold transition ${
+              activeTab === 'matches'
+                ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            Matches ({detail.recentMatches.length})
+          </button>
+          {hasCourtStats && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('court')}
+              className={`inline-flex min-h-[34px] items-center justify-center gap-1 rounded-lg text-xs font-bold transition ${
+                activeTab === 'court'
+                  ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
+                  : 'text-slate-600 dark:text-slate-400'
               }`}
             >
-              {row.diff > 0 ? `+${row.diff}` : row.diff}
-            </div>
-          </div>
+              <BarChart3 className="h-3.5 w-3.5 text-amber-500" />
+              Court Stats
+            </button>
+          )}
         </div>
 
-        {/* Sport Breakdown */}
-        {detail.sportBreakdown.length > 0 && (
-          <section className="mt-4 space-y-2">
-            <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              <Award className="h-3.5 w-3.5" />
-              Sport Breakdown
-            </h3>
-            <div className="space-y-1.5">
-              {detail.sportBreakdown.map((sp) => (
-                <div
-                  key={sp.sport}
-                  className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-800/50"
-                >
-                  <SportBadge sport={sp.sport} compact />
-                  <div className="flex items-center gap-3 font-semibold text-slate-700 dark:text-slate-300">
-                    <span>
-                      {sp.wins}W-{sp.losses}L
-                    </span>
-                    <span className="font-bold text-slate-900 dark:text-slate-100">
-                      {sp.winRate.toFixed(0)}%
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* Top Doubles Partners */}
-        {detail.topPartners.length > 0 && (
-          <section className="mt-4 space-y-2">
-            <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              <Users className="h-3.5 w-3.5" />
-              Top Partners
-            </h3>
-            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-              {detail.topPartners.map((partner) => (
-                <div
-                  key={partner.partnerId}
-                  className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-800/50"
-                >
-                  <span className="truncate font-semibold text-slate-900 dark:text-slate-100">
-                    {partner.partnerName}
+        {/* OVERVIEW TAB */}
+        {activeTab === 'overview' && (
+          <div className="mt-3 space-y-4">
+            {/* 2x2 Pro KPI Grid */}
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/70">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Win Rate
                   </span>
-                  <span className="shrink-0 text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
-                    {partner.wins}/{partner.mp} ({partner.winRate.toFixed(0)}%)
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    {row.mp} MP
                   </span>
                 </div>
-              ))}
-            </div>
-          </section>
-        )}
+                <div className="mt-1 text-xl font-black text-emerald-700 dark:text-emerald-400">
+                  {row.winRate.toFixed(0)}%
+                </div>
+                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+                  <div
+                    className="h-full rounded-full bg-emerald-500 dark:bg-emerald-400"
+                    style={{
+                      width: `${Math.min(100, Math.max(0, row.winRate))}%`,
+                    }}
+                  />
+                </div>
+              </div>
 
-        {/* Top Opponents (Head-to-Head) */}
-        {detail.topOpponents.length > 0 && (
-          <section className="mt-4 space-y-2">
-            <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              <Swords className="h-3.5 w-3.5" />
-              Frequent Opponents (H2H)
-            </h3>
-            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-              {detail.topOpponents.map((opp) => (
-                <div
-                  key={opp.opponentId}
-                  className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-800/50"
-                >
-                  <span className="truncate font-semibold text-slate-900 dark:text-slate-100">
-                    {opp.opponentName}
+              <div className="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/70">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Match Record
+                </div>
+                <div className="mt-1 text-lg font-black text-slate-900 dark:text-slate-100">
+                  <span className="text-emerald-700 dark:text-emerald-400">
+                    {row.wins}W
+                  </span>{' '}
+                  <span className="text-slate-300 dark:text-slate-600">-</span>{' '}
+                  <span className="text-rose-600 dark:text-rose-400">
+                    {row.losses}L
                   </span>
-                  <span className="shrink-0 text-[11px] font-bold text-slate-700 dark:text-slate-300">
-                    {opp.wins}W-{opp.losses}L ({opp.winRate.toFixed(0)}%)
+                  {row.draws > 0 ? ` - ${row.draws}D` : ''}
+                </div>
+                <div className="mt-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  Across {detail.meetsPlayed}{' '}
+                  {detail.meetsPlayed === 1 ? 'meet' : 'meets'}
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/70">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Points / Games
+                </div>
+                <div className="mt-1 text-base font-black text-slate-900 dark:text-slate-100">
+                  {row.scoreFor}{' '}
+                  <span className="text-xs font-semibold text-slate-400">
+                    PF
+                  </span>{' '}
+                  · {row.scoreAgainst}{' '}
+                  <span className="text-xs font-semibold text-slate-400">
+                    PA
                   </span>
                 </div>
-              ))}
-            </div>
-          </section>
-        )}
+                <div className="mt-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  Net Diff:{' '}
+                  <span
+                    className={
+                      row.diff > 0
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : row.diff < 0
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : ''
+                    }
+                  >
+                    {diffStr}
+                  </span>
+                </div>
+              </div>
 
-        {/* Recent Matches */}
-        <section className="mt-4 space-y-2">
-          <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            <Trophy className="h-3.5 w-3.5" />
-            Recent Matches ({detail.recentMatches.length})
-          </h3>
-          {detail.recentMatches.length === 0 ? (
-            <p className="rounded-xl bg-slate-50 px-3 py-4 text-center text-xs text-slate-500 dark:bg-slate-800/50 dark:text-slate-400">
-              No completed matches in this filter.
-            </p>
-          ) : (
-            <ul className="space-y-1.5">
-              {detail.recentMatches.map((m) => {
-                const meetTitle = meetTitleById?.get(m.meetId);
-                return (
-                  <li key={m.matchId}>
-                    <Link
-                      to={`/meets/${m.meetId}/matches/${m.matchId}${
-                        m.sport === 'tennis' && m.hasCourtStats ? '?tab=stats' : ''
-                      }`}
-                      onClick={onClose}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-white px-3 py-2 text-xs transition hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-800/40 dark:hover:bg-slate-800"
+              <div className="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/70">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Avg Margin
+                </div>
+                <div
+                  className={`mt-1 text-xl font-black ${
+                    detail.avgDiff > 0
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : detail.avgDiff < 0
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : 'text-slate-500'
+                  }`}
+                >
+                  {avgDiffStr}
+                </div>
+                <div className="mt-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  {detail.avgScoreFor} : {detail.avgScoreAgainst} per match
+                </div>
+              </div>
+            </div>
+
+            {/* Sport Breakdown */}
+            {detail.sportBreakdown.length > 0 && (
+              <section className="space-y-2">
+                <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <Award className="h-3.5 w-3.5" />
+                  Sport Breakdown
+                </h3>
+                <div className="space-y-1.5">
+                  {detail.sportBreakdown.map((sp) => (
+                    <div
+                      key={sp.sport}
+                      className="rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-800/50"
                     >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold uppercase ${
-                              m.outcome === 'win'
-                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                      <div className="flex items-center justify-between">
+                        <SportBadge sport={sp.sport} compact />
+                        <div className="flex items-center gap-3 font-semibold text-slate-700 dark:text-slate-300">
+                          <span>
+                            {sp.wins}W-{sp.losses}L
+                          </span>
+                          <span className="font-bold text-slate-900 dark:text-slate-100">
+                            {sp.winRate.toFixed(0)}%
+                          </span>
+                        </div>
+                      </div>
+                      <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-700">
+                        <div
+                          className="h-full rounded-full bg-emerald-500 dark:bg-emerald-400"
+                          style={{
+                            width: `${Math.min(100, Math.max(0, sp.winRate))}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* Top Doubles Partners */}
+            {detail.topPartners.length > 0 && (
+              <section className="space-y-2">
+                <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <Users className="h-3.5 w-3.5" />
+                  Top Partners
+                </h3>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  {detail.topPartners.map((partner) => (
+                    <div
+                      key={partner.partnerId}
+                      className="rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-800/50"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate font-semibold text-slate-900 dark:text-slate-100">
+                          {partner.partnerName}
+                        </span>
+                        <span className="shrink-0 text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                          {partner.wins}/{partner.mp} (
+                          {partner.winRate.toFixed(0)}%)
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-700">
+                        <div
+                          className="h-full rounded-full bg-emerald-500 dark:bg-emerald-400"
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              Math.max(0, partner.winRate)
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* Top Opponents (Head-to-Head) */}
+            {detail.topOpponents.length > 0 && (
+              <section className="space-y-2">
+                <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <Swords className="h-3.5 w-3.5" />
+                  Frequent Opponents (H2H)
+                </h3>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  {detail.topOpponents.map((opp) => (
+                    <div
+                      key={opp.opponentId}
+                      className="rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-800/50"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate font-semibold text-slate-900 dark:text-slate-100">
+                          {opp.opponentName}
+                        </span>
+                        <span className="shrink-0 text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                          {opp.wins}W-{opp.losses}L ({opp.winRate.toFixed(0)}%)
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-rose-200/80 dark:bg-rose-950/60">
+                        <div
+                          className="h-full rounded-full bg-emerald-500 dark:bg-emerald-400"
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              Math.max(0, opp.winRate)
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+          </div>
+        )}
+
+        {/* MATCHES TAB */}
+        {activeTab === 'matches' && (
+          <section className="mt-3 space-y-2">
+            <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <Trophy className="h-3.5 w-3.5" />
+              Recent Matches ({detail.recentMatches.length})
+            </h3>
+            {detail.recentMatches.length === 0 ? (
+              <p className="rounded-xl bg-slate-50 px-3 py-4 text-center text-xs text-slate-500 dark:bg-slate-800/50 dark:text-slate-400">
+                No completed matches in this filter.
+              </p>
+            ) : (
+              <ul className="space-y-1.5">
+                {detail.recentMatches.map((m) => {
+                  const meetTitle = meetTitleById?.get(m.meetId);
+                  return (
+                    <li key={m.matchId}>
+                      <Link
+                        to={`/meets/${m.meetId}/matches/${m.matchId}${
+                          m.sport === 'tennis' && m.hasCourtStats
+                            ? '?tab=stats'
+                            : ''
+                        }`}
+                        onClick={onClose}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-white px-3 py-2 text-xs transition hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-800/40 dark:hover:bg-slate-800"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold uppercase ${
+                                m.outcome === 'win'
+                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                                  : m.outcome === 'draw'
+                                  ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+                                  : 'bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300'
+                              }`}
+                            >
+                              {m.outcome === 'win'
+                                ? 'W'
                                 : m.outcome === 'draw'
-                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
-                                : 'bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300'
-                            }`}
-                          >
-                            {m.outcome === 'win'
-                              ? 'W'
-                              : m.outcome === 'draw'
-                              ? 'D'
-                              : 'L'}
-                          </span>
-                          <span className="truncate font-semibold text-slate-900 dark:text-slate-100">
-                            {m.partnerNames.length > 0
-                              ? `w/ ${m.partnerNames.join(' & ')} `
-                              : ''}
-                            vs {m.opponentNames.join(' & ')}
-                          </span>
-                          {m.sport === 'tennis' && m.hasCourtStats && (
-                            <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
-                              <BarChart3 className="h-2.5 w-2.5" />
-                              Stats (Beta)
+                                ? 'D'
+                                : 'L'}
                             </span>
+                            <span className="truncate font-semibold text-slate-900 dark:text-slate-100">
+                              {m.partnerNames.length > 0
+                                ? `w/ ${m.partnerNames.join(' & ')} `
+                                : ''}
+                              vs {m.opponentNames.join(' & ')}
+                            </span>
+                            {m.sport === 'tennis' && m.hasCourtStats && (
+                              <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                                <BarChart3 className="h-2.5 w-2.5" />
+                                Pro
+                              </span>
+                            )}
+                          </div>
+                          {meetTitle && (
+                            <div className="mt-0.5 truncate text-[10px] text-slate-400 dark:text-slate-500">
+                              {meetTitle}
+                            </div>
                           )}
                         </div>
-                        {meetTitle && (
-                          <div className="mt-0.5 truncate text-[10px] text-slate-400 dark:text-slate-500">
-                            {meetTitle}
+                        <div className="flex shrink-0 items-center gap-1">
+                          <span className="font-mono text-xs font-bold text-slate-700 dark:text-slate-200">
+                            {m.scoreSummary}
+                          </span>
+                          <ChevronRight className="h-3.5 w-3.5 text-slate-300 dark:text-slate-600" />
+                        </div>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        )}
+
+        {/* COURT STATS TAB */}
+        {activeTab === 'court' && hasCourtStats && (
+          <div className="mt-3 space-y-4">
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/70">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Peak Shot Speed
+                </div>
+                <div className="mt-1 text-xl font-black text-amber-600 dark:text-amber-400">
+                  {detail.courtTelemetry.maxShotSpeedKmh} km/h
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  Across {detail.courtTelemetry.trackedMatches} tracked{' '}
+                  {detail.courtTelemetry.trackedMatches === 1
+                    ? 'match'
+                    : 'matches'}
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/70">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Avg In-Bounds
+                </div>
+                <div className="mt-1 text-xl font-black text-emerald-700 dark:text-emerald-400">
+                  {detail.courtTelemetry.avgInPercentage.toFixed(1)}%
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  {detail.courtTelemetry.totalRallies} rallies ·{' '}
+                  {detail.courtTelemetry.totalHits} hits
+                </div>
+              </div>
+            </div>
+
+            <section className="space-y-2">
+              <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <Activity className="h-3.5 w-3.5" />
+                CourtSight Tracked Matches
+              </h3>
+              <ul className="space-y-1.5">
+                {detail.courtTelemetry.trackedMatchList.map((m) => {
+                  const meetTitle = meetTitleById?.get(m.meetId);
+                  return (
+                    <li key={m.matchId}>
+                      <Link
+                        to={`/meets/${m.meetId}/matches/${m.matchId}?tab=stats`}
+                        onClick={onClose}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-white px-3 py-2 text-xs transition hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-800/40 dark:hover:bg-slate-800"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold uppercase ${
+                                m.outcome === 'win'
+                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                                  : m.outcome === 'draw'
+                                  ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+                                  : 'bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300'
+                              }`}
+                            >
+                              {m.outcome === 'win'
+                                ? 'W'
+                                : m.outcome === 'draw'
+                                ? 'D'
+                                : 'L'}
+                            </span>
+                            <span className="truncate font-semibold text-slate-900 dark:text-slate-100">
+                              vs {m.opponentNames.join(' & ')}
+                            </span>
                           </div>
-                        )}
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1">
-                        <span className="font-mono text-xs font-bold text-slate-700 dark:text-slate-200">
-                          {m.scoreSummary}
-                        </span>
-                        <ChevronRight className="h-3.5 w-3.5 text-slate-300 dark:text-slate-600" />
-                      </div>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
+                          {meetTitle && (
+                            <div className="mt-0.5 truncate text-[10px] text-slate-400 dark:text-slate-500">
+                              {meetTitle}
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span className="font-mono text-xs font-bold text-slate-700 dark:text-slate-200">
+                            {m.scoreSummary}
+                          </span>
+                          <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                            View
+                          </span>
+                        </div>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          </div>
+        )}
       </div>
     </div>
   );

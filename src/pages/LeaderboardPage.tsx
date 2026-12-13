@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Award, Search } from 'lucide-react';
+import { Award, ChevronRight, Search } from 'lucide-react';
+import { LeaderboardPodium } from '../components/LeaderboardPodium';
 import { LeaderboardTable } from '../components/LeaderboardTable';
 import { PlayerStatsModal } from '../components/PlayerStatsModal';
 import { useAppData } from '../contexts/AppDataContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useChatReads } from '../contexts/ChatReadsContext';
 import {
+  QUALIFIED_MIN_MATCHES,
   computeLeaderboard,
   filterMatchesBySeason,
   getAvailableSeasonYears,
@@ -14,7 +16,19 @@ import {
 } from '../lib/leaderboard';
 import { getMeetStartsAtMs } from '../lib/meetStatus';
 import { SPORTS, SPORT_META } from '../lib/sports';
-import type { LeaderboardRow, MatchFormat, Sport } from '../types';
+import type {
+  LeaderboardRow,
+  LeaderboardSortKey,
+  MatchFormat,
+  Sport,
+} from '../types';
+
+const SORT_OPTIONS: Array<{ key: LeaderboardSortKey; label: string }> = [
+  { key: 'winRate', label: 'Win %' },
+  { key: 'wins', label: 'Wins' },
+  { key: 'diff', label: 'Diff' },
+  { key: 'mp', label: 'MP' },
+];
 
 export function LeaderboardPage() {
   const { profile } = useAuth();
@@ -41,15 +55,16 @@ export function LeaderboardPage() {
       setSportFilter(preferred);
     }
   }, [profile?.preferredSports]);
-  const [scope, setScope] = useState<'overall' | 'meet'>('overall');
-  const [selectedMeetId, setSelectedMeetId] = useState<string>('');
   const [playerSearch, setPlayerSearch] = useState('');
+  const [sortBy, setSortBy] = useState<LeaderboardSortKey>('winRate');
+  const [qualifiedOnly, setQualifiedOnly] = useState(false);
   const [selectedSeason, setSelectedSeason] = useState<number | 'all'>(() =>
     getCurrentSeasonYear()
   );
-  const [selectedPlayer, setSelectedPlayer] = useState<LeaderboardRow | null>(
-    null
-  );
+  const [selectedPlayer, setSelectedPlayer] = useState<{
+    row: LeaderboardRow;
+    rank: number;
+  } | null>(null);
 
   useEffect(() => {
     ensureCompletedMatches();
@@ -73,44 +88,15 @@ export function LeaderboardPage() {
     [matches, meetDateById]
   );
 
-  const seasonMeets = useMemo(() => {
-    if (selectedSeason === 'all') return meets;
-    return meets.filter((m) => {
-      if (/^\d{4}-\d{2}-\d{2}$/.test(m.date)) {
-        return Number(m.date.slice(0, 4)) === selectedSeason;
-      }
-      return new Date(m.startsAtMs).getFullYear() === selectedSeason;
-    });
-  }, [meets, selectedSeason]);
-
-  const sportSeasonMeets = useMemo(
-    () => seasonMeets.filter((m) => m.sport === sportFilter),
-    [seasonMeets, sportFilter]
-  );
-
-  useEffect(() => {
-    if (sportSeasonMeets.length > 0) {
-      setSelectedMeetId((prev) =>
-        sportSeasonMeets.some((m) => m.id === prev) ? prev : sportSeasonMeets[0].id
-      );
-    } else {
-      setSelectedMeetId('');
-    }
-  }, [sportSeasonMeets]);
-
   const seasonMatches = useMemo(() => {
     if (selectedSeason === 'all') return matches;
     return filterMatchesBySeason(matches, selectedSeason, meetDateById);
   }, [matches, selectedSeason, meetDateById]);
 
-  const scopedMatches = useMemo(() => {
-    const bySport = seasonMatches.filter((m) => m.sport === sportFilter);
-    if (scope === 'meet') {
-      if (!selectedMeetId) return [];
-      return bySport.filter((m) => m.meetId === selectedMeetId);
-    }
-    return bySport;
-  }, [seasonMatches, sportFilter, scope, selectedMeetId]);
+  const scopedMatches = useMemo(
+    () => seasonMatches.filter((m) => m.sport === sportFilter),
+    [seasonMatches, sportFilter]
+  );
 
   const singlesCount = useMemo(
     () =>
@@ -130,30 +116,65 @@ export function LeaderboardPage() {
     }
   }, [singlesCount, doublesCount]);
 
-  const rows = useMemo(() => {
-    const base = computeLeaderboard(scopedMatches, sportFilter, {
+  const allRankedRows = useMemo(() => {
+    return computeLeaderboard(scopedMatches, sportFilter, {
       formatFilter,
       guestLinks,
       guestNames,
       userNames,
+      meetDateById,
+      meetStartsAtMsById,
+      sortBy,
+      qualifyMinMatches: QUALIFIED_MIN_MATCHES,
     });
-    const term = playerSearch.trim().toLowerCase();
-    if (!term) return base;
-    return base.filter((row) => row.displayName.toLowerCase().includes(term));
   }, [
     scopedMatches,
     sportFilter,
     formatFilter,
-    playerSearch,
     guestLinks,
     guestNames,
     userNames,
+    meetDateById,
+    meetStartsAtMsById,
+    sortBy,
   ]);
+
+  const qualifiedCount = useMemo(
+    () =>
+      allRankedRows.filter((row) => row.mp >= QUALIFIED_MIN_MATCHES).length,
+    [allRankedRows]
+  );
+
+  const baseRows = useMemo(() => {
+    if (!qualifiedOnly) return allRankedRows;
+    return allRankedRows.filter((row) => row.mp >= QUALIFIED_MIN_MATCHES);
+  }, [allRankedRows, qualifiedOnly]);
+
+  const rows = useMemo(() => {
+    const term = playerSearch.trim().toLowerCase();
+    if (!term) return baseRows;
+    return baseRows.filter((row) =>
+      row.displayName.toLowerCase().includes(term)
+    );
+  }, [baseRows, playerSearch]);
+
+  const myStanding = useMemo(() => {
+    if (!profile?.uid) return null;
+    const idx = baseRows.findIndex((r) => r.playerId === profile.uid);
+    if (idx === -1) return null;
+    return { row: baseRows[idx], rank: idx + 1 };
+  }, [baseRows, profile?.uid]);
+
+  const showPodium = !playerSearch.trim() && rows.length >= 3;
+  const tableRows = showPodium ? rows.slice(3) : rows;
+  const tableStartRank = showPodium ? 4 : 1;
 
   const completedCount =
     formatFilter === 'singles' ? singlesCount : doublesCount;
   const seasonLabel =
     selectedSeason === 'all' ? 'All-Time' : `Season ${selectedSeason}`;
+  const activeSortLabel =
+    SORT_OPTIONS.find((opt) => opt.key === sortBy)?.label ?? 'Win %';
 
   return (
     <div className="mx-auto max-w-lg space-y-3 px-4 pb-24 pt-4">
@@ -165,77 +186,29 @@ export function LeaderboardPage() {
           <h1 className="text-xl font-black tracking-tight text-slate-900 dark:text-slate-100">
             Leaderboard
           </h1>
-          <select
-            aria-label="Season filter"
-            value={selectedSeason === 'all' ? 'all' : String(selectedSeason)}
-            onChange={(e) =>
-              setSelectedSeason(
-                e.target.value === 'all' ? 'all' : Number(e.target.value)
-              )
-            }
-            className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-700 focus:outline-none dark:border-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300"
-          >
-            {availableSeasons.map((yr) => (
-              <option key={yr} value={yr}>
-                {yr}
-              </option>
-            ))}
-            <option value="all">All-Time</option>
-          </select>
         </div>
 
-        {/* Overall vs Meet Scope Toggle */}
-        <div className="inline-flex shrink-0 rounded-xl bg-slate-200/70 p-0.5 dark:bg-slate-800">
-          <button
-            type="button"
-            onClick={() => setScope('overall')}
-            className={`min-h-[32px] rounded-lg px-2.5 text-[11px] font-bold transition ${
-              scope === 'overall'
-                ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
-                : 'text-slate-600 dark:text-slate-400'
-            }`}
-          >
-            Overall
-          </button>
-          <button
-            type="button"
-            onClick={() => setScope('meet')}
-            className={`min-h-[32px] rounded-lg px-2.5 text-[11px] font-bold transition ${
-              scope === 'meet'
-                ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
-                : 'text-slate-600 dark:text-slate-400'
-            }`}
-          >
-            By Meet
-          </button>
-        </div>
+        <select
+          aria-label="Season filter"
+          value={selectedSeason === 'all' ? 'all' : String(selectedSeason)}
+          onChange={(e) =>
+            setSelectedSeason(
+              e.target.value === 'all' ? 'all' : Number(e.target.value)
+            )
+          }
+          className="shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-700 focus:outline-none dark:border-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300"
+        >
+          {availableSeasons.map((yr) => (
+            <option key={yr} value={yr}>
+              {yr}
+            </option>
+          ))}
+          <option value="all">All-Time</option>
+        </select>
       </header>
 
       {/* Streamlined Controls Card */}
       <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-white p-3 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-        {scope === 'meet' && (
-          <select
-            aria-label="Select Meet"
-            value={selectedMeetId}
-            onChange={(e) => setSelectedMeetId(e.target.value)}
-            className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-          >
-            {sportSeasonMeets.length === 0 ? (
-              <option value="">
-                No {SPORT_META[sportFilter].label}{' '}
-                {selectedSeason === 'all' ? '' : `${selectedSeason} `}meets
-                available
-              </option>
-            ) : (
-              sportSeasonMeets.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.title} ({m.date})
-                </option>
-              ))
-            )}
-          </select>
-        )}
-
         {/* Sport Pills */}
         <div className="flex gap-1.5 overflow-x-auto">
           {SPORTS.map((s) => {
@@ -261,7 +234,7 @@ export function LeaderboardPage() {
           })}
         </div>
 
-        {/* Singles (1v1) vs Doubles (2v2) + Search */}
+        {/* Singles (1v1) vs Doubles (2v2) */}
         <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800">
           <button
             type="button"
@@ -303,14 +276,84 @@ export function LeaderboardPage() {
             className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 text-xs font-medium text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-900 dark:focus:ring-emerald-900/60"
           />
         </div>
+
+        {/* Sort & Qualification Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+          <div
+            className="inline-flex items-center gap-1"
+            role="group"
+            aria-label="Sort leaderboard"
+          >
+            {SORT_OPTIONS.map((opt) => {
+              const active = sortBy === opt.key;
+              return (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => setSortBy(opt.key)}
+                  className={`rounded-lg px-2 py-1 text-[11px] font-bold transition ${
+                    active
+                      ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setQualifiedOnly((prev) => !prev)}
+            aria-pressed={qualifiedOnly}
+            title="Show only players with at least 3 matches"
+            className={`rounded-lg border px-2 py-1 text-[11px] font-bold transition ${
+              qualifiedOnly
+                ? 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300'
+                : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
+            }`}
+          >
+            {QUALIFIED_MIN_MATCHES}+ MP ({qualifiedCount})
+          </button>
+        </div>
       </div>
+
+      {/* Personal Standing Quick-Card */}
+      {!loading && myStanding && !playerSearch.trim() && (
+        <button
+          type="button"
+          onClick={() => setSelectedPlayer(myStanding)}
+          className="flex w-full items-center justify-between gap-2 rounded-2xl border border-emerald-200/80 bg-emerald-50/70 px-3.5 py-2.5 text-left transition hover:bg-emerald-50 dark:border-emerald-900/70 dark:bg-emerald-950/30 dark:hover:bg-emerald-950/50"
+        >
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-xs font-black text-white">
+              #{myStanding.rank}
+            </span>
+            <div className="min-w-0">
+              <div className="truncate text-xs font-extrabold text-slate-900 dark:text-slate-100">
+                Your Standing · {myStanding.row.displayName}
+              </div>
+              <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                {myStanding.row.winRate.toFixed(0)}% Win ·{' '}
+                {myStanding.row.wins}W-{myStanding.row.losses}L ·{' '}
+                {myStanding.row.diff > 0
+                  ? `+${myStanding.row.diff}`
+                  : myStanding.row.diff}{' '}
+                Diff
+              </div>
+            </div>
+          </div>
+          <ChevronRight className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+        </button>
+      )}
 
       <div className="flex items-center justify-between px-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
         <span>
           {rows.length} {rows.length === 1 ? 'player' : 'players'} ·{' '}
           {completedCount} {completedCount === 1 ? 'match' : 'matches'}
         </span>
-        <span>Win % → Wins → Diff · Tap row</span>
+        <span>Sorted by {activeSortLabel} · Tap player</span>
       </div>
 
       {error && (
@@ -322,19 +365,42 @@ export function LeaderboardPage() {
       {loading ? (
         <div className="h-48 animate-pulse rounded-2xl bg-white dark:bg-slate-900" />
       ) : (
-        <LeaderboardTable
-          rows={rows}
-          showSportBadge={false}
-          onSelectPlayer={(row) => setSelectedPlayer(row)}
-          emptyMessage={`No completed ${SPORT_META[sportFilter].label} ${
-            formatFilter === 'singles' ? 'Singles (1v1)' : 'Doubles (2v2)'
-          } matches in ${seasonLabel} yet.`}
-        />
+        <>
+          {showPodium && (
+            <LeaderboardPodium
+              topThree={rows.slice(0, 3)}
+              currentUserId={profile?.uid}
+              onSelectPlayer={(row, rank) => setSelectedPlayer({ row, rank })}
+            />
+          )}
+
+          {(tableRows.length > 0 || !showPodium) && (
+            <LeaderboardTable
+              rows={tableRows}
+              showSportBadge={false}
+              startRank={tableStartRank}
+              currentUserId={profile?.uid}
+              qualifyMinMatches={QUALIFIED_MIN_MATCHES}
+              onSelectPlayer={(row, rank) => setSelectedPlayer({ row, rank })}
+              emptyMessage={
+                qualifiedOnly && allRankedRows.length > 0
+                  ? `No players with ${QUALIFIED_MIN_MATCHES}+ matches yet.`
+                  : `No completed ${SPORT_META[sportFilter].label} ${
+                      formatFilter === 'singles'
+                        ? 'Singles (1v1)'
+                        : 'Doubles (2v2)'
+                    } matches in ${seasonLabel} yet.`
+              }
+            />
+          )}
+        </>
       )}
 
       {selectedPlayer && (
         <PlayerStatsModal
-          row={selectedPlayer}
+          row={selectedPlayer.row}
+          rank={selectedPlayer.rank}
+          currentUserId={profile?.uid}
           matches={scopedMatches}
           sportFilter={sportFilter}
           formatFilter={formatFilter}

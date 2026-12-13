@@ -432,4 +432,108 @@ describe('computeLeaderboard', () => {
       'm-morning-r2',
     ]);
   });
+
+  it('computes chronological form, streaks, meetsPlayed, avgDiff, qualification order, and sort modes', () => {
+    const meetStartsAtMsById = new Map<string, number>([
+      ['meet-1', Date.parse('2026-12-01T18:00:00+07:00')],
+      ['meet-2', Date.parse('2026-12-05T18:00:00+07:00')],
+    ]);
+
+    // p1: W, W, L, W, W, W across 2 meets (6 matches, 5W-1L, best 3W, current 3W, last 5 = [W, L, W, W, W])
+    const m1 = makeMatch('m1', 'padel', ['p1'], ['p2'], 6, 2, 'A');
+    m1.meetId = 'meet-1';
+    m1.round = 1;
+    const m2 = makeMatch('m2', 'padel', ['p1'], ['p2'], 6, 4, 'A');
+    m2.meetId = 'meet-1';
+    m2.round = 2;
+    const m3 = makeMatch('m3', 'padel', ['p1'], ['p2'], 3, 6, 'B');
+    m3.meetId = 'meet-1';
+    m3.round = 3;
+    const m4 = makeMatch('m4', 'padel', ['p1'], ['p2'], 6, 1, 'A');
+    m4.meetId = 'meet-2';
+    m4.round = 1;
+    const m5 = makeMatch('m5', 'padel', ['p1'], ['p2'], 6, 3, 'A');
+    m5.meetId = 'meet-2';
+    m5.round = 2;
+    const m6 = makeMatch('m6', 'padel', ['p1'], ['p2'], 6, 2, 'A');
+    m6.meetId = 'meet-2';
+    m6.round = 3;
+
+    // p3: 1W-0L (100%, < 3 MP provisional)
+    const m7 = makeMatch('m7', 'padel', ['p3'], ['p4'], 6, 0, 'A');
+    m7.meetId = 'meet-2';
+    m7.round = 4;
+
+    const allMatches = [m6, m3, m1, m7, m5, m2, m4];
+
+    const qualifiedFirst = computeLeaderboard(allMatches, 'padel', {
+      meetStartsAtMsById,
+      qualifyMinMatches: 3,
+      sortBy: 'winRate',
+    });
+
+    // p1 (83.3%, 6 MP) and p2 (16.7%, 6 MP) rank ahead of p3 (100%, 1 MP) and p4 (0%, 1 MP)
+    expect(qualifiedFirst.map((r) => r.playerId)).toEqual(['p1', 'p2', 'p3', 'p4']);
+    const p1 = qualifiedFirst[0];
+    expect(p1.recentForm).toEqual(['W', 'L', 'W', 'W', 'W']);
+    expect(p1.currentStreak).toEqual({ type: 'W', count: 3 });
+    expect(p1.bestWinStreak).toBe(3);
+    expect(p1.meetsPlayed).toBe(2);
+    expect(p1.avgDiff).toBe(2.5); // (4 + 2 - 3 + 5 + 3 + 4) / 6 = 15 / 6 = 2.5
+
+    const byDiff = computeLeaderboard(allMatches, 'padel', {
+      meetStartsAtMsById,
+      qualifyMinMatches: 3,
+      sortBy: 'diff',
+    });
+    expect(byDiff[0].playerId).toBe('p1');
+  });
+
+  it('aggregates tennis CourtSight telemetry in computePlayerDetailStats', () => {
+    const m1 = makeMatch('t1', 'tennis', ['u1'], ['u2'], 6, 3, 'A');
+    m1.courtStatsSummary = {
+      source: 'courtsight',
+      schemaVersion: 1,
+      importedAt: 1000,
+      importedBy: 'admin',
+      nearSideTeam: 'A',
+      hasPlayerCoverageGrid: true,
+      hasHeatmapImage: true,
+      bounceCount: 40,
+      hitCount: 80,
+      inPercentage: 82.0,
+      maxShotSpeedKmh: 168,
+      totalRallies: 18,
+    };
+    const m2 = makeMatch('t2', 'tennis', ['u1'], ['u3'], 6, 4, 'A');
+    m2.courtStatsSummary = {
+      source: 'courtsight',
+      schemaVersion: 1,
+      importedAt: 2000,
+      importedBy: 'admin',
+      nearSideTeam: 'A',
+      hasPlayerCoverageGrid: true,
+      hasHeatmapImage: true,
+      bounceCount: 50,
+      hitCount: 100,
+      inPercentage: 86.0,
+      maxShotSpeedKmh: 182,
+      totalRallies: 22,
+    };
+    const m3 = makeMatch('t3', 'tennis', ['u1'], ['u4'], 4, 6, 'B');
+
+    const rows = computeLeaderboard([m1, m2, m3], 'tennis');
+    const u1Row = rows.find((r) => r.playerId === 'u1');
+    expect(u1Row?.hasCourtStats).toBe(true);
+
+    const detail = computePlayerDetailStats('u1', [m1, m2, m3], {
+      sportFilter: 'tennis',
+    });
+    expect(detail.courtTelemetry.trackedMatches).toBe(2);
+    expect(detail.courtTelemetry.maxShotSpeedKmh).toBe(182);
+    expect(detail.courtTelemetry.avgInPercentage).toBe(84);
+    expect(detail.courtTelemetry.totalRallies).toBe(40);
+    expect(detail.courtTelemetry.totalHits).toBe(180);
+    expect(detail.courtTelemetry.trackedMatchList.map((m) => m.matchId)).toHaveLength(2);
+  });
 });

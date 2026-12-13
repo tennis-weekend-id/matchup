@@ -360,6 +360,15 @@ export interface Match {
   updatedAt: number;
 }
 
+export type LeaderboardOutcome = 'W' | 'L' | 'D';
+
+export interface LeaderboardStreak {
+  type: LeaderboardOutcome;
+  count: number;
+}
+
+export type LeaderboardSortKey = 'winRate' | 'wins' | 'diff' | 'mp';
+
 export interface LeaderboardRow {
   playerId: string;
   displayName: string;
@@ -374,6 +383,12 @@ export interface LeaderboardRow {
   scoreAgainst: number;
   diff: number;
   winRate: number;
+  recentForm?: LeaderboardOutcome[];
+  currentStreak?: LeaderboardStreak | null;
+  bestWinStreak?: number;
+  meetsPlayed?: number;
+  avgDiff?: number;
+  hasCourtStats?: boolean;
 }
 
 export interface CloneMeetTemplate {

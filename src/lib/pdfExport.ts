@@ -1,6 +1,15 @@
+import {
+  DEFAULT_HEATMAP_BOUNDS,
+  computeEventDensityGrid,
+  getSideTeamLabel,
+  intensityToInfernoRgba,
+} from './courtHeatmapMath';
+import { ITF_COURT } from './courtSightSchema';
 import { resolveLeaderboardIdentity } from './guestIdentity';
 import { computeLeaderboard, getMatchFormat } from './leaderboard';
+import { getMatchCourtSightAnalytics } from './matchAnalyticsService';
 import { splitRoster } from './meetService';
+import { getMeetStartsAtMs } from './meetStatus';
 import {
   SPORT_META,
   formatScoreSummary,
@@ -9,6 +18,7 @@ import {
   getScoringPreset,
 } from './sports';
 import type {
+  CourtSightMatchAnalytics,
   GuestLinkTarget,
   LeaderboardRow,
   Match,
@@ -33,15 +43,24 @@ interface RgbColor {
 
 const COLORS = {
   slate900: { r: 15, g: 23, b: 42 },
+  slate800: { r: 30, g: 41, b: 59 },
   slate700: { r: 51, g: 65, b: 85 },
   slate500: { r: 100, g: 116, b: 139 },
+  slate300: { r: 203, g: 213, b: 225 },
   slate200: { r: 226, g: 232, b: 240 },
   slate100: { r: 241, g: 245, b: 249 },
   slate50: { r: 248, g: 250, b: 252 },
   emerald700: { r: 4, g: 120, b: 87 },
   emerald600: { r: 5, g: 150, b: 105 },
+  emerald500: { r: 34, g: 197, b: 94 },
   emerald50: { r: 236, g: 253, b: 245 },
+  amber700: { r: 180, g: 83, b: 9 },
+  amber500: { r: 245, g: 158, b: 11 },
+  amber100: { r: 254, g: 243, b: 199 },
+  amber50: { r: 255, g: 251, b: 235 },
   rose600: { r: 225, g: 29, b: 72 },
+  rose500: { r: 239, g: 68, b: 68 },
+  sky400: { r: 56, g: 189, b: 248 },
   white: { r: 255, g: 255, b: 255 },
 } as const;
 
@@ -175,6 +194,33 @@ class PdfPageBuilder {
     );
   }
 
+  drawCircle(
+    cx: number,
+    cy: number,
+    radius: number,
+    options: { fill?: RgbColor; stroke?: RgbColor; lineWidth?: number }
+  ) {
+    const k = 0.5522847498 * radius;
+    const cmds = this.cmds();
+    cmds.push('q');
+    if (options.fill) cmds.push(rgbFill(options.fill));
+    if (options.stroke) {
+      cmds.push(rgbStroke(options.stroke));
+      cmds.push(`${options.lineWidth ?? 0.5} w`);
+    }
+    cmds.push(
+      `${(cx + radius).toFixed(2)} ${cy.toFixed(2)} m`,
+      `${(cx + radius).toFixed(2)} ${(cy + k).toFixed(2)} ${(cx + k).toFixed(2)} ${(cy + radius).toFixed(2)} ${cx.toFixed(2)} ${(cy + radius).toFixed(2)} c`,
+      `${(cx - k).toFixed(2)} ${(cy + radius).toFixed(2)} ${(cx - radius).toFixed(2)} ${(cy + k).toFixed(2)} ${(cx - radius).toFixed(2)} ${cy.toFixed(2)} c`,
+      `${(cx - radius).toFixed(2)} ${(cy - k).toFixed(2)} ${(cx - k).toFixed(2)} ${(cy - radius).toFixed(2)} ${cx.toFixed(2)} ${(cy - radius).toFixed(2)} c`,
+      `${(cx + k).toFixed(2)} ${(cy - radius).toFixed(2)} ${(cx + radius).toFixed(2)} ${(cy - k).toFixed(2)} ${(cx + radius).toFixed(2)} ${cy.toFixed(2)} c`
+    );
+    if (options.fill && options.stroke) cmds.push('B');
+    else if (options.fill) cmds.push('f');
+    else if (options.stroke) cmds.push('S');
+    cmds.push('Q');
+  }
+
   drawText(
     text: string,
     x: number,
@@ -300,6 +346,7 @@ export interface BuildMeetPdfParams {
   guestLinks?: ReadonlyMap<string, GuestLinkTarget>;
   guestNames?: ReadonlyMap<string, string>;
   userNames?: ReadonlyMap<string, string>;
+  analyticsByMatchId?: ReadonlyMap<string, CourtSightMatchAnalytics>;
   exportedAt?: Date;
 }
 
@@ -327,6 +374,18 @@ function sortCompletedMatchesForReport(matches: Match[]): Match[] {
     });
 }
 
+function blendRgbaOverBackground(
+  rgba: [number, number, number, number],
+  bg: RgbColor
+): RgbColor {
+  const alpha = Math.min(1, Math.max(0, rgba[3] / 255));
+  return {
+    r: Math.round(bg.r * (1 - alpha) + rgba[0] * alpha),
+    g: Math.round(bg.g * (1 - alpha) + rgba[1] * alpha),
+    b: Math.round(bg.b * (1 - alpha) + rgba[2] * alpha),
+  };
+}
+
 function drawStandingsSection(
   builder: PdfPageBuilder,
   title: string,
@@ -350,49 +409,61 @@ function drawStandingsSection(
       stroke: COLORS.slate200,
     });
     const textY = headerBottom + 6;
-    builder.drawText('#', MARGIN_X + 10, textY, {
+    builder.drawText('#', MARGIN_X + 8, textY, {
       font: 'F2',
-      size: 8.5,
+      size: 8,
       color: COLORS.slate700,
     });
-    builder.drawText('PLAYER', MARGIN_X + 32, textY, {
+    builder.drawText('PLAYER', MARGIN_X + 26, textY, {
       font: 'F2',
-      size: 8.5,
+      size: 8,
       color: COLORS.slate700,
     });
-    builder.drawText('MP', MARGIN_X + 278, textY, {
+    builder.drawText('MP', MARGIN_X + 216, textY, {
       font: 'F2',
-      size: 8.5,
-      color: COLORS.slate700,
-      align: 'right',
-    });
-    builder.drawText('W', MARGIN_X + 318, textY, {
-      font: 'F2',
-      size: 8.5,
+      size: 8,
       color: COLORS.slate700,
       align: 'right',
     });
-    builder.drawText('L', MARGIN_X + 356, textY, {
+    builder.drawText('W-L', MARGIN_X + 258, textY, {
       font: 'F2',
-      size: 8.5,
+      size: 8,
       color: COLORS.slate700,
       align: 'right',
     });
-    builder.drawText('PTS', MARGIN_X + 412, textY, {
+    builder.drawText('PTS', MARGIN_X + 306, textY, {
       font: 'F2',
-      size: 8.5,
+      size: 8,
       color: COLORS.slate700,
       align: 'right',
     });
-    builder.drawText('+/-', MARGIN_X + 458, textY, {
+    builder.drawText('+/-', MARGIN_X + 344, textY, {
       font: 'F2',
-      size: 8.5,
+      size: 8,
       color: COLORS.slate700,
       align: 'right',
     });
-    builder.drawText('WIN%', MARGIN_X + CONTENT_WIDTH - 10, textY, {
+    builder.drawText('AVG', MARGIN_X + 382, textY, {
       font: 'F2',
-      size: 8.5,
+      size: 8,
+      color: COLORS.slate700,
+      align: 'right',
+    });
+    builder.drawText('STK', MARGIN_X + 418, textY, {
+      font: 'F2',
+      size: 8,
+      color: COLORS.slate700,
+      align: 'right',
+    });
+    builder.drawText('FORM', MARGIN_X + 470, textY, {
+      font: 'F2',
+      size: 8,
+      color: COLORS.slate700,
+      align: 'right',
+    });
+    builder.drawText('WIN%', MARGIN_X + CONTENT_WIDTH - 8, textY, {
+      font: 'F2',
+      size: 8,
       color: COLORS.slate700,
       align: 'right',
     });
@@ -425,53 +496,55 @@ function drawStandingsSection(
     const playerLabel = row.isWalkInGuest
       ? `${row.displayName} (Guest)`
       : row.displayName;
+    const avgDiff = row.avgDiff ?? (row.mp > 0 ? Number((row.diff / row.mp).toFixed(1)) : 0);
+    const streakText = row.currentStreak
+      ? `${row.currentStreak.count}${row.currentStreak.type}`
+      : '-';
+    const formText =
+      row.recentForm && row.recentForm.length > 0
+        ? row.recentForm.join('')
+        : '-';
 
-    builder.drawText(String(index + 1), MARGIN_X + 10, textY, {
+    builder.drawText(String(index + 1), MARGIN_X + 8, textY, {
       font: 'F2',
-      size: 9,
+      size: 8.5,
       color: COLORS.slate700,
     });
-    builder.drawText(truncateText(playerLabel, 34), MARGIN_X + 32, textY, {
+    builder.drawText(truncateText(playerLabel, 24), MARGIN_X + 26, textY, {
       font: index < 3 ? 'F2' : 'F1',
-      size: 9,
+      size: 8.5,
       color: COLORS.slate900,
     });
-    builder.drawText(String(row.mp), MARGIN_X + 278, textY, {
+    builder.drawText(String(row.mp), MARGIN_X + 216, textY, {
       font: 'F1',
-      size: 9,
+      size: 8.5,
       color: COLORS.slate700,
       align: 'right',
     });
-    builder.drawText(String(row.wins), MARGIN_X + 318, textY, {
+    builder.drawText(`${row.wins}-${row.losses}`, MARGIN_X + 258, textY, {
       font: 'F2',
-      size: 9,
+      size: 8.5,
       color: COLORS.emerald700,
-      align: 'right',
-    });
-    builder.drawText(String(row.losses), MARGIN_X + 356, textY, {
-      font: 'F1',
-      size: 9,
-      color: COLORS.rose600,
       align: 'right',
     });
     builder.drawText(
       `${row.scoreFor}-${row.scoreAgainst}`,
-      MARGIN_X + 412,
+      MARGIN_X + 306,
       textY,
       {
         font: 'F1',
-        size: 8.5,
+        size: 8,
         color: COLORS.slate700,
         align: 'right',
       }
     );
     builder.drawText(
       row.diff > 0 ? `+${row.diff}` : String(row.diff),
-      MARGIN_X + 458,
+      MARGIN_X + 344,
       textY,
       {
         font: 'F2',
-        size: 9,
+        size: 8.5,
         color:
           row.diff > 0
             ? COLORS.emerald700
@@ -482,12 +555,38 @@ function drawStandingsSection(
       }
     );
     builder.drawText(
+      avgDiff > 0 ? `+${avgDiff.toFixed(1)}` : avgDiff.toFixed(1),
+      MARGIN_X + 382,
+      textY,
+      {
+        font: 'F1',
+        size: 8,
+        color: COLORS.slate700,
+        align: 'right',
+      }
+    );
+    builder.drawText(streakText, MARGIN_X + 418, textY, {
+      font: row.currentStreak?.type === 'W' && row.currentStreak.count >= 2 ? 'F2' : 'F1',
+      size: 8,
+      color:
+        row.currentStreak?.type === 'W' && row.currentStreak.count >= 2
+          ? COLORS.amber700
+          : COLORS.slate500,
+      align: 'right',
+    });
+    builder.drawText(formText, MARGIN_X + 470, textY, {
+      font: 'F1',
+      size: 8,
+      color: COLORS.slate700,
+      align: 'right',
+    });
+    builder.drawText(
       `${row.winRate.toFixed(0)}%`,
-      MARGIN_X + CONTENT_WIDTH - 10,
+      MARGIN_X + CONTENT_WIDTH - 8,
       textY,
       {
         font: 'F2',
-        size: 9,
+        size: 8.5,
         color: COLORS.slate900,
         align: 'right',
       }
@@ -496,7 +595,616 @@ function drawStandingsSection(
     builder.y = rowBottom;
   });
 
-  builder.y -= 16;
+  builder.y -= 14;
+}
+
+function drawProHighlightsSection(
+  builder: PdfPageBuilder,
+  allRows: LeaderboardRow[],
+  completedMatches: Match[],
+  analyticsByMatchId: ReadonlyMap<string, CourtSightMatchAnalytics> | undefined,
+  continuationHeader: () => void
+) {
+  if (allRows.length === 0) return;
+
+  const winLeader = allRows[0];
+  const diffLeader = [...allRows].sort(
+    (a, b) => b.diff - a.diff || b.winRate - a.winRate
+  )[0];
+  const streakLeader = [...allRows].sort(
+    (a, b) =>
+      (b.bestWinStreak ?? 0) - (a.bestWinStreak ?? 0) ||
+      b.wins - a.wins
+  )[0];
+
+  const trackedSummaries = completedMatches
+    .map((m) => m.courtStatsSummary)
+    .filter((s): s is NonNullable<typeof s> => Boolean(s));
+  const trackedDocs = completedMatches
+    .map((m) => analyticsByMatchId?.get(m.id))
+    .filter((d): d is CourtSightMatchAnalytics => Boolean(d));
+
+  const hasCourtTelemetry = trackedSummaries.length > 0 || trackedDocs.length > 0;
+
+  builder.ensureSpace(74, continuationHeader);
+  builder.drawText('Pro Player Statistics Highlights', MARGIN_X, builder.y, {
+    font: 'F2',
+    size: 11,
+    color: COLORS.slate900,
+  });
+  builder.y -= 12;
+
+  const boxHeight = 46;
+  const gap = 8;
+  const cardW = (CONTENT_WIDTH - gap * 2) / 3;
+  const boxBottom = builder.y - boxHeight;
+
+  const drawHighlightCard = (
+    idx: number,
+    label: string,
+    headline: string,
+    subline: string,
+    accent: RgbColor
+  ) => {
+    const x = MARGIN_X + idx * (cardW + gap);
+    builder.drawRect(x, boxBottom, cardW, boxHeight, {
+      fill: COLORS.slate50,
+      stroke: COLORS.slate200,
+      lineWidth: 0.6,
+    });
+    builder.drawRect(x, boxBottom, 3.5, boxHeight, { fill: accent });
+    builder.drawText(label, x + 10, boxBottom + 33, {
+      font: 'F2',
+      size: 7.5,
+      color: COLORS.slate500,
+    });
+    builder.drawText(truncateText(headline, 24), x + 10, boxBottom + 20, {
+      font: 'F2',
+      size: 9.5,
+      color: COLORS.slate900,
+    });
+    builder.drawText(truncateText(subline, 28), x + 10, boxBottom + 8, {
+      font: 'F1',
+      size: 8,
+      color: COLORS.slate700,
+    });
+  };
+
+  drawHighlightCard(
+    0,
+    'TOP STANDING',
+    winLeader.displayName,
+    `${winLeader.winRate.toFixed(0)}% Win (${winLeader.wins}W-${winLeader.losses}L) · ${winLeader.scoreFor} PF`,
+    COLORS.emerald600
+  );
+
+  const diffAvg =
+    diffLeader.avgDiff ??
+    (diffLeader.mp > 0 ? Number((diffLeader.diff / diffLeader.mp).toFixed(1)) : 0);
+  drawHighlightCard(
+    1,
+    'SCORING MARGIN LEADER',
+    diffLeader.displayName,
+    `Net ${diffLeader.diff > 0 ? '+' : ''}${diffLeader.diff} (${diffAvg > 0 ? '+' : ''}${diffAvg.toFixed(1)}/match)`,
+    COLORS.slate900
+  );
+
+  if (hasCourtTelemetry) {
+    const peakSpeed = Math.max(
+      0,
+      ...trackedDocs.map((d) => d.maxShotSpeedKmh),
+      ...trackedSummaries.map((s) => s.maxShotSpeedKmh)
+    );
+    const inPcts =
+      trackedDocs.length > 0
+        ? trackedDocs.map((d) => d.inPercentage)
+        : trackedSummaries.map((s) => s.inPercentage);
+    const avgIn =
+      inPcts.length > 0
+        ? inPcts.reduce((sum, v) => sum + v, 0) / inPcts.length
+        : 0;
+    const totalRallies =
+      trackedDocs.length > 0
+        ? trackedDocs.reduce((sum, d) => sum + d.totalRallies, 0)
+        : trackedSummaries.reduce((sum, s) => sum + s.totalRallies, 0);
+    const count = Math.max(trackedDocs.length, trackedSummaries.length);
+
+    drawHighlightCard(
+      2,
+      'COURTSIGHT PRO PEAK',
+      `${peakSpeed.toFixed(0)} km/h Max Shot`,
+      `${avgIn.toFixed(1)}% In · ${totalRallies} rallies (${count} tracked)`,
+      COLORS.amber500
+    );
+  } else {
+    drawHighlightCard(
+      2,
+      'BEST WIN STREAK',
+      streakLeader.displayName,
+      `Best ${streakLeader.bestWinStreak ?? 0}W · Current ${
+        streakLeader.currentStreak
+          ? `${streakLeader.currentStreak.count}${streakLeader.currentStreak.type}`
+          : '-'
+      }`,
+      COLORS.amber500
+    );
+  }
+
+  builder.y = boxBottom - 16;
+}
+
+function drawPdfCourtHeatmap(
+  builder: PdfPageBuilder,
+  analytics: CourtSightMatchAnalytics,
+  teamANames: readonly string[],
+  teamBNames: readonly string[],
+  boxX: number,
+  boxBottomY: number,
+  boxW: number,
+  boxH: number
+) {
+  const bounds = analytics.heatmaps?.bounds ?? DEFAULT_HEATMAP_BOUNDS;
+  const gridCols = analytics.heatmaps?.gridCols ?? ITF_COURT.defaultGridCols;
+  const gridRows = analytics.heatmaps?.gridRows ?? ITF_COURT.defaultGridRows;
+  const totalWidth = Math.max(1e-6, bounds.xMax - bounds.xMin);
+  const totalHeight = Math.max(1e-6, bounds.yMax - bounds.yMin);
+
+  const farInfo = getSideTeamLabel(
+    'far',
+    analytics.nearSideTeam,
+    teamANames,
+    teamBNames
+  );
+  const nearInfo = getSideTeamLabel(
+    'near',
+    analytics.nearSideTeam,
+    teamANames,
+    teamBNames
+  );
+
+  // FAR label above court
+  builder.drawText(
+    truncateText(`FAR (${farInfo.team}): ${farInfo.label}`, 28),
+    boxX + boxW / 2,
+    boxBottomY + boxH + 4,
+    { font: 'F2', size: 6.5, color: COLORS.slate700, align: 'center' }
+  );
+
+  // Dark court background
+  builder.drawRect(boxX, boxBottomY, boxW, boxH, {
+    fill: COLORS.slate900,
+    stroke: COLORS.slate700,
+    lineWidth: 0.75,
+  });
+
+  // Heatmap density cells (player coverage preferred, else bounce/hit density)
+  const densityGrid =
+    analytics.heatmaps?.playerCoverage?.all ??
+    (analytics.courtPoints.length > 0
+      ? computeEventDensityGrid(
+          analytics.courtPoints,
+          bounds,
+          gridCols,
+          gridRows,
+          1.65
+        )
+      : null);
+
+  if (densityGrid && densityGrid.length === gridCols * gridRows) {
+    const cellW = boxW / gridCols;
+    const cellH = boxH / gridRows;
+    for (let r = 0; r < gridRows; r += 1) {
+      const cellBottom = boxBottomY + boxH - (r + 1) * cellH;
+      for (let c = 0; c < gridCols; c += 1) {
+        const val = densityGrid[r * gridCols + c];
+        if (val <= 3) continue;
+        const blended = blendRgbaOverBackground(
+          intensityToInfernoRgba(val),
+          COLORS.slate900
+        );
+        builder.drawRect(boxX + c * cellW, cellBottom, cellW + 0.15, cellH + 0.15, {
+          fill: blended,
+        });
+      }
+    }
+  }
+
+  const mapX = (cx: number) => boxX + ((cx - bounds.xMin) / totalWidth) * boxW;
+  const mapY = (cy: number) =>
+    boxBottomY + boxH - ((cy - bounds.yMin) / totalHeight) * boxH;
+
+  // ITF Tennis Court Lines
+  const leftDoubles = mapX(0);
+  const rightDoubles = mapX(ITF_COURT.widthDoublesM);
+  const leftSingles = mapX(ITF_COURT.alleyWidthM);
+  const rightSingles = mapX(ITF_COURT.widthDoublesM - ITF_COURT.alleyWidthM);
+  const centerX = mapX(ITF_COURT.centerXM);
+  const farBaseline = mapY(0);
+  const nearBaseline = mapY(ITF_COURT.lengthM);
+  const farService = mapY(ITF_COURT.farServiceYM);
+  const nearService = mapY(ITF_COURT.nearServiceYM);
+  const netY = mapY(ITF_COURT.netYM);
+
+  // Outer doubles court rectangle (nearBaseline is lower PDF Y than farBaseline)
+  builder.drawRect(
+    leftDoubles,
+    nearBaseline,
+    rightDoubles - leftDoubles,
+    farBaseline - nearBaseline,
+    { stroke: COLORS.white, lineWidth: 0.7 }
+  );
+  // Singles sidelines
+  builder.drawLine(leftSingles, nearBaseline, leftSingles, farBaseline, COLORS.white, 0.55);
+  builder.drawLine(rightSingles, nearBaseline, rightSingles, farBaseline, COLORS.white, 0.55);
+  // Service lines & center service line
+  builder.drawLine(leftSingles, farService, rightSingles, farService, COLORS.white, 0.55);
+  builder.drawLine(leftSingles, nearService, rightSingles, nearService, COLORS.white, 0.55);
+  builder.drawLine(centerX, nearService, centerX, farService, COLORS.white, 0.55);
+  // Net
+  builder.drawLine(
+    mapX(-0.4),
+    netY,
+    mapX(ITF_COURT.widthDoublesM + 0.4),
+    netY,
+    COLORS.slate200,
+    0.9
+  );
+
+  // Bounce markers (IN green, OUT red, FAULT amber)
+  let renderedBounceCount = 0;
+  for (const pt of analytics.courtPoints) {
+    if (pt.type !== 'BOUNCE') continue;
+    if (
+      pt.x < bounds.xMin ||
+      pt.x > bounds.xMax ||
+      pt.y < bounds.yMin ||
+      pt.y > bounds.yMax
+    ) {
+      continue;
+    }
+    const px = mapX(pt.x);
+    const py = mapY(pt.y);
+    const color =
+      pt.call === 'IN'
+        ? COLORS.emerald500
+        : pt.call === 'FAULT'
+        ? COLORS.amber500
+        : COLORS.rose500;
+    builder.drawCircle(px, py, 1.45, { fill: color, stroke: COLORS.slate900, lineWidth: 0.25 });
+    renderedBounceCount += 1;
+  }
+
+  if (!densityGrid && renderedBounceCount === 0 && analytics.heatmapImageDataUrl) {
+    builder.drawText('PNG Heatmap Imported', boxX + boxW / 2, boxBottomY + boxH / 2 + 4, {
+      font: 'F2',
+      size: 6.5,
+      color: COLORS.slate200,
+      align: 'center',
+    });
+    builder.drawText('(View image in MatchUp)', boxX + boxW / 2, boxBottomY + boxH / 2 - 5, {
+      font: 'F1',
+      size: 6,
+      color: COLORS.slate300,
+      align: 'center',
+    });
+  }
+
+  // NEAR label below court
+  builder.drawText(
+    truncateText(`NEAR (${nearInfo.team}): ${nearInfo.label}`, 28),
+    boxX + boxW / 2,
+    boxBottomY - 9,
+    { font: 'F2', size: 6.5, color: COLORS.emerald700, align: 'center' }
+  );
+}
+
+function drawCourtAnalyticsAndHeatmapsSection(
+  builder: PdfPageBuilder,
+  meet: Meet,
+  completedMatches: Match[],
+  analyticsByMatchId: ReadonlyMap<string, CourtSightMatchAnalytics> | undefined,
+  resolveNames: (ids: string[], names: string[]) => string[],
+  continuationHeader: () => void
+) {
+  if (!analyticsByMatchId || analyticsByMatchId.size === 0) return;
+
+  const trackedMatches = completedMatches
+    .map((match, idx) => ({
+      match,
+      matchIndex: idx,
+      analytics: analyticsByMatchId.get(match.id),
+    }))
+    .filter(
+      (
+        item
+      ): item is {
+        match: Match;
+        matchIndex: number;
+        analytics: CourtSightMatchAnalytics;
+      } => Boolean(item.analytics)
+    );
+
+  if (trackedMatches.length === 0) return;
+
+  builder.ensureSpace(260, continuationHeader);
+  builder.drawText(
+    `Pro Court Analytics & Heatmaps (${trackedMatches.length})`,
+    MARGIN_X,
+    builder.y,
+    { font: 'F2', size: 11, color: COLORS.slate900 }
+  );
+  builder.y -= 14;
+
+  trackedMatches.forEach(({ match, matchIndex, analytics }, cardIdx) => {
+    const cardHeight = 236;
+    if (builder.y - cardHeight < BOTTOM_MARGIN) {
+      builder.newPage(continuationHeader);
+      builder.drawText(
+        `Pro Court Analytics & Heatmaps (${trackedMatches.length}) (cont.)`,
+        MARGIN_X,
+        builder.y,
+        { font: 'F2', size: 11, color: COLORS.slate900 }
+      );
+      builder.y -= 14;
+    }
+
+    const cardBottom = builder.y - cardHeight;
+    builder.drawRect(MARGIN_X, cardBottom, CONTENT_WIDTH, cardHeight, {
+      fill: COLORS.white,
+      stroke: COLORS.slate200,
+      lineWidth: 0.75,
+    });
+
+    const teamANames = resolveNames(
+      match.teamA.playerIds,
+      match.teamA.playerNames
+    );
+    const teamBNames = resolveNames(
+      match.teamB.playerIds,
+      match.teamB.playerNames
+    );
+    const teamAText = teamANames.join(' & ');
+    const teamBText = teamBNames.join(' & ');
+    const scoreSummary = match.score ? formatScoreSummary(match.score) : '-';
+    const courtLabel = getCourtDisplayLabel(
+      meet.sport,
+      match.court,
+      meet.courtBookings
+    );
+
+    // Card header bar
+    const headerBarH = 26;
+    const headerBottom = cardBottom + cardHeight - headerBarH;
+    builder.drawRect(MARGIN_X, headerBottom, CONTENT_WIDTH, headerBarH, {
+      fill: COLORS.slate100,
+      stroke: COLORS.slate200,
+      lineWidth: 0.5,
+    });
+    builder.drawText(
+      truncateText(
+        `M${matchIndex + 1} · R${match.round} · ${courtLabel} · ${teamAText} vs ${teamBText}`,
+        66
+      ),
+      MARGIN_X + 10,
+      headerBottom + 9,
+      { font: 'F2', size: 8.5, color: COLORS.slate900 }
+    );
+    builder.drawText(scoreSummary, PAGE_WIDTH - MARGIN_X - 10, headerBottom + 9, {
+      font: 'F2',
+      size: 9,
+      color: COLORS.emerald700,
+      align: 'right',
+    });
+
+    // Left Column: 2D Court Heatmap
+    const courtW = 112;
+    const courtH = 178;
+    const courtX = MARGIN_X + 14;
+    const courtBottom = cardBottom + 16;
+    drawPdfCourtHeatmap(
+      builder,
+      analytics,
+      teamANames,
+      teamBNames,
+      courtX,
+      courtBottom,
+      courtW,
+      courtH
+    );
+
+    // Right Column: Telemetry KPIs + Team Comparison + Tactical Breakdown
+    const rightX = courtX + courtW + 18;
+    const rightW = MARGIN_X + CONTENT_WIDTH - 10 - rightX;
+
+    // 4 KPI pills
+    const kpiGap = 6;
+    const kpiW = (rightW - kpiGap * 3) / 4;
+    const kpiH = 34;
+    const kpiBottom = headerBottom - 8 - kpiH;
+
+    const kpis: Array<{ label: string; value: string; sub: string }> = [
+      {
+        label: 'RALLIES',
+        value: String(analytics.totalRallies),
+        sub: `avg ${analytics.avgRallyShots.toFixed(1)} shots`,
+      },
+      {
+        label: 'IN-BOUNDS',
+        value: `${analytics.inPercentage.toFixed(1)}%`,
+        sub: `${analytics.bouncesIn}/${analytics.totalBounces}`,
+      },
+      {
+        label: 'SERVE IN',
+        value: `${analytics.serveInPercentage.toFixed(1)}%`,
+        sub: `max ${analytics.maxServeSpeedKmh.toFixed(0)} km/h`,
+      },
+      {
+        label: 'PEAK SHOT',
+        value: `${analytics.maxShotSpeedKmh.toFixed(0)} km/h`,
+        sub: `avg ${analytics.avgShotSpeedKmh.toFixed(0)} km/h`,
+      },
+    ];
+
+    kpis.forEach((kpi, kIdx) => {
+      const kx = rightX + kIdx * (kpiW + kpiGap);
+      builder.drawRect(kx, kpiBottom, kpiW, kpiH, {
+        fill: COLORS.slate50,
+        stroke: COLORS.slate200,
+        lineWidth: 0.5,
+      });
+      builder.drawText(kpi.label, kx + 6, kpiBottom + 24, {
+        font: 'F2',
+        size: 6.5,
+        color: COLORS.slate500,
+      });
+      builder.drawText(kpi.value, kx + 6, kpiBottom + 13, {
+        font: 'F2',
+        size: 8.5,
+        color: COLORS.slate900,
+      });
+      builder.drawText(kpi.sub, kx + 6, kpiBottom + 4, {
+        font: 'F1',
+        size: 6.5,
+        color: COLORS.slate500,
+      });
+    });
+
+    // Team A vs Team B Comparison Table
+    const teamASideKey = analytics.nearSideTeam === 'A' ? 'near' : 'far';
+    const teamBSideKey = analytics.nearSideTeam === 'A' ? 'far' : 'near';
+    const sideA = analytics.sides[teamASideKey];
+    const sideB = analytics.sides[teamBSideKey];
+
+    const compHeaderBottom = kpiBottom - 10 - 16;
+    builder.drawRect(rightX, compHeaderBottom, rightW, 16, {
+      fill: COLORS.slate100,
+      stroke: COLORS.slate200,
+      lineWidth: 0.5,
+    });
+    builder.drawText('METRIC', rightX + 6, compHeaderBottom + 5, {
+      font: 'F2',
+      size: 7,
+      color: COLORS.slate700,
+    });
+    builder.drawText(
+      truncateText(`A: ${teamAText}`, 18),
+      rightX + rightW - 92,
+      compHeaderBottom + 5,
+      { font: 'F2', size: 7, color: COLORS.emerald700, align: 'right' }
+    );
+    builder.drawText(
+      truncateText(`B: ${teamBText}`, 18),
+      rightX + rightW - 6,
+      compHeaderBottom + 5,
+      { font: 'F2', size: 7, color: COLORS.slate900, align: 'right' }
+    );
+
+    const compRows = [
+      {
+        label: 'Distance Run',
+        aVal: `${sideA.distanceRunM.toFixed(1)} m`,
+        bVal: `${sideB.distanceRunM.toFixed(1)} m`,
+      },
+      {
+        label: 'Peak Sprint',
+        aVal: `${sideA.maxSprintKmh.toFixed(1)} km/h`,
+        bVal: `${sideB.maxSprintKmh.toFixed(1)} km/h`,
+      },
+      {
+        label: 'Net Approach',
+        aVal: `${sideA.netApproachPct.toFixed(1)}%`,
+        bVal: `${sideB.netApproachPct.toFixed(1)}%`,
+      },
+      {
+        label: 'Avg Baseline Depth',
+        aVal: `${sideA.avgDepthFromBaselineM.toFixed(2)} m`,
+        bVal: `${sideB.avgDepthFromBaselineM.toFixed(2)} m`,
+      },
+      {
+        label: 'Total Shots',
+        aVal: String(sideA.totalShots),
+        bVal: String(sideB.totalShots),
+      },
+      {
+        label: 'Avg / Max Speed',
+        aVal: `${sideA.avgShotSpeedKmh.toFixed(0)}/${sideA.maxShotSpeedKmh.toFixed(0)} km/h`,
+        bVal: `${sideB.avgShotSpeedKmh.toFixed(0)}/${sideB.maxShotSpeedKmh.toFixed(0)} km/h`,
+      },
+    ];
+
+    let curY = compHeaderBottom;
+    compRows.forEach((row, rIdx) => {
+      const rH = 16;
+      const rBottom = curY - rH;
+      builder.drawRect(rightX, rBottom, rightW, rH, {
+        fill: rIdx % 2 === 1 ? COLORS.slate50 : COLORS.white,
+        stroke: COLORS.slate200,
+        lineWidth: 0.4,
+      });
+      builder.drawText(row.label, rightX + 6, rBottom + 5, {
+        font: 'F1',
+        size: 7.5,
+        color: COLORS.slate700,
+      });
+      builder.drawText(row.aVal, rightX + rightW - 92, rBottom + 5, {
+        font: 'F2',
+        size: 7.5,
+        color: COLORS.slate900,
+        align: 'right',
+      });
+      builder.drawText(row.bVal, rightX + rightW - 6, rBottom + 5, {
+        font: 'F2',
+        size: 7.5,
+        color: COLORS.slate900,
+        align: 'right',
+      });
+      curY = rBottom;
+    });
+
+    // Tactical / Stroke Summary line at bottom right
+    const topStrokes = Object.entries(analytics.strokeBreakdown)
+      .filter(([, count]) => count > 0)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([stroke, count]) => `${stroke}: ${count}`)
+      .join(' · ');
+
+    const tacticalParts: string[] = [];
+    if (topStrokes) tacticalParts.push(`Strokes: ${topStrokes}`);
+    if (analytics.tactical) {
+      const bz = analytics.tactical.bounceZones;
+      const shortC = bz.near.short + bz.far.short;
+      const midC = bz.near.mid + bz.far.mid;
+      const deepC = bz.near.deep + bz.far.deep;
+      if (shortC + midC + deepC > 0) {
+        tacticalParts.push(`Depth S/M/D: ${shortC}/${midC}/${deepC}`);
+      }
+    }
+    if (analytics.quality) {
+      tacticalParts.push(
+        `Trust: ${analytics.quality.trustScore.toFixed(0)} (${analytics.quality.trustGrade})`
+      );
+    }
+
+    if (tacticalParts.length > 0) {
+      builder.drawText(
+        truncateText(tacticalParts.join('  |  '), 72),
+        rightX,
+        cardBottom + 14,
+        { font: 'F1', size: 7, color: COLORS.slate500 }
+      );
+    }
+
+    // Legend note under tactical line
+    builder.drawText(
+      'Heatmap: Player coverage density  ·  Dots: Green=IN, Red=OUT, Amber=FAULT',
+      rightX,
+      cardBottom + 5,
+      { font: 'F1', size: 6.5, color: COLORS.slate500 }
+    );
+
+    builder.y = cardBottom - (cardIdx === trackedMatches.length - 1 ? 14 : 10);
+  });
 }
 
 export function buildMeetScorePdfBytes({
@@ -505,12 +1213,27 @@ export function buildMeetScorePdfBytes({
   guestLinks,
   guestNames,
   userNames,
+  analyticsByMatchId,
   exportedAt = new Date(),
 }: BuildMeetPdfParams): Uint8Array {
   const sportMeta = SPORT_META[meet.sport];
   const preset = getScoringPreset(meet.scoringPresetId);
   const { joined } = splitRoster(meet);
   const completedMatches = sortCompletedMatchesForReport(matches);
+  const meetDateById = new Map([[meet.id, meet.date]]);
+  const meetStartsAtMsById = new Map([[meet.id, getMeetStartsAtMs(meet)]]);
+
+  const resolveNames = (ids: string[], names: string[]) =>
+    ids.map(
+      (id, i) =>
+        resolveLeaderboardIdentity(
+          id,
+          names[i] || 'Player',
+          guestLinks,
+          guestNames,
+          userNames
+        ).displayName
+    );
 
   const builder = new PdfPageBuilder();
 
@@ -615,6 +1338,8 @@ export function buildMeetScorePdfBytes({
     formatsPresent.push('doubles');
   }
 
+  const allFormatRows: LeaderboardRow[] = [];
+
   for (const fmt of formatsPresent) {
     const rows = computeLeaderboard(completedMatches, meet.sport, {
       formatFilter: fmt,
@@ -622,13 +1347,37 @@ export function buildMeetScorePdfBytes({
       guestLinks,
       guestNames,
       userNames,
+      meetDateById,
+      meetStartsAtMsById,
     });
+    allFormatRows.push(...rows);
     const label =
       fmt === 'singles'
         ? 'Final Standings - Singles (1v1)'
         : 'Final Standings - Doubles (2v2)';
     drawStandingsSection(builder, label, rows, drawContinuationHeader);
   }
+
+  // Overall Pro Player Statistics Highlights
+  const overallRows =
+    formatsPresent.length > 1
+      ? computeLeaderboard(completedMatches, meet.sport, {
+          formatFilter: 'all',
+          includeWalkInGuests: true,
+          guestLinks,
+          guestNames,
+          userNames,
+          meetDateById,
+          meetStartsAtMsById,
+        })
+      : allFormatRows;
+  drawProHighlightsSection(
+    builder,
+    overallRows,
+    completedMatches,
+    analyticsByMatchId,
+    drawContinuationHeader
+  );
 
   // Match Scores Section
   builder.ensureSpace(44, drawContinuationHeader);
@@ -655,17 +1404,6 @@ export function buildMeetScorePdfBytes({
     builder.y = boxBottom - 12;
   } else {
     completedMatches.forEach((match, idx) => {
-      const resolveNames = (ids: string[], names: string[]) =>
-        ids.map(
-          (id, i) =>
-            resolveLeaderboardIdentity(
-              id,
-              names[i] || 'Player',
-              guestLinks,
-              guestNames,
-              userNames
-            ).displayName
-        );
       const teamAText = resolveNames(
         match.teamA.playerIds,
         match.teamA.playerNames
@@ -688,7 +1426,13 @@ export function buildMeetScorePdfBytes({
           : 'Final';
 
       const matchupLines = wrapText(`${teamAText}  vs  ${teamBText}`, 48);
-      const rowHeight = Math.max(36, 20 + matchupLines.length * 12);
+      const summaryStatsLine = match.courtStatsSummary
+        ? `Pro Stats: Peak ${match.courtStatsSummary.maxShotSpeedKmh.toFixed(0)} km/h  ·  ${match.courtStatsSummary.inPercentage.toFixed(1)}% In  ·  ${match.courtStatsSummary.totalRallies} rallies`
+        : null;
+      const rowHeight = Math.max(
+        36,
+        20 + matchupLines.length * 12 + (summaryStatsLine ? 12 : 0)
+      );
 
       if (builder.y - rowHeight < BOTTOM_MARGIN) {
         builder.newPage(drawContinuationHeader);
@@ -735,6 +1479,19 @@ export function buildMeetScorePdfBytes({
         );
       });
 
+      if (summaryStatsLine) {
+        builder.drawText(
+          summaryStatsLine,
+          MARGIN_X + 10,
+          rowBottom + 7,
+          {
+            font: 'F1',
+            size: 7.5,
+            color: COLORS.amber700,
+          }
+        );
+      }
+
       builder.drawText(
         `${scoreSummary} ${totalSummary}`.trim(),
         PAGE_WIDTH - MARGIN_X - 10,
@@ -762,6 +1519,16 @@ export function buildMeetScorePdfBytes({
     });
   }
 
+  // Pro Court Analytics & Vector Heatmaps Section (when CourtSight analytics are available)
+  drawCourtAnalyticsAndHeatmapsSection(
+    builder,
+    meet,
+    completedMatches,
+    analyticsByMatchId,
+    resolveNames,
+    drawContinuationHeader
+  );
+
   const exportedStamp = `${exportedAt.getFullYear()}-${String(
     exportedAt.getMonth() + 1
   ).padStart(2, '0')}-${String(exportedAt.getDate()).padStart(2, '0')} ${String(
@@ -771,6 +1538,42 @@ export function buildMeetScorePdfBytes({
   return builder.finalize(
     `MatchUp by Tennis Weekend  \u00b7  Exported ${exportedStamp}`
   );
+}
+
+export async function loadMeetCourtSightAnalyticsMap(
+  matches: readonly Match[]
+): Promise<Map<string, CourtSightMatchAnalytics>> {
+  const map = new Map<string, CourtSightMatchAnalytics>();
+  const trackedMatches = matches.filter(
+    (m) => m.status === 'completed' && Boolean(m.courtStatsSummary)
+  );
+  if (trackedMatches.length === 0) return map;
+
+  const settled = await Promise.allSettled(
+    trackedMatches.map(async (m) => ({
+      matchId: m.id,
+      doc: await getMatchCourtSightAnalytics(m.id),
+    }))
+  );
+
+  for (const res of settled) {
+    if (res.status === 'fulfilled' && res.value.doc) {
+      map.set(res.value.matchId, res.value.doc);
+    }
+  }
+  return map;
+}
+
+export async function exportMeetScorePdfWithAnalytics(
+  params: Omit<BuildMeetPdfParams, 'analyticsByMatchId'>
+): Promise<string> {
+  const analyticsByMatchId = await loadMeetCourtSightAnalyticsMap(
+    params.matches
+  );
+  return downloadMeetScorePdf({
+    ...params,
+    analyticsByMatchId,
+  });
 }
 
 export function downloadMeetScorePdf(params: BuildMeetPdfParams): string {

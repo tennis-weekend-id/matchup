@@ -16,7 +16,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useChatReads } from '../contexts/ChatReadsContext';
 import { useCurrentTimeMs } from '../hooks/useCurrentTimeMs';
 import { filterMeets } from '../lib/meetFilters';
-import { downloadMeetScorePdf } from '../lib/pdfExport';
+import { exportMeetScorePdfWithAnalytics } from '../lib/pdfExport';
 import {
   computeUserMeetRecord,
   hasUserJoinedMeet,
@@ -47,7 +47,24 @@ export function HistoryPage() {
   const [search, setSearch] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [exportingMeetId, setExportingMeetId] = useState<string | null>(null);
   const nowMs = useCurrentTimeMs(meets);
+
+  async function handleExportMeetPdf(targetMeet: (typeof meets)[number]) {
+    if (exportingMeetId) return;
+    setExportingMeetId(targetMeet.id);
+    try {
+      await exportMeetScorePdfWithAnalytics({
+        meet: targetMeet,
+        matches: matches.filter((m) => m.meetId === targetMeet.id),
+        guestLinks,
+        guestNames,
+        userNames,
+      });
+    } finally {
+      setExportingMeetId(null);
+    }
+  }
 
   useEffect(() => {
     ensureCompletedMatches();
@@ -324,21 +341,14 @@ export function HistoryPage() {
                   {isPastMeet && (
                     <button
                       type="button"
-                      onClick={() =>
-                        downloadMeetScorePdf({
-                          meet,
-                          matches: matches.filter((m) => m.meetId === meet.id),
-                          guestLinks,
-                          guestNames,
-                          userNames,
-                        })
-                      }
+                      disabled={exportingMeetId === meet.id}
+                      onClick={() => handleExportMeetPdf(meet)}
                       aria-label={`Export ${meet.title} scores as PDF`}
                       title="Export scores as PDF"
-                      className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 text-xs font-bold text-white transition hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                      className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 text-xs font-bold text-white transition hover:bg-slate-800 disabled:opacity-50 dark:bg-emerald-600 dark:hover:bg-emerald-500"
                     >
                       <FileDown className="h-3.5 w-3.5" />
-                      <span>PDF</span>
+                      <span>{exportingMeetId === meet.id ? '...' : 'PDF'}</span>
                     </button>
                   )}
                 </div>
