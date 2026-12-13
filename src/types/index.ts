@@ -151,6 +151,126 @@ export interface MatchScore {
 
 export type MatchStatus = 'scheduled' | 'in_progress' | 'completed';
 
+export type CourtSide = 'near' | 'far';
+export type CourtCallVerdict = 'IN' | 'OUT' | 'FAULT';
+
+export interface MatchAnalyticsSummary {
+  source: 'courtsight';
+  schemaVersion: number;
+  importedAt: number;
+  importedBy: string;
+  nearSideTeam: 'A' | 'B';
+  hasPlayerCoverageGrid: boolean;
+  hasHeatmapImage: boolean;
+  bounceCount: number;
+  hitCount: number;
+  inPercentage: number;
+  maxShotSpeedKmh: number;
+  totalRallies: number;
+}
+
+export interface CourtPointEvent {
+  t: number;
+  type: 'HIT' | 'BOUNCE';
+  side: CourtSide;
+  x: number;
+  y: number;
+  call?: CourtCallVerdict;
+  stroke?: string;
+  speedKmh?: number;
+  marginCm?: number;
+  isServe?: boolean;
+}
+
+export interface CourtCoverageBounds {
+  xMin: number;
+  xMax: number;
+  yMin: number;
+  yMax: number;
+}
+
+export interface CourtCoverageHeatmaps {
+  gridCols: number;
+  gridRows: number;
+  bounds: CourtCoverageBounds;
+  playerCoverage: {
+    all: number[];
+    near: number[];
+    far: number[];
+  };
+}
+
+export interface CourtSightSideStats {
+  framesTracked: number;
+  distanceRunM: number;
+  maxSprintKmh: number;
+  netApproachPct: number;
+  avgDepthFromBaselineM: number;
+  totalShots: number;
+  avgShotSpeedKmh: number;
+  maxShotSpeedKmh: number;
+  strokeBreakdown: Record<string, number>;
+}
+
+export interface CourtSightRallySummary {
+  rallyId: number;
+  startSec: number;
+  endSec: number;
+  durationSec: number;
+  shotCount: number;
+  bounceCount: number;
+  lastCall: string;
+  outcome: string;
+  maxSpeedKmh: number;
+}
+
+export interface CourtSightMatchAnalytics {
+  matchId: string;
+  meetId: string;
+  source: 'courtsight';
+  schemaVersion: number;
+  exportedAt?: string;
+  importedAt: number;
+  importedBy: string;
+  nearSideTeam: 'A' | 'B';
+  mode: 'singles' | 'doubles';
+  nearHand?: string;
+  farHand?: string;
+  fps?: number;
+  totalFrames?: number;
+  durationSec?: number;
+  ballRawCoveragePct?: number;
+  ballKalmanCoveragePct?: number;
+  totalRallies: number;
+  avgRallyShots: number;
+  avgRallyDurationSec: number;
+  totalBounces: number;
+  bouncesIn: number;
+  bouncesOut: number;
+  bouncesFault: number;
+  inPercentage: number;
+  servesCalled: number;
+  servesIn: number;
+  servesFault: number;
+  serveInPercentage: number;
+  totalHits: number;
+  avgShotSpeedKmh: number;
+  maxShotSpeedKmh: number;
+  avgServeSpeedKmh: number;
+  maxServeSpeedKmh: number;
+  strokeBreakdown: Record<string, number>;
+  outcomeBreakdown: Record<string, number>;
+  sides: {
+    near: CourtSightSideStats;
+    far: CourtSightSideStats;
+  };
+  heatmaps?: CourtCoverageHeatmaps | null;
+  courtPoints: CourtPointEvent[];
+  rallies: CourtSightRallySummary[];
+  heatmapImageDataUrl?: string | null;
+  sourceFileNames?: string[];
+}
+
 export interface Match {
   id: string;
   meetId: string;
@@ -165,6 +285,7 @@ export interface Match {
   teamB: TeamSlot;
   score: MatchScore | null;
   status: MatchStatus;
+  courtStatsSummary?: MatchAnalyticsSummary | null;
   startedAt?: number | null;
   completedAt?: number | null;
   completedBy?: string | null;

@@ -303,6 +303,7 @@ export interface PlayerRecentMatchItem {
   opponentNames: string[];
   meetDateTime: number;
   timestamp: number;
+  hasCourtStats?: boolean;
 }
 
 export interface PlayerSportBreakdown {
@@ -484,6 +485,7 @@ export function computePlayerDetailStats(
       opponentNames: oppTeam.map((p) => p.displayName),
       meetDateTime,
       timestamp,
+      hasCourtStats: Boolean(match.courtStatsSummary),
     });
   }
 

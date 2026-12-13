@@ -43,6 +43,32 @@ function sanitizeScheduleConfig(
   return clean;
 }
 
+export function subscribeMatch(
+  matchId: string,
+  onData: (match: Match | null) => void,
+  onError?: (error: Error) => void
+): Unsubscribe {
+  if (!db || !matchId) {
+    onData(null);
+    return () => {};
+  }
+
+  return onSnapshot(
+    doc(db, 'matches', matchId),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      onData({
+        ...(snap.data() as Omit<Match, 'id'>),
+        id: snap.id,
+      });
+    },
+    (err) => onError?.(err)
+  );
+}
+
 export function subscribeMeetMatches(
   meetId: string,
   onData: (matches: Match[]) => void,

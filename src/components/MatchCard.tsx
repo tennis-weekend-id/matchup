@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
+  BarChart3,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   ClipboardEdit,
   Clock,
+  Flame,
   Lock,
   Minus,
   Pencil,
@@ -420,6 +423,33 @@ export function MatchCard({
               Pending
             </span>
           )}
+          <Link
+            to={`/meets/${match.meetId}/matches/${match.id}${
+              match.sport === 'tennis' &&
+              (match.courtStatsSummary || isSuperAdmin)
+                ? '?tab=stats'
+                : ''
+            }`}
+            className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold transition ${
+              match.sport === 'tennis' && match.courtStatsSummary
+                ? 'bg-amber-100 text-amber-900 hover:bg-amber-200 dark:bg-amber-950/70 dark:text-amber-300 dark:hover:bg-amber-900'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+            }`}
+          >
+            {match.sport === 'tennis' && match.courtStatsSummary ? (
+              <>
+                <Flame className="h-3 w-3 text-orange-500" />
+                Stats (Beta)
+              </>
+            ) : match.sport === 'tennis' ? (
+              <>
+                <BarChart3 className="h-3 w-3" />
+                {isSuperAdmin ? 'Stats (Beta)' : 'Details'}
+              </>
+            ) : (
+              'Details'
+            )}
+          </Link>
         </div>
 
         {((!isCompleted &&

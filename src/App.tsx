@@ -28,6 +28,9 @@ const LeaderboardPage = lazy(() =>
 const MeetDetailPage = lazy(() =>
   import('./pages/MeetDetailPage').then((m) => ({ default: m.MeetDetailPage }))
 );
+const MatchDetailPage = lazy(() =>
+  import('./pages/MatchDetailPage').then((m) => ({ default: m.MatchDetailPage }))
+);
 const PlayersPage = lazy(() =>
   import('./pages/PlayersPage').then((m) => ({ default: m.PlayersPage }))
 );
@@ -102,6 +105,10 @@ function AppRoutes() {
               <Route path="/history" element={<HistoryPage />} />
               <Route path="/create" element={<CreateMeetPage />} />
               <Route path="/meets/:meetId" element={<MeetDetailPage />} />
+              <Route
+                path="/meets/:meetId/matches/:matchId"
+                element={<MatchDetailPage />}
+              />
               <Route path="/players" element={<PlayersPage />} />
               <Route path="/leaderboard" element={<LeaderboardPage />} />
               <Route path="/profile" element={<ProfilePage />} />

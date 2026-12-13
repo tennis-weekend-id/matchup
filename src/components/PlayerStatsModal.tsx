@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { Award, ChevronRight, Swords, Trophy, Users, X } from 'lucide-react';
+import { Award, BarChart3, ChevronRight, Swords, Trophy, Users, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { SportBadge } from './SportBadge';
 import { computePlayerDetailStats } from '../lib/leaderboard';
@@ -246,7 +246,9 @@ export function PlayerStatsModal({
                 return (
                   <li key={m.matchId}>
                     <Link
-                      to={`/meets/${m.meetId}`}
+                      to={`/meets/${m.meetId}/matches/${m.matchId}${
+                        m.sport === 'tennis' && m.hasCourtStats ? '?tab=stats' : ''
+                      }`}
                       onClick={onClose}
                       className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-white px-3 py-2 text-xs transition hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-800/40 dark:hover:bg-slate-800"
                     >
@@ -273,6 +275,12 @@ export function PlayerStatsModal({
                               : ''}
                             vs {m.opponentNames.join(' & ')}
                           </span>
+                          {m.sport === 'tennis' && m.hasCourtStats && (
+                            <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                              <BarChart3 className="h-2.5 w-2.5" />
+                              Stats (Beta)
+                            </span>
+                          )}
                         </div>
                         {meetTitle && (
                           <div className="mt-0.5 truncate text-[10px] text-slate-400 dark:text-slate-500">

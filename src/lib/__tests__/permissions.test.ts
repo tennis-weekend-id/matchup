@@ -4,6 +4,7 @@ import {
   canDeleteMatch,
   canDeleteOrAssignCoHosts,
   canDeleteUserProfile,
+  canImportMatchAnalytics,
   canLinkGuestToAnyUser,
   canLinkGuestToSelf,
   canManageMeet,
@@ -208,5 +209,11 @@ describe('co-host and guest rename permissions', () => {
     expect(canRenameGuest(guest, '6Y5diCvRaRWB4Kujtk656B1J7hE3')).toBe(true);
     expect(canRenameGuest(guest, 'budi-uid')).toBe(false);
     expect(canRenameGuest(null, 'andy-uid')).toBe(false);
+  });
+
+  it('allows only super admin to import or remove CourtSight match analytics', () => {
+    expect(canImportMatchAnalytics('6Y5diCvRaRWB4Kujtk656B1J7hE3')).toBe(true);
+    expect(canImportMatchAnalytics('andy-uid')).toBe(false);
+    expect(canImportMatchAnalytics(null)).toBe(false);
   });
 });

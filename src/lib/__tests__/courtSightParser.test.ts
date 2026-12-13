@@ -1,0 +1,244 @@
+import { describe, expect, it } from 'vitest';
+import {
+  computeEventDensityGrid,
+  getSideTeamLabel,
+  intensityToInfernoRgba,
+} from '../courtHeatmapMath';
+import {
+  extractHeatmapDataUrlFromHtml,
+  parseCourtSightEventsCsv,
+  parseCourtSightJson,
+  parseCourtSightTextPayloads,
+} from '../courtSightParser';
+import { COURTSIGHT_SCHEMA_ID } from '../courtSightSchema';
+
+describe('courtSightParser', () => {
+  it('parses standardized courtsight.matchup.v1 JSON payload', () => {
+    const gridAll = new Array(36 * 72).fill(0);
+    gridAll[100] = 100;
+    const gridNear = new Array(36 * 72).fill(0);
+    gridNear[200] = 80;
+    const gridFar = new Array(36 * 72).fill(0);
+    gridFar[10] = 90;
+
+    const v1 = {
+      schema: COURTSIGHT_SCHEMA_ID,
+      schema_version: 1,
+      exported_at: '2026-12-13T09:40:00Z',
+      match: {
+        mode: 'singles',
+        near_hand: 'right',
+        far_hand: 'left',
+        fps: 60,
+        total_frames: 6000,
+        duration_sec: 100,
+      },
+      summary: {
+        total_rallies: 12,
+        avg_rally_shots: 4.5,
+        avg_rally_duration_sec: 6.2,
+        total_bounces: 40,
+        bounces_in: 34,
+        bounces_out: 4,
+        bounces_fault: 2,
+        in_percentage: 85.0,
+        serves_called: 12,
+        serves_in: 10,
+        serves_fault: 2,
+        serve_in_percentage: 83.3,
+        total_hits: 54,
+        avg_shot_speed_kmh: 102.4,
+        max_shot_speed_kmh: 164.0,
+        avg_serve_speed_kmh: 142.0,
+        max_serve_speed_kmh: 171.5,
+        stroke_breakdown: { Serve: 12, Forehand: 25, Backhand: 17 },
+        outcome_breakdown: { 'Winner / Point': 8, 'Out / Error': 4 },
+      },
+      sides: {
+        near: {
+          frames_tracked: 3000,
+          distance_run_m: 312.5,
+          max_sprint_kmh: 18.4,
+          net_approach_pct: 12.0,
+          avg_depth_from_baseline_m: -0.35,
+          total_shots: 28,
+          avg_shot_speed_kmh: 104.2,
+          max_shot_speed_kmh: 164.0,
+          stroke_breakdown: { Serve: 6, Forehand: 14, Backhand: 8 },
+        },
+        far: {
+          frames_tracked: 2900,
+          distance_run_m: 298.1,
+          max_sprint_kmh: 17.9,
+          net_approach_pct: 8.5,
+          avg_depth_from_baseline_m: -0.62,
+          total_shots: 26,
+          avg_shot_speed_kmh: 99.8,
+          max_shot_speed_kmh: 151.0,
+          stroke_breakdown: { Serve: 6, Forehand: 11, Backhand: 9 },
+        },
+      },
+      heatmaps: {
+        grid_cols: 36,
+        grid_rows: 72,
+        bounds: { x_min: -2.6, x_max: 13.57, y_min: -3.2, y_max: 26.97 },
+        player_coverage: {
+          all: gridAll,
+          near: gridNear,
+          far: gridFar,
+        },
+      },
+      events: [
+        {
+          t: 4.5,
+          type: 'BOUNCE',
+          side: 'far',
+          x: 3.5,
+          y: 7.4,
+          call: 'IN',
+          stroke: 'Serve',
+          speed_kmh: 152.3,
+          margin_cm: 64.1,
+          is_serve: true,
+        },
+        {
+          t: 5.1,
+          type: 'HIT',
+          side: 'far',
+          x: 2.8,
+          y: 1.2,
+          stroke: 'Forehand',
+          speed_kmh: 118.4,
+        },
+      ],
+      rallies: [
+        {
+          rally_id: 1,
+          start_sec: 3.5,
+          end_sec: 11.2,
+          duration_sec: 7.7,
+          shot_count: 5,
+          bounce_count: 4,
+          last_call: 'IN',
+          outcome: 'Winner / Point',
+          max_speed_kmh: 152.3,
+        },
+      ],
+    };
+
+    const parsed = parseCourtSightJson(JSON.stringify(v1));
+    expect(parsed.schemaVersion).toBe(1);
+    expect(parsed.mode).toBe('singles');
+    expect(parsed.inPercentage).toBe(85);
+    expect(parsed.heatmaps?.playerCoverage.all).toHaveLength(36 * 72);
+    expect(parsed.heatmaps?.playerCoverage.all[100]).toBe(100);
+    expect(parsed.courtPoints).toHaveLength(2);
+    expect(parsed.courtPoints[0]).toMatchObject({
+      type: 'BOUNCE',
+      side: 'far',
+      call: 'IN',
+      isServe: true,
+      speedKmh: 152.3,
+    });
+    expect(parsed.sides.near.distanceRunM).toBe(312.5);
+    expect(parsed.rallies).toHaveLength(1);
+  });
+
+  it('parses legacy match_stats.json and merges uncapped match_events.csv', () => {
+    const legacyStats = {
+      mode: 'doubles',
+      total_rallies: 3,
+      total_bounces: 4,
+      bounces_in: 3,
+      bounces_out: 1,
+      bounces_fault: 0,
+      in_percentage: 75.0,
+      total_hits: 5,
+      player_stats: {
+        Player_Near: { distance_run_m: 120.4, total_shots: 3 },
+        Player_Far: { distance_run_m: 115.2, total_shots: 2 },
+      },
+      events_preview: [
+        {
+          event_type: 'BOUNCE',
+          time_sec: 1.2,
+          court_x: 4.1,
+          court_y: 8.2,
+          player: 'Far_Court',
+          call: 'IN',
+          margin_cm: 45.0,
+        },
+      ],
+      rallies: [],
+    };
+
+    const csvText = [
+      'frame_idx,time_sec,event_type,player,stroke,speed_kmh,speed_mph,call,margin_cm,court_x,court_y,is_serve,audio_confirmed',
+      '72,1.2,BOUNCE,Far_Court,,112.5,69.9,IN,45.0,4.1,8.2,False,False',
+      '110,1.83,HIT,Player_Near,Forehand,124.0,77.0,,0.0,6.2,21.4,False,True',
+    ].join('\n');
+
+    const result = parseCourtSightTextPayloads({
+      jsonFiles: [{ name: 'match_stats.json', text: JSON.stringify(legacyStats) }],
+      csvFiles: [{ name: 'match_events.csv', text: csvText }],
+    });
+
+    expect(result.payload.mode).toBe('doubles');
+    expect(result.payload.courtPoints).toHaveLength(2);
+    expect(result.payload.courtPoints[1]).toMatchObject({
+      type: 'HIT',
+      side: 'near',
+      stroke: 'Forehand',
+      speedKmh: 124,
+    });
+    expect(result.detectedFiles).toEqual(['match_stats.json', 'match_events.csv']);
+  });
+
+  it('extracts embedded heatmap PNG from match_report.html', () => {
+    const html =
+      '<html><body><img src="data:image/png;base64,iVBORw0KGgo=" alt="2D Court Heatmap" /></body></html>';
+    expect(extractHeatmapDataUrlFromHtml(html)).toBe(
+      'data:image/png;base64,iVBORw0KGgo='
+    );
+  });
+
+  it('rejects unrelated JSON files', () => {
+    expect(() => parseCourtSightJson(JSON.stringify({ hello: 'world' }))).toThrow(
+      /does not match/i
+    );
+    expect(parseCourtSightEventsCsv('invalid')).toEqual([]);
+  });
+});
+
+describe('courtHeatmapMath', () => {
+  it('computes bounded [0..100] density grids and maps team labels', () => {
+    const grid = computeEventDensityGrid(
+      [
+        { x: 5.485, y: 18.0 },
+        { x: 5.5, y: 18.2 },
+      ],
+      undefined,
+      36,
+      72
+    );
+    expect(grid).toHaveLength(36 * 72);
+    expect(Math.max(...grid)).toBe(100);
+    expect(Math.min(...grid)).toBe(0);
+
+    const [r, g, b, a] = intensityToInfernoRgba(100);
+    expect(r).toBeGreaterThan(200);
+    expect(g).toBeGreaterThan(200);
+    expect(b).toBeGreaterThan(0);
+    expect(a).toBeGreaterThan(150);
+    expect(intensityToInfernoRgba(0)).toEqual([0, 0, 0, 0]);
+
+    expect(getSideTeamLabel('near', 'B', ['Alice'], ['Bob'])).toEqual({
+      team: 'B',
+      label: 'Bob',
+    });
+    expect(getSideTeamLabel('far', 'B', ['Alice'], ['Bob'])).toEqual({
+      team: 'A',
+      label: 'Alice',
+    });
+  });
+});

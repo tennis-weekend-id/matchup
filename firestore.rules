@@ -355,6 +355,11 @@ service cloud.firestore {
             )
           )
         );
+
+      match /analytics/{docId} {
+        allow read: if isVerifiedOrGuest();
+        allow create, update, delete: if isSuperAdmin();
+      }
     }
   }
 }

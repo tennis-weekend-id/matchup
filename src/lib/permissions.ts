@@ -229,3 +229,12 @@ export function canDeleteUserProfile(
       isSuperAdmin(currentUid)
   );
 }
+
+/**
+ * Only super admins can import, flip, or delete CourtSight match analytics.
+ */
+export function canImportMatchAnalytics(
+  uid: string | null | undefined
+): boolean {
+  return isSuperAdmin(uid);
+}
