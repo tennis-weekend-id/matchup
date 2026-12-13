@@ -115,3 +115,68 @@ export function getSideTeamLabel(
     label: names.join(' & ') || (isTeamA ? 'Team A' : 'Team B'),
   };
 }
+
+/**
+ * Resolves which team ('A' | 'B') occupies `side` at timestamp `timeSec`, accounting
+ * for optional court changeover timestamps (e.g. continuous singles sets to 6).
+ */
+export function resolveTeamAtTime(
+  side: CourtSide,
+  timeSec: number,
+  baseNearSideTeam: 'A' | 'B',
+  changeoverTimesSec?: readonly number[]
+): 'A' | 'B' {
+  let switches = 0;
+  if (changeoverTimesSec && changeoverTimesSec.length > 0) {
+    for (const ct of changeoverTimesSec) {
+      if (Number.isFinite(ct) && timeSec >= ct) {
+        switches += 1;
+      }
+    }
+  }
+  const effectiveNearTeam: 'A' | 'B' =
+    switches % 2 === 1 ? (baseNearSideTeam === 'A' ? 'B' : 'A') : baseNearSideTeam;
+  return (side === 'near' && effectiveNearTeam === 'A') ||
+    (side === 'far' && effectiveNearTeam === 'B')
+    ? 'A'
+    : 'B';
+}
+
+/**
+ * Parses a comma-separated list of `MM:SS` or seconds strings into sorted finite changeover timestamps.
+ */
+export function parseChangeoverTimestamps(input: string): number[] {
+  const parts = input
+    .split(/[,\n;]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const times: number[] = [];
+  for (const part of parts) {
+    const mmss = part.match(/^(\d{1,3}):(\d{1,2}(?:\.\d+)?)$/);
+    if (mmss) {
+      const mins = Number(mmss[1]);
+      const secs = Number(mmss[2]);
+      if (Number.isFinite(mins) && Number.isFinite(secs) && secs < 60) {
+        times.push(Math.round((mins * 60 + secs) * 10) / 10);
+      }
+      continue;
+    }
+    const rawSec = Number(part);
+    if (Number.isFinite(rawSec) && rawSec > 0) {
+      times.push(Math.round(rawSec * 10) / 10);
+    }
+  }
+  return Array.from(new Set(times)).sort((a, b) => a - b);
+}
+
+export function formatChangeoverTimestamps(times?: readonly number[]): string {
+  if (!times || times.length === 0) return '';
+  return times
+    .map((sec) => {
+      const safe = Math.max(0, Math.round(sec));
+      const m = Math.floor(safe / 60);
+      const s = safe % 60;
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    })
+    .join(', ');
+}

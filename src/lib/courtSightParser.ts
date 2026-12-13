@@ -12,9 +12,14 @@ import type {
   CourtCoverageHeatmaps,
   CourtPointEvent,
   CourtSide,
+  CourtSightBounceZones,
   CourtSightMatchAnalytics,
+  CourtSightQualitySummary,
   CourtSightRallySummary,
+  CourtSightServePlacement,
+  CourtSightShotDirections,
   CourtSightSideStats,
+  CourtSightTacticalStats,
 } from '../types';
 
 export type ParsedCourtSightPayload = Omit<
@@ -73,8 +78,10 @@ function normalizeOutcomeBreakdown(raw: unknown): Record<string, number> {
 
 function normalizeSideStats(raw: unknown): CourtSightSideStats {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const partners = toOptionalFiniteNumber(obj.partners_tracked);
   return {
     framesTracked: Math.max(0, Math.round(toFiniteNumber(obj.frames_tracked, 0))),
+    ...(partners !== undefined ? { partnersTracked: Math.max(0, Math.round(partners)) } : {}),
     distanceRunM: roundTo(Math.max(0, toFiniteNumber(obj.distance_run_m, 0)), 1),
     maxSprintKmh: roundTo(Math.max(0, toFiniteNumber(obj.max_sprint_kmh, 0)), 1),
     netApproachPct: roundTo(Math.max(0, toFiniteNumber(obj.net_approach_pct, 0)), 1),
@@ -92,6 +99,296 @@ function normalizeSideStats(raw: unknown): CourtSightSideStats {
       1
     ),
     strokeBreakdown: normalizeStrokeBreakdown(obj.stroke_breakdown),
+  };
+}
+
+function emptyBounceZones(): CourtSightBounceZones {
+  return { short: 0, mid: 0, deep: 0, left: 0, center: 0, right: 0 };
+}
+
+function emptyServePlacement(): CourtSightServePlacement {
+  return { deuceTotal: 0, deuceIn: 0, adTotal: 0, adIn: 0, wide: 0, body: 0, t: 0 };
+}
+
+function emptyShotDirections(): CourtSightShotDirections {
+  return { crosscourt: 0, downTheLine: 0 };
+}
+
+function normalizeBounceZones(raw: unknown): CourtSightBounceZones {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  return {
+    short: Math.max(0, Math.round(toFiniteNumber(obj.short, 0))),
+    mid: Math.max(0, Math.round(toFiniteNumber(obj.mid, 0))),
+    deep: Math.max(0, Math.round(toFiniteNumber(obj.deep, 0))),
+    left: Math.max(0, Math.round(toFiniteNumber(obj.left, 0))),
+    center: Math.max(0, Math.round(toFiniteNumber(obj.center, 0))),
+    right: Math.max(0, Math.round(toFiniteNumber(obj.right, 0))),
+  };
+}
+
+function normalizeServePlacement(raw: unknown): CourtSightServePlacement {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  return {
+    deuceTotal: Math.max(0, Math.round(toFiniteNumber(obj.deuce_total, 0))),
+    deuceIn: Math.max(0, Math.round(toFiniteNumber(obj.deuce_in, 0))),
+    adTotal: Math.max(0, Math.round(toFiniteNumber(obj.ad_total, 0))),
+    adIn: Math.max(0, Math.round(toFiniteNumber(obj.ad_in, 0))),
+    wide: Math.max(0, Math.round(toFiniteNumber(obj.wide, 0))),
+    body: Math.max(0, Math.round(toFiniteNumber(obj.body, 0))),
+    t: Math.max(0, Math.round(toFiniteNumber(obj.t, 0))),
+  };
+}
+
+function normalizeShotDirections(raw: unknown): CourtSightShotDirections {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  return {
+    crosscourt: Math.max(0, Math.round(toFiniteNumber(obj.crosscourt, 0))),
+    downTheLine: Math.max(0, Math.round(toFiniteNumber(obj.down_the_line, 0))),
+  };
+}
+
+/**
+ * Computes tactical court zone, serve placement, shot direction, and rally length
+ * breakdowns directly from normalized CourtPointEvent[] and rallies.
+ */
+export function computeTacticalFromPoints(
+  points: readonly CourtPointEvent[],
+  rallies: readonly CourtSightRallySummary[],
+  durationSec?: number
+): CourtSightTacticalStats {
+  const singlesLeft = ITF_COURT.alleyWidthM;
+  const singlesRight = ITF_COURT.widthDoublesM - ITF_COURT.alleyWidthM;
+  const laneW = (singlesRight - singlesLeft) / 3;
+  const xLeftMid = singlesLeft + laneW;
+  const xMidRight = singlesLeft + 2 * laneW;
+
+  const bounceZones = {
+    near: emptyBounceZones(),
+    far: emptyBounceZones(),
+  };
+  const servePlacement = {
+    near: emptyServePlacement(),
+    far: emptyServePlacement(),
+  };
+  const shotDirections = {
+    near: emptyShotDirections(),
+    far: emptyShotDirections(),
+  };
+
+  const sorted = [...points].sort((a, b) => a.t - b.t);
+  let lastServeHit: CourtPointEvent | null = null;
+
+  for (let i = 0; i < sorted.length; i += 1) {
+    const ev = sorted[i];
+    if (ev.type === 'HIT') {
+      if (ev.stroke === 'Serve' || ev.isServe) {
+        lastServeHit = ev;
+      } else {
+        for (let j = i + 1; j < Math.min(sorted.length, i + 4); j += 1) {
+          const nxt = sorted[j];
+          const dt = nxt.t - ev.t;
+          if (dt < 0.18) continue;
+          if (dt > 2.8) break;
+          if ((ev.y - ITF_COURT.netYM) * (nxt.y - ITF_COURT.netYM) < 0) {
+            const dx1 = ev.x - ITF_COURT.centerXM;
+            const dx2 = nxt.x - ITF_COURT.centerXM;
+            if (Math.abs(dx1) >= 0.4 && Math.abs(dx2) >= 0.4) {
+              if (dx1 * dx2 < 0) {
+                shotDirections[ev.side].crosscourt += 1;
+              } else {
+                shotDirections[ev.side].downTheLine += 1;
+              }
+            }
+            break;
+          }
+        }
+      }
+      continue;
+    }
+
+    const targetSide: CourtSide = ev.y >= ITF_COURT.netYM ? 'near' : 'far';
+    if (ev.call === 'IN') {
+      const bz = bounceZones[targetSide];
+      if (targetSide === 'near') {
+        if (ev.y < ITF_COURT.nearServiceYM) bz.short += 1;
+        else if (ev.y < 0.5 * (ITF_COURT.nearServiceYM + ITF_COURT.lengthM)) bz.mid += 1;
+        else bz.deep += 1;
+      } else {
+        if (ev.y > ITF_COURT.farServiceYM) bz.short += 1;
+        else if (ev.y > 0.5 * ITF_COURT.farServiceYM) bz.mid += 1;
+        else bz.deep += 1;
+      }
+
+      if (ev.x < xLeftMid) bz.left += 1;
+      else if (ev.x <= xMidRight) bz.center += 1;
+      else bz.right += 1;
+    }
+
+    if (ev.isServe) {
+      const srvSide: CourtSide = targetSide === 'near' ? 'far' : 'near';
+      const sp = servePlacement[srvSide];
+      const isDeuce =
+        lastServeHit && ev.t - lastServeHit.t >= 0.1 && ev.t - lastServeHit.t <= 2.5
+          ? srvSide === 'near'
+            ? lastServeHit.x >= ITF_COURT.centerXM
+            : lastServeHit.x < ITF_COURT.centerXM
+          : srvSide === 'near'
+          ? ev.x < ITF_COURT.centerXM
+          : ev.x >= ITF_COURT.centerXM;
+
+      if (isDeuce) {
+        sp.deuceTotal += 1;
+        if (ev.call === 'IN') sp.deuceIn += 1;
+      } else {
+        sp.adTotal += 1;
+        if (ev.call === 'IN') sp.adIn += 1;
+      }
+
+      const halfBoxW = (ITF_COURT.centerXM - singlesLeft) / 3;
+      const distCenter = Math.abs(ev.x - ITF_COURT.centerXM);
+      if (distCenter <= halfBoxW) sp.t += 1;
+      else if (distCenter <= 2 * halfBoxW) sp.body += 1;
+      else sp.wide += 1;
+
+      lastServeHit = null;
+    }
+  }
+
+  let len1_2 = 0;
+  let len3_5 = 0;
+  let len6_9 = 0;
+  let len10Plus = 0;
+  let longestRallyShots = 0;
+  let longestRallySec = 0;
+  let totalActiveSec = 0;
+
+  for (const r of rallies) {
+    totalActiveSec += r.durationSec;
+    if (r.shotCount > longestRallyShots) longestRallyShots = r.shotCount;
+    if (r.durationSec > longestRallySec) longestRallySec = r.durationSec;
+    if (r.shotCount <= 2) len1_2 += 1;
+    else if (r.shotCount <= 5) len3_5 += 1;
+    else if (r.shotCount <= 9) len6_9 += 1;
+    else len10Plus += 1;
+  }
+
+  const activePlayPct =
+    durationSec && durationSec > 0
+      ? roundTo(Math.min(100, (100 * totalActiveSec) / durationSec), 1)
+      : 0;
+
+  return {
+    bounceZones,
+    servePlacement,
+    shotDirections,
+    rallyDistribution: {
+      len1_2,
+      len3_5,
+      len6_9,
+      len10Plus,
+      longestRallyShots,
+      longestRallySec: roundTo(longestRallySec, 1),
+      totalActiveSec: roundTo(totalActiveSec, 1),
+      activePlayPct,
+    },
+  };
+}
+
+function normalizeTactical(
+  raw: CourtSightExportV1['tactical'],
+  points: readonly CourtPointEvent[],
+  rallies: readonly CourtSightRallySummary[],
+  durationSec?: number
+): CourtSightTacticalStats {
+  if (!raw || typeof raw !== 'object') {
+    return computeTacticalFromPoints(points, rallies, durationSec);
+  }
+  const fallback = computeTacticalFromPoints(points, rallies, durationSec);
+  const rd = raw.rally_distribution ?? {};
+  return {
+    bounceZones: {
+      near: raw.bounce_zones?.near
+        ? normalizeBounceZones(raw.bounce_zones.near)
+        : fallback.bounceZones.near,
+      far: raw.bounce_zones?.far
+        ? normalizeBounceZones(raw.bounce_zones.far)
+        : fallback.bounceZones.far,
+    },
+    servePlacement: {
+      near: raw.serve_placement?.near
+        ? normalizeServePlacement(raw.serve_placement.near)
+        : fallback.servePlacement.near,
+      far: raw.serve_placement?.far
+        ? normalizeServePlacement(raw.serve_placement.far)
+        : fallback.servePlacement.far,
+    },
+    shotDirections: {
+      near: raw.shot_directions?.near
+        ? normalizeShotDirections(raw.shot_directions.near)
+        : fallback.shotDirections.near,
+      far: raw.shot_directions?.far
+        ? normalizeShotDirections(raw.shot_directions.far)
+        : fallback.shotDirections.far,
+    },
+    rallyDistribution: {
+      len1_2: Math.max(0, Math.round(toFiniteNumber(rd.len_1_2, fallback.rallyDistribution.len1_2))),
+      len3_5: Math.max(0, Math.round(toFiniteNumber(rd.len_3_5, fallback.rallyDistribution.len3_5))),
+      len6_9: Math.max(0, Math.round(toFiniteNumber(rd.len_6_9, fallback.rallyDistribution.len6_9))),
+      len10Plus: Math.max(
+        0,
+        Math.round(toFiniteNumber(rd.len_10_plus, fallback.rallyDistribution.len10Plus))
+      ),
+      longestRallyShots: Math.max(
+        0,
+        Math.round(
+          toFiniteNumber(rd.longest_rally_shots, fallback.rallyDistribution.longestRallyShots)
+        )
+      ),
+      longestRallySec: roundTo(
+        Math.max(
+          0,
+          toFiniteNumber(rd.longest_rally_sec, fallback.rallyDistribution.longestRallySec)
+        ),
+        1
+      ),
+      totalActiveSec: roundTo(
+        Math.max(
+          0,
+          toFiniteNumber(rd.total_active_sec, fallback.rallyDistribution.totalActiveSec)
+        ),
+        1
+      ),
+      activePlayPct: roundTo(
+        Math.max(
+          0,
+          toFiniteNumber(rd.active_play_pct, fallback.rallyDistribution.activePlayPct)
+        ),
+        1
+      ),
+    },
+  };
+}
+
+function normalizeQuality(raw: CourtSightExportV1['quality']): CourtSightQualitySummary | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const trustScore = Math.min(100, Math.max(0, Math.round(toFiniteNumber(raw.trust_score, 0))));
+  const trustGrade = typeof raw.trust_grade === 'string' ? raw.trust_grade.trim().toUpperCase() : '';
+  if (!trustGrade && trustScore === 0) return null;
+  const warnings = Array.isArray(raw.warnings)
+    ? raw.warnings.filter((w): w is string => typeof w === 'string' && w.trim().length > 0).slice(0, 6)
+    : [];
+  return {
+    trustScore,
+    trustGrade: trustGrade || 'MEDIUM',
+    reprojErrorPx: roundTo(Math.max(0, toFiniteNumber(raw.reproj_error_px, 0)), 2),
+    maxDriftPx: roundTo(Math.max(0, toFiniteNumber(raw.max_drift_px, 0)), 1),
+    farBaselineErrCm: roundTo(Math.max(0, toFiniteNumber(raw.far_baseline_err_cm, 0)), 1),
+    nearBaselineErrCm: roundTo(Math.max(0, toFiniteNumber(raw.near_baseline_err_cm, 0)), 1),
+    closeCallCount: Math.max(0, Math.round(toFiniteNumber(raw.close_call_count, 0))),
+    ...(typeof raw.speed_summary === 'string' && raw.speed_summary.trim()
+      ? { speedSummary: raw.speed_summary.trim() }
+      : {}),
+    warnings,
   };
 }
 
@@ -273,6 +570,8 @@ export function parseCourtSightJson(jsonText: string): ParsedCourtSightPayload {
     const modeStr = String(m.mode ?? 'singles').toLowerCase();
     const totalBounces = Math.max(0, Math.round(toFiniteNumber(s.total_bounces, 0)));
     const bouncesIn = Math.max(0, Math.round(toFiniteNumber(s.bounces_in, 0)));
+    const durationSec = toOptionalFiniteNumber(m.duration_sec);
+    const rallies = normalizeRallies(data.rallies);
 
     return {
       source: 'courtsight',
@@ -283,7 +582,7 @@ export function parseCourtSightJson(jsonText: string): ParsedCourtSightPayload {
       farHand: typeof m.far_hand === 'string' ? m.far_hand : undefined,
       fps: toOptionalFiniteNumber(m.fps),
       totalFrames: toOptionalFiniteNumber(m.total_frames),
-      durationSec: toOptionalFiniteNumber(m.duration_sec),
+      durationSec,
       ballRawCoveragePct: toOptionalFiniteNumber(m.ball_raw_coverage_pct),
       ballKalmanCoveragePct: toOptionalFiniteNumber(m.ball_kalman_coverage_pct),
       totalRallies: Math.max(0, Math.round(toFiniteNumber(s.total_rallies, 0))),
@@ -318,9 +617,11 @@ export function parseCourtSightJson(jsonText: string): ParsedCourtSightPayload {
         near: normalizeSideStats(data.sides?.near),
         far: normalizeSideStats(data.sides?.far),
       },
+      tactical: normalizeTactical(data.tactical, points, rallies, durationSec),
+      quality: normalizeQuality(data.quality),
       heatmaps: normalizeHeatmaps(data.heatmaps),
       courtPoints: points,
-      rallies: normalizeRallies(data.rallies),
+      rallies,
       heatmapImageDataUrl: null,
       sourceFileNames: [],
     };
@@ -356,6 +657,8 @@ export function parseCourtSightJson(jsonText: string): ParsedCourtSightPayload {
     fps && totalFrames && fps > 0 ? roundTo(totalFrames / fps, 2) : undefined;
   const totalBounces = Math.max(0, Math.round(toFiniteNumber(obj.total_bounces, 0)));
   const bouncesIn = Math.max(0, Math.round(toFiniteNumber(obj.bounces_in, 0)));
+
+  const rallies = normalizeRallies(obj.rallies);
 
   return {
     source: 'courtsight',
@@ -400,9 +703,11 @@ export function parseCourtSightJson(jsonText: string): ParsedCourtSightPayload {
       near: normalizeSideStats(pstats.Player_Near),
       far: normalizeSideStats(pstats.Player_Far),
     },
+    tactical: computeTacticalFromPoints(points, rallies, durationSec),
+    quality: null,
     heatmaps: null,
     courtPoints: points,
-    rallies: normalizeRallies(obj.rallies),
+    rallies,
     heatmapImageDataUrl: null,
     sourceFileNames: [],
   };
@@ -521,6 +826,8 @@ function buildEmptyPayloadFromPoints(points: CourtPointEvent[]): ParsedCourtSigh
       near: normalizeSideStats(null),
       far: normalizeSideStats(null),
     },
+    tactical: computeTacticalFromPoints(points, []),
+    quality: null,
     heatmaps: null,
     courtPoints: points,
     rallies: [],
@@ -601,6 +908,11 @@ export function parseCourtSightTextPayloads(inputs: {
 
   if (csvPoints.length > payload.courtPoints.length) {
     payload.courtPoints = csvPoints;
+    payload.tactical = computeTacticalFromPoints(
+      csvPoints,
+      payload.rallies,
+      payload.durationSec
+    );
   }
 
   if (htmlHeatmapDataUrl && !payload.heatmapImageDataUrl) {

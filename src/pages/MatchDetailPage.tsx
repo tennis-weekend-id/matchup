@@ -20,6 +20,10 @@ import { MatchStatsBreakdownView } from '../components/MatchStatsBreakdownView';
 import { SportBadge } from '../components/SportBadge';
 import { useAuth } from '../contexts/AuthContext';
 import {
+  formatChangeoverTimestamps,
+  parseChangeoverTimestamps,
+} from '../lib/courtHeatmapMath';
+import {
   parseCourtSightFiles,
   type ParsedCourtSightImport,
 } from '../lib/courtSightParser';
@@ -27,6 +31,7 @@ import {
   deleteMatchCourtSightAnalytics,
   saveMatchCourtSightAnalytics,
   subscribeMatchCourtSightAnalytics,
+  updateMatchAnalyticsChangeovers,
   updateMatchAnalyticsNearSide,
 } from '../lib/matchAnalyticsService';
 import { subscribeMatch } from '../lib/matchService';
@@ -89,6 +94,9 @@ export function MatchDetailPage() {
   const [parsedImport, setParsedImport] =
     useState<ParsedCourtSightImport | null>(null);
   const [nearSideTeam, setNearSideTeam] = useState<'A' | 'B'>('A');
+  const [changeoverInput, setChangeoverInput] = useState('');
+  const [editingChangeovers, setEditingChangeovers] = useState(false);
+  const [savingChangeovers, setSavingChangeovers] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -188,6 +196,9 @@ export function MatchDetailPage() {
       const parsed = await parseCourtSightFiles(files);
       setParsedImport(parsed);
       setNearSideTeam(analytics?.nearSideTeam ?? 'A');
+      setChangeoverInput(
+        formatChangeoverTimestamps(analytics?.changeoverTimesSec)
+      );
     } catch (err) {
       setParsedImport(null);
       setError(
@@ -204,11 +215,13 @@ export function MatchDetailPage() {
     setSaving(true);
     setError(null);
     try {
+      const changeoverTimesSec = parseChangeoverTimestamps(changeoverInput);
       await saveMatchCourtSightAnalytics(
         match,
         parsedImport.payload,
         nearSideTeam,
-        user.uid
+        user.uid,
+        changeoverTimesSec
       );
       setParsedImport(null);
       setShowImporter(false);
@@ -241,6 +254,28 @@ export function MatchDetailPage() {
       );
     } finally {
       setFlipping(false);
+    }
+  }
+
+  async function handleSaveChangeovers() {
+    if (!match || !analytics || !canImport) return;
+    setSavingChangeovers(true);
+    setError(null);
+    try {
+      const times = parseChangeoverTimestamps(changeoverInput);
+      await updateMatchAnalyticsChangeovers(match.id, times);
+      setEditingChangeovers(false);
+      setNotice(
+        times.length > 0
+          ? `Saved ${times.length} changeover timestamp(s).`
+          : 'Cleared changeover timestamps (single orientation).'
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to save changeovers.'
+      );
+    } finally {
+      setSavingChangeovers(false);
     }
   }
 
@@ -712,6 +747,18 @@ export function MatchDetailPage() {
                         <p className="text-[11px] text-slate-500 dark:text-slate-400">
                           <strong>Far (Top):</strong> {effectiveFarLabel}
                         </p>
+                        <div className="pt-1">
+                          <label className="block text-[10px] font-bold uppercase text-slate-400">
+                            Changeovers (Optional · e.g. singles to 6: 04:20, 09:15)
+                          </label>
+                          <input
+                            type="text"
+                            value={changeoverInput}
+                            onChange={(e) => setChangeoverInput(e.target.value)}
+                            placeholder="Leave blank if no end switches (e.g. doubles to 4)"
+                            className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-800 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          />
+                        </div>
                       </div>
 
                       <div className="flex items-center gap-2">
@@ -774,6 +821,55 @@ export function MatchDetailPage() {
                       Match Stats
                     </button>
                   </div>
+
+                  {canImport && !showImporter && (
+                    <div className="rounded-2xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-[11px] dark:border-slate-800 dark:bg-slate-800/40">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-600 dark:text-slate-300">
+                          Changeovers:{' '}
+                          {analytics.changeoverTimesSec &&
+                          analytics.changeoverTimesSec.length > 0
+                            ? formatChangeoverTimestamps(
+                                analytics.changeoverTimesSec
+                              )
+                            : 'None (single orientation)'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setChangeoverInput(
+                              formatChangeoverTimestamps(
+                                analytics.changeoverTimesSec
+                              )
+                            );
+                            setEditingChangeovers((p) => !p);
+                          }}
+                          className="font-bold text-emerald-700 hover:underline dark:text-emerald-400"
+                        >
+                          {editingChangeovers ? 'Close' : 'Edit'}
+                        </button>
+                      </div>
+                      {editingChangeovers && (
+                        <div className="mt-2 flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={changeoverInput}
+                            onChange={(e) => setChangeoverInput(e.target.value)}
+                            placeholder="04:20, 09:15 (blank = none)"
+                            className="h-8 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          />
+                          <button
+                            type="button"
+                            disabled={savingChangeovers}
+                            onClick={handleSaveChangeovers}
+                            className="h-8 rounded-lg bg-emerald-600 px-3 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                          >
+                            {savingChangeovers ? 'Saving...' : 'Save'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {statsSubTab === 'heatmaps' ? (
                     <CourtHeatmapView

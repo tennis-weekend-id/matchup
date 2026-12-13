@@ -5,6 +5,7 @@ import {
   computeEventDensityGrid,
   getSideTeamLabel,
   intensityToInfernoRgba,
+  resolveTeamAtTime,
 } from '../lib/courtHeatmapMath';
 import { ITF_COURT } from '../lib/courtSightSchema';
 import type {
@@ -15,7 +16,7 @@ import type {
 } from '../types';
 
 type HeatmapLayerMode = 'combined' | 'coverage' | 'bounces' | 'hits';
-type SideFilter = 'all' | CourtSide;
+type SideFilter = 'all' | 'teamA' | 'teamB';
 type CallFilter = 'all' | CourtCallVerdict;
 type DisplayMode = 'interactive' | 'png';
 
@@ -95,6 +96,11 @@ export function CourtHeatmapView({
     teamBNames
   );
 
+  const hasChangeovers =
+    Boolean(analytics.changeoverTimesSec && analytics.changeoverTimesSec.length > 0);
+  const teamANamesStr = teamANames.join(' & ') || 'Team A';
+  const teamBNamesStr = teamBNames.join(' & ') || 'Team B';
+
   const filteredMarkers = useMemo(() => {
     if (layerMode === 'coverage') {
       return [];
@@ -105,7 +111,16 @@ export function CourtHeatmapView({
       } else if (layerMode === 'hits') {
         if (pt.type !== 'HIT') return false;
       }
-      if (sideFilter !== 'all' && pt.side !== sideFilter) return false;
+      if (sideFilter !== 'all') {
+        const ptTeam = resolveTeamAtTime(
+          pt.side,
+          pt.t,
+          analytics.nearSideTeam,
+          analytics.changeoverTimesSec
+        );
+        if (sideFilter === 'teamA' && ptTeam !== 'A') return false;
+        if (sideFilter === 'teamB' && ptTeam !== 'B') return false;
+      }
       if (
         (layerMode === 'bounces' || layerMode === 'combined') &&
         callFilter !== 'all' &&
@@ -115,19 +130,40 @@ export function CourtHeatmapView({
       }
       return true;
     });
-  }, [analytics.courtPoints, layerMode, sideFilter, callFilter]);
+  }, [
+    analytics.courtPoints,
+    analytics.nearSideTeam,
+    analytics.changeoverTimesSec,
+    layerMode,
+    sideFilter,
+    callFilter,
+  ]);
 
   const densityGrid = useMemo(() => {
     if (!showDensity) return null;
 
     if (
       (layerMode === 'coverage' || layerMode === 'combined') &&
-      analytics.heatmaps?.playerCoverage
+      analytics.heatmaps?.playerCoverage &&
+      !hasChangeovers
     ) {
       const cov = analytics.heatmaps.playerCoverage;
-      if (sideFilter === 'near') return cov.near;
-      if (sideFilter === 'far') return cov.far;
-      return cov.all;
+      if (sideFilter === 'all') return cov.all;
+      const targetCourtSide: CourtSide =
+        (sideFilter === 'teamA' && analytics.nearSideTeam === 'A') ||
+        (sideFilter === 'teamB' && analytics.nearSideTeam === 'B')
+          ? 'near'
+          : 'far';
+      return targetCourtSide === 'near' ? cov.near : cov.far;
+    }
+
+    if (
+      (layerMode === 'coverage' || layerMode === 'combined') &&
+      analytics.heatmaps?.playerCoverage &&
+      hasChangeovers &&
+      sideFilter === 'all'
+    ) {
+      return analytics.heatmaps.playerCoverage.all;
     }
 
     if (filteredMarkers.length > 0) {
@@ -145,6 +181,8 @@ export function CourtHeatmapView({
     showDensity,
     layerMode,
     analytics.heatmaps,
+    analytics.nearSideTeam,
+    hasChangeovers,
     sideFilter,
     filteredMarkers,
     bounds,
@@ -298,13 +336,13 @@ export function CourtHeatmapView({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2">
-              {/* Side Filter */}
+              {/* Side / Team Filter */}
               <div className="flex flex-wrap items-center gap-1">
                 {(
                   [
-                    ['all', 'Both Sides'],
-                    ['near', `Near (${nearSideInfo.team})`],
-                    ['far', `Far (${farSideInfo.team})`],
+                    ['all', 'Both'],
+                    ['teamA', teamANamesStr],
+                    ['teamB', teamBNamesStr],
                   ] as const
                 ).map(([id, label]) => (
                   <button
@@ -314,11 +352,12 @@ export function CourtHeatmapView({
                       setSideFilter(id);
                       setSelectedEvent(null);
                     }}
-                    className={`rounded-lg px-2 py-1 text-[10px] font-bold transition ${
+                    className={`max-w-[120px] truncate rounded-lg px-2 py-1 text-[10px] font-bold transition ${
                       sideFilter === id
                         ? 'bg-sky-600 text-white'
                         : 'bg-white text-slate-600 ring-1 ring-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700'
                     }`}
+                    title={label}
                   >
                     {label}
                   </button>
@@ -668,15 +707,36 @@ export function CourtHeatmapView({
                 </div>
                 <p className="text-[11px] text-slate-600 dark:text-slate-300">
                   {formatTimestamp(selectedEvent.t)} ·{' '}
-                  {selectedEvent.side === 'near' ? 'Near' : 'Far'} side (Team{' '}
-                  {selectedEvent.side === 'near'
-                    ? nearSideInfo.team
-                    : farSideInfo.team}
-                  ) · ({selectedEvent.x.toFixed(2)}m, {selectedEvent.y.toFixed(2)}m)
+                  {selectedEvent.side === 'near' ? 'Near' : 'Far'} end · Team{' '}
+                  {resolveTeamAtTime(
+                    selectedEvent.side,
+                    selectedEvent.t,
+                    analytics.nearSideTeam,
+                    analytics.changeoverTimesSec
+                  )}{' '}
+                  · ({selectedEvent.x.toFixed(2)}m, {selectedEvent.y.toFixed(2)}m)
                   {selectedEvent.marginCm !== undefined
                     ? ` · Margin ${selectedEvent.marginCm >= 0 ? '+' : ''}${selectedEvent.marginCm.toFixed(1)} cm`
                     : ''}
                 </p>
+                {selectedEvent.type === 'BOUNCE' &&
+                  selectedEvent.marginCm !== undefined &&
+                  analytics.quality &&
+                  (() => {
+                    const sideErr =
+                      selectedEvent.side === 'near'
+                        ? analytics.quality.nearBaselineErrCm
+                        : analytics.quality.farBaselineErrCm;
+                    if (sideErr > 0 && Math.abs(selectedEvent.marginCm) < sideErr) {
+                      return (
+                        <p className="text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                          Close call: within ±{sideErr.toFixed(0)} cm{' '}
+                          {selectedEvent.side}-end homography uncertainty
+                        </p>
+                      );
+                    }
+                    return null;
+                  })()}
               </div>
               <button
                 type="button"

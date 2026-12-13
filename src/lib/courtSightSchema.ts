@@ -78,6 +78,32 @@ export interface CourtSightExportV1 {
     near?: Record<string, unknown>;
     far?: Record<string, unknown>;
   };
+  tactical?: {
+    bounce_zones?: {
+      near?: Record<string, number>;
+      far?: Record<string, number>;
+    };
+    serve_placement?: {
+      near?: Record<string, number>;
+      far?: Record<string, number>;
+    };
+    shot_directions?: {
+      near?: Record<string, number>;
+      far?: Record<string, number>;
+    };
+    rally_distribution?: Record<string, number>;
+  };
+  quality?: {
+    trust_score?: number;
+    trust_grade?: string;
+    reproj_error_px?: number;
+    max_drift_px?: number;
+    far_baseline_err_cm?: number;
+    near_baseline_err_cm?: number;
+    close_call_count?: number;
+    speed_summary?: string;
+    warnings?: string[];
+  };
   heatmaps?: {
     grid_cols?: number;
     grid_rows?: number;

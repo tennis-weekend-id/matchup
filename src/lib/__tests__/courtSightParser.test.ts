@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeEventDensityGrid,
+  formatChangeoverTimestamps,
   getSideTeamLabel,
   intensityToInfernoRgba,
+  parseChangeoverTimestamps,
+  resolveTeamAtTime,
 } from '../courtHeatmapMath';
 import {
   extractHeatmapDataUrlFromHtml,
@@ -240,5 +243,86 @@ describe('courtHeatmapMath', () => {
       team: 'A',
       label: 'Alice',
     });
+
+    // Changeover timestamp helpers & team attribution across switches
+    expect(parseChangeoverTimestamps('04:20, 9:05, 15')).toEqual([15, 260, 545]);
+    expect(formatChangeoverTimestamps([260, 545])).toBe('04:20, 09:05');
+    expect(resolveTeamAtTime('near', 100, 'A', [260, 545])).toBe('A');
+    expect(resolveTeamAtTime('near', 300, 'A', [260, 545])).toBe('B');
+    expect(resolveTeamAtTime('near', 600, 'A', [260, 545])).toBe('A');
+  });
+
+  it('parses quality & tactical blocks and computes tactical fallback when missing', () => {
+    const withQuality = {
+      schema: COURTSIGHT_SCHEMA_ID,
+      schema_version: 1,
+      match: { mode: 'doubles', duration_sec: 120 },
+      summary: { total_bounces: 2, bounces_in: 2, total_hits: 2, total_rallies: 1 },
+      sides: {
+        near: { partners_tracked: 2, distance_run_m: 140.5, total_shots: 4 },
+        far: { partners_tracked: 2, distance_run_m: 132.1, total_shots: 3 },
+      },
+      quality: {
+        trust_score: 88,
+        trust_grade: 'HIGH',
+        reproj_error_px: 1.9,
+        far_baseline_err_cm: 16.5,
+        near_baseline_err_cm: 3.8,
+        close_call_count: 1,
+        warnings: ['Camera drift not checked: Not checked'],
+      },
+      events: [
+        {
+          t: 1.0,
+          type: 'HIT',
+          side: 'near',
+          x: 6.8,
+          y: 23.4,
+          stroke: 'Serve',
+          is_serve: true,
+        },
+        {
+          t: 1.5,
+          type: 'BOUNCE',
+          side: 'far',
+          x: 4.8,
+          y: 8.1,
+          call: 'IN',
+          is_serve: true,
+        },
+        {
+          t: 2.2,
+          type: 'HIT',
+          side: 'far',
+          x: 2.3,
+          y: 1.0,
+          stroke: 'Forehand',
+        },
+        {
+          t: 2.9,
+          type: 'BOUNCE',
+          side: 'near',
+          x: 8.4,
+          y: 21.8,
+          call: 'IN',
+        },
+      ],
+      rallies: [{ rally_id: 1, start_sec: 0.5, end_sec: 4.5, duration_sec: 4.0, shot_count: 2 }],
+    };
+
+    const parsed = parseCourtSightJson(JSON.stringify(withQuality));
+    expect(parsed.sides.near.partnersTracked).toBe(2);
+    expect(parsed.quality).toMatchObject({
+      trustScore: 88,
+      trustGrade: 'HIGH',
+      farBaselineErrCm: 16.5,
+      nearBaselineErrCm: 3.8,
+      closeCallCount: 1,
+    });
+    expect(parsed.tactical?.servePlacement.near.deuceIn).toBe(1);
+    expect(parsed.tactical?.servePlacement.near.t).toBe(1);
+    expect(parsed.tactical?.shotDirections.far.crosscourt).toBe(1);
+    expect(parsed.tactical?.bounceZones.near.deep).toBe(1);
+    expect(parsed.tactical?.rallyDistribution.len1_2).toBe(1);
   });
 });

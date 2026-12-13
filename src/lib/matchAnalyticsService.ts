@@ -98,11 +98,16 @@ export async function saveMatchCourtSightAnalytics(
   match: Pick<Match, 'id' | 'meetId'>,
   parsed: ParsedCourtSightPayload,
   nearSideTeam: 'A' | 'B',
-  userId: string
+  userId: string,
+  changeoverTimesSec?: number[]
 ): Promise<CourtSightMatchAnalytics> {
   if (!db) throw new Error('Firestore is not configured.');
 
   const now = Date.now();
+  const cleanChangeovers =
+    changeoverTimesSec && changeoverTimesSec.length > 0
+      ? changeoverTimesSec
+      : undefined;
   const fullDoc: CourtSightMatchAnalytics = stripUndefinedDeep({
     ...parsed,
     matchId: match.id,
@@ -110,6 +115,7 @@ export async function saveMatchCourtSightAnalytics(
     importedAt: now,
     importedBy: userId,
     nearSideTeam,
+    ...(cleanChangeovers ? { changeoverTimesSec: cleanChangeovers } : {}),
   });
 
   const summary = buildMatchAnalyticsSummary(fullDoc);
@@ -147,6 +153,22 @@ export async function updateMatchAnalyticsNearSide(
   });
   batch.update(doc(db, 'matches', matchId), {
     courtStatsSummary: summary,
+    updatedAt: now,
+  });
+  await batch.commit();
+}
+
+export async function updateMatchAnalyticsChangeovers(
+  matchId: string,
+  changeoverTimesSec: number[]
+): Promise<void> {
+  if (!db) throw new Error('Firestore is not configured.');
+  const now = Date.now();
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'matches', matchId, 'analytics', ANALYTICS_DOC_ID), {
+    changeoverTimesSec,
+  });
+  batch.update(doc(db, 'matches', matchId), {
     updatedAt: now,
   });
   await batch.commit();

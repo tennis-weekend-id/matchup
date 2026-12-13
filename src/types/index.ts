@@ -202,6 +202,7 @@ export interface CourtCoverageHeatmaps {
 
 export interface CourtSightSideStats {
   framesTracked: number;
+  partnersTracked?: number;
   distanceRunM: number;
   maxSprintKmh: number;
   netApproachPct: number;
@@ -210,6 +211,69 @@ export interface CourtSightSideStats {
   avgShotSpeedKmh: number;
   maxShotSpeedKmh: number;
   strokeBreakdown: Record<string, number>;
+}
+
+export interface CourtSightBounceZones {
+  short: number;
+  mid: number;
+  deep: number;
+  left: number;
+  center: number;
+  right: number;
+}
+
+export interface CourtSightServePlacement {
+  deuceTotal: number;
+  deuceIn: number;
+  adTotal: number;
+  adIn: number;
+  wide: number;
+  body: number;
+  t: number;
+}
+
+export interface CourtSightShotDirections {
+  crosscourt: number;
+  downTheLine: number;
+}
+
+export interface CourtSightRallyDistribution {
+  len1_2: number;
+  len3_5: number;
+  len6_9: number;
+  len10Plus: number;
+  longestRallyShots: number;
+  longestRallySec: number;
+  totalActiveSec: number;
+  activePlayPct: number;
+}
+
+export interface CourtSightTacticalStats {
+  bounceZones: {
+    near: CourtSightBounceZones;
+    far: CourtSightBounceZones;
+  };
+  servePlacement: {
+    near: CourtSightServePlacement;
+    far: CourtSightServePlacement;
+  };
+  shotDirections: {
+    near: CourtSightShotDirections;
+    far: CourtSightShotDirections;
+  };
+  rallyDistribution: CourtSightRallyDistribution;
+}
+
+export interface CourtSightQualitySummary {
+  trustScore: number;
+  trustGrade: string;
+  reprojErrorPx: number;
+  maxDriftPx: number;
+  farBaselineErrCm: number;
+  nearBaselineErrCm: number;
+  closeCallCount: number;
+  speedSummary?: string;
+  warnings: string[];
 }
 
 export interface CourtSightRallySummary {
@@ -233,6 +297,7 @@ export interface CourtSightMatchAnalytics {
   importedAt: number;
   importedBy: string;
   nearSideTeam: 'A' | 'B';
+  changeoverTimesSec?: number[];
   mode: 'singles' | 'doubles';
   nearHand?: string;
   farHand?: string;
@@ -264,6 +329,8 @@ export interface CourtSightMatchAnalytics {
     near: CourtSightSideStats;
     far: CourtSightSideStats;
   };
+  tactical?: CourtSightTacticalStats | null;
+  quality?: CourtSightQualitySummary | null;
   heatmaps?: CourtCoverageHeatmaps | null;
   courtPoints: CourtPointEvent[];
   rallies: CourtSightRallySummary[];
