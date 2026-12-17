@@ -71,7 +71,7 @@ async function ensureUserProfile(
       displayName: resolvedName,
       email: firebaseUser.email,
       isAnonymous: firebaseUser.isAnonymous,
-      preferredSports: ['table_tennis', 'tennis', 'padel'],
+      preferredSports: ['tennis', 'table_tennis', 'padel'],
       createdAt: now,
       updatedAt: now,
     };
@@ -99,7 +99,7 @@ async function ensureUserProfile(
     displayName: resolvedName,
     email: firebaseUser.email ?? null,
     isAnonymous: firebaseUser.isAnonymous,
-    preferredSports: ['table_tennis', 'tennis', 'padel'],
+    preferredSports: ['tennis', 'table_tennis', 'padel'],
     createdAt: now,
     updatedAt: now,
   };
@@ -141,7 +141,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               `Player-${firebaseUser.uid.slice(0, 4)}`,
             email: firebaseUser.email,
             isAnonymous: firebaseUser.isAnonymous,
-            preferredSports: ['table_tennis', 'tennis', 'padel'],
+            preferredSports: ['tennis', 'table_tennis', 'padel'],
             createdAt: Date.now(),
             updatedAt: Date.now(),
           });

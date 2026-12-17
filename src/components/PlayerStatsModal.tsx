@@ -5,16 +5,24 @@ import {
   BarChart3,
   Check,
   ChevronRight,
+  Crosshair,
   Flame,
+  Gauge,
   Share2,
   Swords,
+  Target,
   Trophy,
   Users,
   X,
+  Zap,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { SportBadge } from './SportBadge';
-import { computePlayerDetailStats, getPlayerInitials } from '../lib/leaderboard';
+import {
+  computePlayerDetailStats,
+  getPlayerInitials,
+  type PlayerSeasonProStats,
+} from '../lib/leaderboard';
 import { SPORT_META } from '../lib/sports';
 import type {
   GuestLinkTarget,
@@ -25,6 +33,229 @@ import type {
 } from '../types';
 
 type ModalTab = 'overview' | 'matches' | 'court';
+
+function pctStr(part: number, total: number): string {
+  if (total <= 0) return '--';
+  return `${Math.round((100 * part) / total)}%`;
+}
+
+function formatDistanceLabel(meters: number): string {
+  if (meters >= 1000) return `${(meters / 1000).toFixed(2)} km`;
+  return `${meters.toFixed(0)} m`;
+}
+
+function ProSeasonCard({
+  pro,
+  title,
+  subtitle,
+}: {
+  pro: PlayerSeasonProStats;
+  title: string;
+  subtitle: string;
+}) {
+  const strokeEntries = Object.entries(pro.strokeBreakdown).filter(
+    ([, c]) => c > 0
+  );
+  const totalStrokes = strokeEntries.reduce((sum, [, c]) => sum + c, 0);
+  const totalSrvTargets = pro.serveWide + pro.serveBody + pro.serveT;
+  const totalDirs = pro.crosscourtShots + pro.downTheLineShots;
+  const totalTargets = pro.targetShort + pro.targetMid + pro.targetDeep;
+  const servesCalled = pro.servesIn + pro.servesFault;
+  const shotsCalled = pro.shotsIn + pro.shotsOut;
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-2 rounded-xl bg-amber-50/80 px-3 py-2 text-[11px] dark:bg-amber-950/30">
+        <span className="font-extrabold text-amber-900 dark:text-amber-300">
+          {title}
+        </span>
+        <span className="font-semibold text-amber-700 dark:text-amber-400">
+          {subtitle}
+        </span>
+      </div>
+
+      {/* Top 4 Pro KPIs */}
+      <div className="grid grid-cols-2 gap-2">
+        <div className="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/70">
+          <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+            <Zap className="h-3 w-3 text-amber-500" />
+            Serve In %
+          </div>
+          <div className="mt-1 text-xl font-black text-slate-900 dark:text-slate-100">
+            {servesCalled > 0 ? `${pro.serveInPct.toFixed(1)}%` : '--'}
+          </div>
+          <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+            {servesCalled > 0
+              ? `${pro.servesIn}/${servesCalled} · ${pro.aces} aces · ${pro.doubleFaults} DF`
+              : `${pro.servesTotal} serves`}
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/70">
+          <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+            <Gauge className="h-3 w-3 text-sky-500" />
+            Serve Speed
+          </div>
+          <div className="mt-1 text-xl font-black text-sky-600 dark:text-sky-400">
+            {pro.maxServeSpeedKmh > 0 ? `${pro.maxServeSpeedKmh.toFixed(0)} km/h` : '--'}
+          </div>
+          <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+            Avg {pro.avgServeSpeedKmh > 0 ? `${pro.avgServeSpeedKmh.toFixed(0)} km/h` : '--'}
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/70">
+          <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+            <Target className="h-3 w-3 text-emerald-500" />
+            Shot IN %
+          </div>
+          <div className="mt-1 text-xl font-black text-emerald-700 dark:text-emerald-400">
+            {shotsCalled > 0 ? `${pro.shotInPct.toFixed(1)}%` : '--'}
+          </div>
+          <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+            {pro.winners}W / {pro.errorsOut}E · {pro.totalShots} shots
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/70">
+          <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+            <Flame className="h-3 w-3 text-orange-500" />
+            Peak Shot Speed
+          </div>
+          <div className="mt-1 text-xl font-black text-amber-600 dark:text-amber-400">
+            {pro.maxShotSpeedKmh > 0 ? `${pro.maxShotSpeedKmh.toFixed(0)} km/h` : '--'}
+          </div>
+          <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+            Avg {pro.avgShotSpeedKmh > 0 ? `${pro.avgShotSpeedKmh.toFixed(0)} km/h` : '--'}
+          </div>
+        </div>
+      </div>
+
+      {/* Physical & Positioning */}
+      <div className="grid grid-cols-3 gap-2 rounded-2xl border border-slate-100 bg-white p-3 text-center dark:border-slate-800 dark:bg-slate-800/40">
+        <div>
+          <div className="text-[10px] font-bold uppercase text-slate-400">Distance</div>
+          <div className="mt-0.5 text-sm font-black text-slate-900 dark:text-slate-100">
+            {formatDistanceLabel(pro.distanceRunM)}
+          </div>
+          <div className="text-[10px] text-slate-500">
+            {pro.avgDistancePerMatchM > 0 ? `${pro.avgDistancePerMatchM.toFixed(0)} m/M` : '--'}
+          </div>
+        </div>
+        <div>
+          <div className="text-[10px] font-bold uppercase text-slate-400">Peak Sprint</div>
+          <div className="mt-0.5 text-sm font-black text-slate-900 dark:text-slate-100">
+            {pro.maxSprintKmh > 0 ? `${pro.maxSprintKmh.toFixed(1)} km/h` : '--'}
+          </div>
+          <div className="text-[10px] text-slate-500">Net {pro.netApproachPct.toFixed(0)}%</div>
+        </div>
+        <div>
+          <div className="text-[10px] font-bold uppercase text-slate-400">Avg Depth</div>
+          <div className="mt-0.5 text-sm font-black text-slate-900 dark:text-slate-100">
+            {pro.framesTracked > 0 ? `${pro.avgDepthFromBaselineM.toFixed(2)} m` : '--'}
+          </div>
+          <div className="text-[10px] text-slate-500">from baseline</div>
+        </div>
+      </div>
+
+      {/* Serve Placement & Shot Tactics */}
+      {(pro.deuceServesTotal + pro.adServesTotal > 0 || totalDirs > 0 || totalTargets > 0) && (
+        <div className="space-y-2.5 rounded-2xl border border-slate-100 bg-slate-50/70 p-3 text-xs dark:border-slate-800 dark:bg-slate-800/50">
+          <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <Crosshair className="h-3.5 w-3.5 text-sky-500" />
+            Tactical Profile
+          </div>
+
+          {pro.deuceServesTotal + pro.adServesTotal > 0 && (
+            <div className="space-y-1">
+              <div className="flex justify-between text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                <span>
+                  Deuce {pctStr(pro.deuceServesIn, pro.deuceServesTotal)} ({pro.deuceServesIn}/
+                  {pro.deuceServesTotal})
+                </span>
+                <span>
+                  Ad {pctStr(pro.adServesIn, pro.adServesTotal)} ({pro.adServesIn}/
+                  {pro.adServesTotal})
+                </span>
+              </div>
+              {totalSrvTargets > 0 && (
+                <>
+                  <div className="flex justify-between text-[10px] font-bold text-slate-500">
+                    <span>Wide {pctStr(pro.serveWide, totalSrvTargets)}</span>
+                    <span>Body {pctStr(pro.serveBody, totalSrvTargets)}</span>
+                    <span>T {pctStr(pro.serveT, totalSrvTargets)}</span>
+                  </div>
+                  <div className="flex h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+                    <div className="bg-sky-500" style={{ width: `${(100 * pro.serveWide) / totalSrvTargets}%` }} />
+                    <div className="bg-amber-500" style={{ width: `${(100 * pro.serveBody) / totalSrvTargets}%` }} />
+                    <div className="bg-emerald-500" style={{ width: `${(100 * pro.serveT) / totalSrvTargets}%` }} />
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {totalDirs > 0 && (
+            <div className="space-y-1">
+              <div className="flex justify-between text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                <span>Crosscourt {pctStr(pro.crosscourtShots, totalDirs)} ({pro.crosscourtShots})</span>
+                <span>DTL {pctStr(pro.downTheLineShots, totalDirs)} ({pro.downTheLineShots})</span>
+              </div>
+              <div className="flex h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+                <div className="bg-indigo-500" style={{ width: `${(100 * pro.crosscourtShots) / totalDirs}%` }} />
+                <div className="bg-rose-500" style={{ width: `${(100 * pro.downTheLineShots) / totalDirs}%` }} />
+              </div>
+            </div>
+          )}
+
+          {totalTargets > 0 && (
+            <div className="space-y-1">
+              <div className="flex justify-between text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                <span>Shot Depth</span>
+                <span>
+                  Short {pctStr(pro.targetShort, totalTargets)} · Mid {pctStr(pro.targetMid, totalTargets)} · Deep{' '}
+                  {pctStr(pro.targetDeep, totalTargets)}
+                </span>
+              </div>
+              <div className="flex h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+                <div className="bg-amber-400" style={{ width: `${(100 * pro.targetShort) / totalTargets}%` }} />
+                <div className="bg-sky-500" style={{ width: `${(100 * pro.targetMid) / totalTargets}%` }} />
+                <div className="bg-emerald-500" style={{ width: `${(100 * pro.targetDeep) / totalTargets}%` }} />
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Stroke Mix */}
+      {strokeEntries.length > 0 && (
+        <div className="space-y-1.5 rounded-2xl border border-slate-100 bg-white p-3 dark:border-slate-800 dark:bg-slate-800/40">
+          <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Stroke Mix ({totalStrokes})
+          </div>
+          {strokeEntries
+            .sort((a, b) => b[1] - a[1])
+            .map(([stroke, count]) => {
+              const pct = totalStrokes > 0 ? Math.round((100 * count) / totalStrokes) : 0;
+              return (
+                <div key={stroke} className="space-y-0.5 text-[11px]">
+                  <div className="flex justify-between font-semibold text-slate-700 dark:text-slate-200">
+                    <span>{stroke}</span>
+                    <span>
+                      {count} ({pct}%)
+                    </span>
+                  </div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                    <div className="h-full rounded-full bg-emerald-500" style={{ width: `${pct}%` }} />
+                  </div>
+                </div>
+              );
+            })}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function PlayerStatsModal({
   row,
@@ -40,6 +271,7 @@ export function PlayerStatsModal({
   guestLinks,
   guestNames,
   userNames,
+  initialTab = 'overview',
   onClose,
 }: {
   row: LeaderboardRow;
@@ -55,9 +287,10 @@ export function PlayerStatsModal({
   guestLinks?: ReadonlyMap<string, GuestLinkTarget>;
   guestNames?: ReadonlyMap<string, string>;
   userNames?: ReadonlyMap<string, string>;
+  initialTab?: ModalTab;
   onClose: () => void;
 }) {
-  const [activeTab, setActiveTab] = useState<ModalTab>('overview');
+  const [activeTab, setActiveTab] = useState<ModalTab>(initialTab);
   const [copied, setCopied] = useState(false);
 
   const detail = useMemo(
@@ -87,8 +320,8 @@ export function PlayerStatsModal({
   );
 
   useEffect(() => {
-    setActiveTab('overview');
-  }, [row.playerId]);
+    setActiveTab(initialTab);
+  }, [row.playerId, initialTab]);
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -129,9 +362,16 @@ export function PlayerStatsModal({
       `Meets: ${detail.meetsPlayed} · Streak: ${streakText} (Best ${detail.bestWinStreak}W) · L5: ${formText}`,
     ];
     if (hasCourtStats) {
-      lines.push(
-        `CourtSight Pro: ${detail.courtTelemetry.maxShotSpeedKmh} km/h peak · ${detail.courtTelemetry.avgInPercentage}% In (${detail.courtTelemetry.trackedMatches} tracked)`
-      );
+      const spro = detail.courtTelemetry.singlesPro;
+      if (spro) {
+        lines.push(
+          `CourtSight Pro (${spro.trackedMatches} Singles): Peak ${spro.maxShotSpeedKmh} km/h · Serve ${spro.serveInPct.toFixed(0)}% · Shot IN ${spro.shotInPct.toFixed(0)}% · ${spro.winners}W/${spro.errorsOut}E · ${formatDistanceLabel(spro.distanceRunM)}`
+        );
+      } else {
+        lines.push(
+          `CourtSight Pro: ${detail.courtTelemetry.maxShotSpeedKmh} km/h peak · ${detail.courtTelemetry.avgInPercentage}% In (${detail.courtTelemetry.trackedMatches} tracked)`
+        );
+      }
     }
     const text = lines.join('\n');
 
@@ -303,7 +543,7 @@ export function PlayerStatsModal({
               }`}
             >
               <BarChart3 className="h-3.5 w-3.5 text-amber-500" />
-              Court Stats
+              Pro Stats
             </button>
           )}
         </div>
@@ -600,56 +840,75 @@ export function PlayerStatsModal({
           </section>
         )}
 
-        {/* COURT STATS TAB */}
+        {/* PRO / COURT STATS TAB */}
         {activeTab === 'court' && hasCourtStats && (
           <div className="mt-3 space-y-4">
-            <div className="grid grid-cols-2 gap-2">
-              <div className="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/70">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Peak Shot Speed
+            {detail.courtTelemetry.singlesPro ? (
+              <ProSeasonCard
+                pro={detail.courtTelemetry.singlesPro}
+                title={`${seasonLabel} · Individual Pro Stats`}
+                subtitle={`${detail.courtTelemetry.singlesPro.trackedMatches} Singles ${
+                  detail.courtTelemetry.singlesPro.trackedMatches === 1 ? 'match' : 'matches'
+                }`}
+              />
+            ) : !detail.courtTelemetry.doublesPro ? (
+              <div className="grid grid-cols-2 gap-2">
+                <div className="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/70">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Peak Shot Speed
+                  </div>
+                  <div className="mt-1 text-xl font-black text-amber-600 dark:text-amber-400">
+                    {detail.courtTelemetry.maxShotSpeedKmh} km/h
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    Across {detail.courtTelemetry.trackedMatches} tracked{' '}
+                    {detail.courtTelemetry.trackedMatches === 1 ? 'match' : 'matches'}
+                  </div>
                 </div>
-                <div className="mt-1 text-xl font-black text-amber-600 dark:text-amber-400">
-                  {detail.courtTelemetry.maxShotSpeedKmh} km/h
-                </div>
-                <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                  Across {detail.courtTelemetry.trackedMatches} tracked{' '}
-                  {detail.courtTelemetry.trackedMatches === 1
-                    ? 'match'
-                    : 'matches'}
-                </div>
-              </div>
 
-              <div className="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/70">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Avg In-Bounds
-                </div>
-                <div className="mt-1 text-xl font-black text-emerald-700 dark:text-emerald-400">
-                  {detail.courtTelemetry.avgInPercentage.toFixed(1)}%
-                </div>
-                <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                  {detail.courtTelemetry.totalRallies} rallies ·{' '}
-                  {detail.courtTelemetry.totalHits} hits
+                <div className="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/70">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Avg In-Bounds
+                  </div>
+                  <div className="mt-1 text-xl font-black text-emerald-700 dark:text-emerald-400">
+                    {detail.courtTelemetry.avgInPercentage.toFixed(1)}%
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    {detail.courtTelemetry.totalRallies} rallies ·{' '}
+                    {detail.courtTelemetry.totalHits} hits
+                  </div>
                 </div>
               </div>
-            </div>
+            ) : null}
+
+            {detail.courtTelemetry.doublesPro && (
+              <ProSeasonCard
+                pro={detail.courtTelemetry.doublesPro}
+                title={`${seasonLabel} · Doubles Team Telemetry`}
+                subtitle={`${detail.courtTelemetry.doublesPro.trackedMatches} Doubles ${
+                  detail.courtTelemetry.doublesPro.trackedMatches === 1 ? 'match' : 'matches'
+                } (shared side)`}
+              />
+            )}
 
             <section className="space-y-2">
               <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 <Activity className="h-3.5 w-3.5" />
-                CourtSight Tracked Matches
+                Match-by-Match Pro Log ({detail.courtTelemetry.proMatchHistory.length})
               </h3>
               <ul className="space-y-1.5">
-                {detail.courtTelemetry.trackedMatchList.map((m) => {
+                {detail.courtTelemetry.proMatchHistory.map((m) => {
                   const meetTitle = meetTitleById?.get(m.meetId);
+                  const ps = m.proStats;
                   return (
                     <li key={m.matchId}>
                       <Link
                         to={`/meets/${m.meetId}/matches/${m.matchId}?tab=stats`}
                         onClick={onClose}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-white px-3 py-2 text-xs transition hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-800/40 dark:hover:bg-slate-800"
+                        className="block rounded-xl border border-slate-100 bg-white px-3 py-2 text-xs transition hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-800/40 dark:hover:bg-slate-800"
                       >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0 flex items-center gap-1.5">
                             <span
                               className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold uppercase ${
                                 m.outcome === 'win'
@@ -666,23 +925,48 @@ export function PlayerStatsModal({
                                 : 'L'}
                             </span>
                             <span className="truncate font-semibold text-slate-900 dark:text-slate-100">
+                              {m.partnerNames.length > 0
+                                ? `w/ ${m.partnerNames.join(' & ')} `
+                                : ''}
                               vs {m.opponentNames.join(' & ')}
                             </span>
+                            {m.isDoublesTeamShared && (
+                              <span className="shrink-0 rounded bg-slate-100 px-1 py-0.5 text-[9px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                                Team
+                              </span>
+                            )}
                           </div>
-                          {meetTitle && (
-                            <div className="mt-0.5 truncate text-[10px] text-slate-400 dark:text-slate-500">
-                              {meetTitle}
-                            </div>
-                          )}
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <span className="font-mono text-xs font-bold text-slate-700 dark:text-slate-200">
+                              {m.scoreSummary}
+                            </span>
+                            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                              View
+                            </span>
+                          </div>
                         </div>
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          <span className="font-mono text-xs font-bold text-slate-700 dark:text-slate-200">
-                            {m.scoreSummary}
-                          </span>
-                          <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
-                            View
-                          </span>
-                        </div>
+                        {ps && (
+                          <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] text-slate-500 dark:text-slate-400">
+                            <span>{ps.totalShots} shots</span>
+                            {ps.maxShotSpeedKmh > 0 && (
+                              <span>Max {ps.maxShotSpeedKmh.toFixed(0)} km/h</span>
+                            )}
+                            {ps.servesIn + ps.servesFault > 0 && (
+                              <span>Srv {ps.serveInPct.toFixed(0)}%</span>
+                            )}
+                            <span>
+                              {ps.winners}W/{ps.errorsOut}E
+                            </span>
+                            {ps.distanceRunM > 0 && (
+                              <span>{ps.distanceRunM.toFixed(0)} m</span>
+                            )}
+                          </div>
+                        )}
+                        {meetTitle && (
+                          <div className="mt-0.5 truncate text-[10px] text-slate-400 dark:text-slate-500">
+                            {meetTitle}
+                          </div>
+                        )}
                       </Link>
                     </li>
                   );

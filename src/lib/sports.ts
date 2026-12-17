@@ -29,7 +29,14 @@ export interface SportMeta {
   checkboxClass: string;
 }
 
-export const SPORTS: Sport[] = ['table_tennis', 'tennis', 'padel'];
+export const SPORTS: Sport[] = ['tennis', 'table_tennis', 'padel'];
+
+export function getDefaultPreferredSport(
+  preferredSports?: readonly Sport[]
+): Sport {
+  if (!preferredSports || preferredSports.length === 0) return SPORTS[0];
+  return preferredSports.includes('tennis') ? 'tennis' : preferredSports[0];
+}
 
 export const SPORT_META: Record<Sport, SportMeta> = {
   table_tennis: {

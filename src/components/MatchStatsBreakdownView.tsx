@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import {
   Activity,
   BarChart2,
@@ -8,6 +9,7 @@ import {
   Timer,
   Zap,
 } from 'lucide-react';
+import { computeTeamProStatsFromAnalytics } from '../lib/courtProStats';
 import {
   formatChangeoverTimestamps,
   getSideTeamLabel,
@@ -37,8 +39,12 @@ export function MatchStatsBreakdownView({
 }) {
   const teamASideKey = analytics.nearSideTeam === 'A' ? 'near' : 'far';
   const teamBSideKey = analytics.nearSideTeam === 'A' ? 'far' : 'near';
-  const teamAStats = analytics.sides[teamASideKey];
-  const teamBStats = analytics.sides[teamBSideKey];
+  const teamStats = useMemo(
+    () => analytics.teamStats ?? computeTeamProStatsFromAnalytics(analytics),
+    [analytics]
+  );
+  const teamAStats = teamStats.A;
+  const teamBStats = teamStats.B;
 
   const teamALabel = getSideTeamLabel(
     teamASideKey,
@@ -55,6 +61,8 @@ export function MatchStatsBreakdownView({
 
   const hasChangeovers =
     Boolean(analytics.changeoverTimesSec && analytics.changeoverTimesSec.length > 0);
+  const hasChangeoverMovement =
+    !hasChangeovers || Boolean(analytics.movementBuckets && analytics.movementBuckets.length > 0);
   const strokeEntries = Object.entries(analytics.strokeBreakdown).filter(
     ([, count]) => count > 0
   );
@@ -72,51 +80,114 @@ export function MatchStatsBreakdownView({
     bVal: string;
   }> = [
     {
-      label: 'Distance Run',
-      aVal: `${teamAStats.distanceRunM.toFixed(1)} m`,
-      bVal: `${teamBStats.distanceRunM.toFixed(1)} m`,
-    },
-    {
-      label: 'Peak Sprint',
-      aVal: `${teamAStats.maxSprintKmh.toFixed(1)} km/h`,
-      bVal: `${teamBStats.maxSprintKmh.toFixed(1)} km/h`,
-    },
-    {
-      label: 'Net Approach',
-      aVal: `${teamAStats.netApproachPct.toFixed(1)}%`,
-      bVal: `${teamBStats.netApproachPct.toFixed(1)}%`,
-    },
-    {
-      label: 'Avg Depth from Baseline',
-      aVal: `${teamAStats.avgDepthFromBaselineM.toFixed(2)} m`,
-      bVal: `${teamBStats.avgDepthFromBaselineM.toFixed(2)} m`,
-    },
-    {
       label: 'Total Shots',
       aVal: String(teamAStats.totalShots),
       bVal: String(teamBStats.totalShots),
     },
     {
-      label: 'Avg Shot Speed',
+      label: 'Shot Accuracy (IN%)',
       aVal:
-        teamAStats.avgShotSpeedKmh > 0
-          ? `${teamAStats.avgShotSpeedKmh.toFixed(0)} km/h`
+        teamAStats.shotsIn + teamAStats.shotsOut > 0
+          ? `${teamAStats.shotInPct.toFixed(1)}% (${teamAStats.shotsIn}/${
+              teamAStats.shotsIn + teamAStats.shotsOut
+            })`
           : '--',
       bVal:
-        teamBStats.avgShotSpeedKmh > 0
-          ? `${teamBStats.avgShotSpeedKmh.toFixed(0)} km/h`
+        teamBStats.shotsIn + teamBStats.shotsOut > 0
+          ? `${teamBStats.shotInPct.toFixed(1)}% (${teamBStats.shotsIn}/${
+              teamBStats.shotsIn + teamBStats.shotsOut
+            })`
           : '--',
     },
     {
-      label: 'Max Shot Speed',
+      label: 'Winners / Out Errors',
+      aVal: `${teamAStats.winners}W / ${teamAStats.errorsOut}E`,
+      bVal: `${teamBStats.winners}W / ${teamBStats.errorsOut}E`,
+    },
+    {
+      label: 'Serve Accuracy',
+      aVal:
+        teamAStats.servesIn + teamAStats.servesFault > 0
+          ? `${teamAStats.serveInPct.toFixed(0)}% (${teamAStats.servesIn}/${
+              teamAStats.servesIn + teamAStats.servesFault
+            })`
+          : '--',
+      bVal:
+        teamBStats.servesIn + teamBStats.servesFault > 0
+          ? `${teamBStats.serveInPct.toFixed(0)}% (${teamBStats.servesIn}/${
+              teamBStats.servesIn + teamBStats.servesFault
+            })`
+          : '--',
+    },
+    {
+      label: 'Aces / Double Faults',
+      aVal: `${teamAStats.aces} / ${teamAStats.doubleFaults}`,
+      bVal: `${teamBStats.aces} / ${teamBStats.doubleFaults}`,
+    },
+    {
+      label: 'Avg / Max Serve Speed',
+      aVal:
+        teamAStats.maxServeSpeedKmh > 0
+          ? `${teamAStats.avgServeSpeedKmh.toFixed(0)} / ${teamAStats.maxServeSpeedKmh.toFixed(
+              0
+            )} km/h`
+          : '--',
+      bVal:
+        teamBStats.maxServeSpeedKmh > 0
+          ? `${teamBStats.avgServeSpeedKmh.toFixed(0)} / ${teamBStats.maxServeSpeedKmh.toFixed(
+              0
+            )} km/h`
+          : '--',
+    },
+    {
+      label: 'Avg / Max Shot Speed',
       aVal:
         teamAStats.maxShotSpeedKmh > 0
-          ? `${teamAStats.maxShotSpeedKmh.toFixed(0)} km/h`
+          ? `${teamAStats.avgShotSpeedKmh.toFixed(0)} / ${teamAStats.maxShotSpeedKmh.toFixed(
+              0
+            )} km/h`
           : '--',
       bVal:
         teamBStats.maxShotSpeedKmh > 0
-          ? `${teamBStats.maxShotSpeedKmh.toFixed(0)} km/h`
+          ? `${teamBStats.avgShotSpeedKmh.toFixed(0)} / ${teamBStats.maxShotSpeedKmh.toFixed(
+              0
+            )} km/h`
           : '--',
+    },
+    {
+      label: 'Crosscourt / DTL',
+      aVal:
+        teamAStats.crosscourtShots + teamAStats.downTheLineShots > 0
+          ? `${teamAStats.crosscourtShots} / ${teamAStats.downTheLineShots}`
+          : '--',
+      bVal:
+        teamBStats.crosscourtShots + teamBStats.downTheLineShots > 0
+          ? `${teamBStats.crosscourtShots} / ${teamBStats.downTheLineShots}`
+          : '--',
+    },
+    {
+      label: 'Distance Run',
+      aVal: hasChangeoverMovement ? `${teamAStats.distanceRunM.toFixed(1)} m` : '--',
+      bVal: hasChangeoverMovement ? `${teamBStats.distanceRunM.toFixed(1)} m` : '--',
+    },
+    {
+      label: 'Peak Sprint',
+      aVal: hasChangeoverMovement ? `${teamAStats.maxSprintKmh.toFixed(1)} km/h` : '--',
+      bVal: hasChangeoverMovement ? `${teamBStats.maxSprintKmh.toFixed(1)} km/h` : '--',
+    },
+    {
+      label: 'Net Approach',
+      aVal: hasChangeoverMovement ? `${teamAStats.netApproachPct.toFixed(1)}%` : '--',
+      bVal: hasChangeoverMovement ? `${teamBStats.netApproachPct.toFixed(1)}%` : '--',
+    },
+    {
+      label: 'Avg Depth from Baseline',
+      aVal: hasChangeoverMovement
+        ? `${teamAStats.avgDepthFromBaselineM.toFixed(2)} m`
+        : '--',
+      bVal: hasChangeoverMovement
+        ? `${teamBStats.avgDepthFromBaselineM.toFixed(2)} m`
+        : '--',
     },
   ];
 
@@ -426,34 +497,30 @@ export function MatchStatsBreakdownView({
         </section>
       )}
 
-      {/* Team A vs Team B Side Comparison */}
+      {/* Team A vs Team B Individual / Team Comparison */}
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
         <div className="border-b border-slate-100 bg-slate-50/80 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-800/50">
           <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-300">
             <Activity className="h-3.5 w-3.5 text-emerald-500" />
-            {hasChangeovers
-              ? 'Court End Comparison (Near vs Far)'
-              : `${analytics.mode === 'doubles' ? 'Team' : 'Player'} Comparison (${
-                  teamASideKey === 'near' ? 'A = Near' : 'A = Far'
-                })`}
+            {analytics.mode === 'doubles'
+              ? `Team Comparison (${teamASideKey === 'near' ? 'A = Near' : 'A = Far'})`
+              : `Individual Comparison (${teamASideKey === 'near' ? 'A = Near' : 'A = Far'})`}
           </h3>
           {hasChangeovers && (
             <p className="mt-0.5 text-[10px] text-amber-700 dark:text-amber-300">
-              Changeovers marked at{' '}
-              {formatChangeoverTimestamps(analytics.changeoverTimesSec)} —
-              movement distance above reflects Near vs Far court halves.
+              Changeover-adjusted at{' '}
+              {formatChangeoverTimestamps(analytics.changeoverTimesSec)}
+              {!hasChangeoverMovement
+                ? ' · Re-export from CourtSight v2 to split movement across ends.'
+                : '.'}
             </p>
           )}
         </div>
         <div className="divide-y divide-slate-100 text-xs dark:divide-slate-800">
           <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1fr)] items-center gap-2 bg-slate-50/40 px-3 py-2 text-[11px] font-extrabold text-slate-500 dark:bg-slate-900 dark:text-slate-400">
-            <span className="truncate text-left">
-              {hasChangeovers ? 'Near End' : teamALabel}
-            </span>
+            <span className="truncate text-left">{teamALabel}</span>
             <span className="text-center">Metric</span>
-            <span className="truncate text-right">
-              {hasChangeovers ? 'Far End' : teamBLabel}
-            </span>
+            <span className="truncate text-right">{teamBLabel}</span>
           </div>
           {comparisonRows.map((row) => (
             <div

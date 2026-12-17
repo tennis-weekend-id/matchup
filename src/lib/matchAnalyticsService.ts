@@ -5,12 +5,14 @@ import {
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
+import { computeTeamProStatsFromAnalytics } from './courtProStats';
 import type { ParsedCourtSightPayload } from './courtSightParser';
 import { db } from './firebase';
 import type {
   CourtSightMatchAnalytics,
   Match,
   MatchAnalyticsSummary,
+  MatchFormat,
 } from '../types';
 
 const ANALYTICS_DOC_ID = 'courtsight';
@@ -39,6 +41,8 @@ export function buildMatchAnalyticsSummary(
     | 'importedAt'
     | 'importedBy'
     | 'nearSideTeam'
+    | 'changeoverTimesSec'
+    | 'mode'
     | 'heatmaps'
     | 'heatmapImageDataUrl'
     | 'totalBounces'
@@ -46,8 +50,11 @@ export function buildMatchAnalyticsSummary(
     | 'inPercentage'
     | 'maxShotSpeedKmh'
     | 'totalRallies'
-  >
+    | 'teamStats'
+  >,
+  format?: MatchFormat
 ): MatchAnalyticsSummary {
+  const changeoverCount = analytics.changeoverTimesSec?.length ?? 0;
   return {
     source: analytics.source,
     schemaVersion: analytics.schemaVersion,
@@ -61,6 +68,14 @@ export function buildMatchAnalyticsSummary(
     inPercentage: analytics.inPercentage,
     maxShotSpeedKmh: analytics.maxShotSpeedKmh,
     totalRallies: analytics.totalRallies,
+    format: format ?? analytics.mode,
+    changeoverCount,
+    ...(analytics.teamStats
+      ? {
+          teamA: analytics.teamStats.A,
+          teamB: analytics.teamStats.B,
+        }
+      : {}),
   };
 }
 
@@ -95,7 +110,7 @@ export function subscribeMatchCourtSightAnalytics(
 }
 
 export async function saveMatchCourtSightAnalytics(
-  match: Pick<Match, 'id' | 'meetId'>,
+  match: Pick<Match, 'id' | 'meetId'> & { format?: MatchFormat },
   parsed: ParsedCourtSightPayload,
   nearSideTeam: 'A' | 'B',
   userId: string,
@@ -108,7 +123,7 @@ export async function saveMatchCourtSightAnalytics(
     changeoverTimesSec && changeoverTimesSec.length > 0
       ? changeoverTimesSec
       : undefined;
-  const fullDoc: CourtSightMatchAnalytics = stripUndefinedDeep({
+  const draftDoc: CourtSightMatchAnalytics = stripUndefinedDeep({
     ...parsed,
     matchId: match.id,
     meetId: match.meetId,
@@ -117,8 +132,13 @@ export async function saveMatchCourtSightAnalytics(
     nearSideTeam,
     ...(cleanChangeovers ? { changeoverTimesSec: cleanChangeovers } : {}),
   });
+  const teamStats = computeTeamProStatsFromAnalytics(draftDoc);
+  const fullDoc: CourtSightMatchAnalytics = stripUndefinedDeep({
+    ...draftDoc,
+    teamStats,
+  });
 
-  const summary = buildMatchAnalyticsSummary(fullDoc);
+  const summary = buildMatchAnalyticsSummary(fullDoc, match.format);
   const batch = writeBatch(db);
   batch.set(
     doc(db, 'matches', match.id, 'analytics', ANALYTICS_DOC_ID),
@@ -136,20 +156,27 @@ export async function saveMatchCourtSightAnalytics(
 export async function updateMatchAnalyticsNearSide(
   matchId: string,
   analytics: CourtSightMatchAnalytics,
-  nextNearSideTeam: 'A' | 'B'
+  nextNearSideTeam: 'A' | 'B',
+  matchFormat?: MatchFormat
 ): Promise<void> {
   if (!db) throw new Error('Firestore is not configured.');
 
   const now = Date.now();
-  const updated: CourtSightMatchAnalytics = {
+  const draft: CourtSightMatchAnalytics = {
     ...analytics,
     nearSideTeam: nextNearSideTeam,
   };
-  const summary = buildMatchAnalyticsSummary(updated);
+  const teamStats = stripUndefinedDeep(computeTeamProStatsFromAnalytics(draft));
+  const updated: CourtSightMatchAnalytics = {
+    ...draft,
+    teamStats,
+  };
+  const summary = buildMatchAnalyticsSummary(updated, matchFormat);
 
   const batch = writeBatch(db);
   batch.update(doc(db, 'matches', matchId, 'analytics', ANALYTICS_DOC_ID), {
     nearSideTeam: nextNearSideTeam,
+    teamStats,
   });
   batch.update(doc(db, 'matches', matchId), {
     courtStatsSummary: summary,
@@ -160,18 +187,88 @@ export async function updateMatchAnalyticsNearSide(
 
 export async function updateMatchAnalyticsChangeovers(
   matchId: string,
-  changeoverTimesSec: number[]
+  changeoverTimesSec: number[],
+  analytics?: CourtSightMatchAnalytics,
+  matchFormat?: MatchFormat
 ): Promise<void> {
   if (!db) throw new Error('Firestore is not configured.');
   const now = Date.now();
+  const sourceDoc = analytics ?? (await getMatchCourtSightAnalytics(matchId));
   const batch = writeBatch(db);
-  batch.update(doc(db, 'matches', matchId, 'analytics', ANALYTICS_DOC_ID), {
-    changeoverTimesSec,
-  });
-  batch.update(doc(db, 'matches', matchId), {
-    updatedAt: now,
-  });
+
+  if (sourceDoc) {
+    const updated: CourtSightMatchAnalytics = {
+      ...sourceDoc,
+      changeoverTimesSec,
+    };
+    const teamStats = stripUndefinedDeep(computeTeamProStatsFromAnalytics(updated));
+    updated.teamStats = teamStats;
+    const summary = buildMatchAnalyticsSummary(updated, matchFormat);
+    batch.update(doc(db, 'matches', matchId, 'analytics', ANALYTICS_DOC_ID), {
+      changeoverTimesSec,
+      teamStats,
+    });
+    batch.update(doc(db, 'matches', matchId), {
+      courtStatsSummary: summary,
+      updatedAt: now,
+    });
+  } else {
+    batch.update(doc(db, 'matches', matchId, 'analytics', ANALYTICS_DOC_ID), {
+      changeoverTimesSec,
+    });
+    batch.update(doc(db, 'matches', matchId), {
+      updatedAt: now,
+    });
+  }
   await batch.commit();
+}
+
+export function matchNeedsProStatsBackfill(
+  match: Pick<Match, 'sport' | 'format' | 'courtStatsSummary'>
+): boolean {
+  if (match.sport !== 'tennis' || !match.courtStatsSummary) return false;
+  return !match.courtStatsSummary.teamA || !match.courtStatsSummary.teamB || !match.courtStatsSummary.format;
+}
+
+export async function backfillMatchAnalyticsSummaries(
+  matches: readonly Pick<Match, 'id' | 'meetId' | 'sport' | 'format' | 'courtStatsSummary'>[],
+  onProgress?: (done: number, total: number) => void
+): Promise<{ updated: number; skipped: number }> {
+  if (!db) throw new Error('Firestore is not configured.');
+  const targets = matches.filter((m) => matchNeedsProStatsBackfill(m));
+  let updatedCount = 0;
+  let skippedCount = 0;
+
+  for (let i = 0; i < targets.length; i += 1) {
+    const m = targets[i];
+    const docData = await getMatchCourtSightAnalytics(m.id);
+    if (!docData) {
+      skippedCount += 1;
+      onProgress?.(i + 1, targets.length);
+      continue;
+    }
+
+    const teamStats = stripUndefinedDeep(computeTeamProStatsFromAnalytics(docData));
+    const enriched: CourtSightMatchAnalytics = {
+      ...docData,
+      teamStats,
+    };
+    const summary = stripUndefinedDeep(buildMatchAnalyticsSummary(enriched, m.format));
+    const now = Date.now();
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'matches', m.id, 'analytics', ANALYTICS_DOC_ID), {
+      teamStats,
+    });
+    batch.update(doc(db, 'matches', m.id), {
+      courtStatsSummary: summary,
+      updatedAt: now,
+    });
+    await batch.commit();
+    updatedCount += 1;
+    onProgress?.(i + 1, targets.length);
+  }
+
+  return { updated: updatedCount, skipped: skippedCount };
 }
 
 export async function deleteMatchCourtSightAnalytics(

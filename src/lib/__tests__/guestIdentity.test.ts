@@ -142,6 +142,7 @@ describe('guestIdentity', () => {
         id: buildGuestId('Siti'),
         displayName: 'Siti',
         normalizedName: 'siti',
+        preferredSports: ['tennis', 'padel'],
         createdBy: 'host1',
         linkedUserId: null,
         createdAt: 60,
@@ -170,6 +171,7 @@ describe('guestIdentity', () => {
       buildGuestId('Siti'),
     ]);
     expect(pickerDirectory[0].linkedGuestNames).toEqual(['Budi']);
+    expect(pickerDirectory[1].preferredSports).toEqual(['tennis', 'padel']);
 
     const userNames = buildUserNameMap(users);
     expect(

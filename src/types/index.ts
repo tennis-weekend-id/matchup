@@ -25,6 +25,7 @@ export interface GuestPlayer {
   id: string;
   displayName: string;
   normalizedName: string;
+  preferredSports?: Sport[];
   createdBy: string;
   linkedUserId?: string | null;
   linkedUserName?: string | null;
@@ -154,6 +155,50 @@ export type MatchStatus = 'scheduled' | 'in_progress' | 'completed';
 export type CourtSide = 'near' | 'far';
 export type CourtCallVerdict = 'IN' | 'OUT' | 'FAULT';
 
+export interface PlayerMatchProStats {
+  // Movement
+  framesTracked: number;
+  distanceRunM: number;
+  maxSprintKmh: number;
+  netApproachPct: number;
+  avgDepthFromBaselineM: number;
+  // Shots & Accuracy
+  totalShots: number;
+  avgShotSpeedKmh: number;
+  maxShotSpeedKmh: number;
+  avgForehandSpeedKmh?: number;
+  avgBackhandSpeedKmh?: number;
+  shotsIn: number;
+  shotsOut: number;
+  shotInPct: number;
+  winners: number;
+  errorsOut: number;
+  ralliesWon: number;
+  // Serve
+  servesTotal: number;
+  servesIn: number;
+  servesFault: number;
+  serveInPct: number;
+  avgServeSpeedKmh: number;
+  maxServeSpeedKmh: number;
+  aces: number;
+  doubleFaults: number;
+  deuceServesTotal: number;
+  deuceServesIn: number;
+  adServesTotal: number;
+  adServesIn: number;
+  serveWide: number;
+  serveBody: number;
+  serveT: number;
+  // Strokes & Tactics
+  strokeBreakdown: Record<string, number>;
+  crosscourtShots: number;
+  downTheLineShots: number;
+  targetShort: number;
+  targetMid: number;
+  targetDeep: number;
+}
+
 export interface MatchAnalyticsSummary {
   source: 'courtsight';
   schemaVersion: number;
@@ -167,6 +212,10 @@ export interface MatchAnalyticsSummary {
   inPercentage: number;
   maxShotSpeedKmh: number;
   totalRallies: number;
+  format?: MatchFormat;
+  changeoverCount?: number;
+  teamA?: PlayerMatchProStats;
+  teamB?: PlayerMatchProStats;
 }
 
 export interface CourtPointEvent {
@@ -211,6 +260,39 @@ export interface CourtSightSideStats {
   avgShotSpeedKmh: number;
   maxShotSpeedKmh: number;
   strokeBreakdown: Record<string, number>;
+  // v2 per-side pro telemetry (optional for v1 backward compatibility)
+  servesTotal?: number;
+  servesIn?: number;
+  servesFault?: number;
+  serveInPct?: number;
+  avgServeSpeedKmh?: number;
+  maxServeSpeedKmh?: number;
+  aces?: number;
+  doubleFaults?: number;
+  avgGroundstrokeSpeedKmh?: number;
+  avgForehandSpeedKmh?: number;
+  avgBackhandSpeedKmh?: number;
+  shotsIn?: number;
+  shotsOut?: number;
+  shotInPct?: number;
+  winners?: number;
+  errorsOut?: number;
+  ralliesWon?: number;
+}
+
+export interface CourtSightMovementBucketSide {
+  frames: number;
+  distM: number;
+  netFrames: number;
+  depthSumM: number;
+  maxSprintKmh: number;
+}
+
+export interface CourtSightMovementBucket {
+  t0: number;
+  t1: number;
+  near: CourtSightMovementBucketSide;
+  far: CourtSightMovementBucketSide;
 }
 
 export interface CourtSightBounceZones {
@@ -286,6 +368,9 @@ export interface CourtSightRallySummary {
   lastCall: string;
   outcome: string;
   maxSpeedKmh: number;
+  serverSide?: CourtSide | null;
+  lastHitSide?: CourtSide | null;
+  winnerSide?: CourtSide | null;
 }
 
 export interface CourtSightMatchAnalytics {
@@ -301,6 +386,8 @@ export interface CourtSightMatchAnalytics {
   mode: 'singles' | 'doubles';
   nearHand?: string;
   farHand?: string;
+  nearPlayerName?: string;
+  farPlayerName?: string;
   fps?: number;
   totalFrames?: number;
   durationSec?: number;
@@ -329,6 +416,11 @@ export interface CourtSightMatchAnalytics {
     near: CourtSightSideStats;
     far: CourtSightSideStats;
   };
+  teamStats?: {
+    A: PlayerMatchProStats;
+    B: PlayerMatchProStats;
+  };
+  movementBuckets?: CourtSightMovementBucket[];
   tactical?: CourtSightTacticalStats | null;
   quality?: CourtSightQualitySummary | null;
   heatmaps?: CourtCoverageHeatmaps | null;

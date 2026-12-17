@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Award, ChevronRight, Search } from 'lucide-react';
+import { Award, ChevronRight, RefreshCw, Search, Zap } from 'lucide-react';
 import { LeaderboardPodium } from '../components/LeaderboardPodium';
 import { LeaderboardTable } from '../components/LeaderboardTable';
 import { PlayerStatsModal } from '../components/PlayerStatsModal';
@@ -9,13 +9,19 @@ import { useChatReads } from '../contexts/ChatReadsContext';
 import {
   QUALIFIED_MIN_MATCHES,
   computeLeaderboard,
+  computeProStatLeaders,
   filterMatchesBySeason,
   getAvailableSeasonYears,
   getCurrentSeasonYear,
   getMatchFormat,
 } from '../lib/leaderboard';
+import {
+  backfillMatchAnalyticsSummaries,
+  matchNeedsProStatsBackfill,
+} from '../lib/matchAnalyticsService';
 import { getMeetStartsAtMs } from '../lib/meetStatus';
-import { SPORTS, SPORT_META } from '../lib/sports';
+import { canImportMatchAnalytics } from '../lib/permissions';
+import { SPORTS, SPORT_META, getDefaultPreferredSport } from '../lib/sports';
 import type {
   LeaderboardRow,
   LeaderboardSortKey,
@@ -42,17 +48,16 @@ export function LeaderboardPage() {
     completedMatchesError: error,
     ensureCompletedMatches,
   } = useAppData();
-  const [sportFilter, setSportFilter] = useState<Sport>(
-    () => profile?.preferredSports?.[0] ?? SPORTS[0]
+  const [sportFilter, setSportFilter] = useState<Sport>(() =>
+    getDefaultPreferredSport(profile?.preferredSports)
   );
   const sportTouchedRef = useRef(false);
   const [formatFilter, setFormatFilter] = useState<MatchFormat>('singles');
   const formatTouchedRef = useRef(false);
 
   useEffect(() => {
-    const preferred = profile?.preferredSports?.[0];
-    if (!sportTouchedRef.current && preferred) {
-      setSportFilter(preferred);
+    if (!sportTouchedRef.current) {
+      setSportFilter(getDefaultPreferredSport(profile?.preferredSports));
     }
   }, [profile?.preferredSports]);
   const [playerSearch, setPlayerSearch] = useState('');
@@ -64,7 +69,11 @@ export function LeaderboardPage() {
   const [selectedPlayer, setSelectedPlayer] = useState<{
     row: LeaderboardRow;
     rank: number;
+    initialTab?: 'overview' | 'matches' | 'court';
   } | null>(null);
+  const [backfilling, setBackfilling] = useState(false);
+  const [backfillMsg, setBackfillMsg] = useState<string | null>(null);
+  const canBackfill = canImportMatchAnalytics(profile?.uid);
 
   useEffect(() => {
     ensureCompletedMatches();
@@ -164,6 +173,69 @@ export function LeaderboardPage() {
     if (idx === -1) return null;
     return { row: baseRows[idx], rank: idx + 1 };
   }, [baseRows, profile?.uid]);
+
+  const singlesRankedRows = useMemo(() => {
+    if (sportFilter !== 'tennis') return [];
+    if (formatFilter === 'singles') return allRankedRows;
+    return computeLeaderboard(scopedMatches, 'tennis', {
+      formatFilter: 'singles',
+      guestLinks,
+      guestNames,
+      userNames,
+      meetDateById,
+      meetStartsAtMsById,
+      sortBy,
+      qualifyMinMatches: QUALIFIED_MIN_MATCHES,
+    });
+  }, [
+    sportFilter,
+    formatFilter,
+    allRankedRows,
+    scopedMatches,
+    guestLinks,
+    guestNames,
+    userNames,
+    meetDateById,
+    meetStartsAtMsById,
+    sortBy,
+  ]);
+
+  const proLeaders = useMemo(() => {
+    if (sportFilter !== 'tennis') return [];
+    return computeProStatLeaders(seasonMatches, {
+      meetDateById,
+      guestLinks,
+      guestNames,
+      userNames,
+    });
+  }, [sportFilter, seasonMatches, meetDateById, guestLinks, guestNames, userNames]);
+
+  const backfillCount = useMemo(() => {
+    if (!canBackfill || sportFilter !== 'tennis') return 0;
+    return matches.filter((m) => matchNeedsProStatsBackfill(m)).length;
+  }, [canBackfill, sportFilter, matches]);
+
+  async function handleRunBackfill() {
+    if (!canBackfill || backfilling) return;
+    setBackfilling(true);
+    setBackfillMsg(null);
+    try {
+      const res = await backfillMatchAnalyticsSummaries(matches, (done, total) => {
+        setBackfillMsg(`Syncing ${done}/${total} matches...`);
+      });
+      setBackfillMsg(
+        `Synced ${res.updated} match${res.updated === 1 ? '' : 'es'}${
+          res.skipped > 0 ? ` (${res.skipped} skipped)` : ''
+        }.`
+      );
+    } catch (err) {
+      setBackfillMsg(
+        err instanceof Error ? err.message : 'Failed to sync legacy matches.'
+      );
+    } finally {
+      setBackfilling(false);
+    }
+  }
 
   const showPodium = !playerSearch.trim() && rows.length >= 3;
   const tableRows = showPodium ? rows.slice(3) : rows;
@@ -319,6 +391,82 @@ export function LeaderboardPage() {
         </div>
       </div>
 
+      {/* Admin Legacy Backfill Banner */}
+      {canBackfill && (backfillCount > 0 || backfillMsg) && (
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs dark:border-amber-900/70 dark:bg-amber-950/30">
+          <span className="font-semibold text-amber-900 dark:text-amber-300">
+            {backfillMsg ??
+              `${backfillCount} legacy CourtSight ${
+                backfillCount === 1 ? 'match needs' : 'matches need'
+              } individual pro stats sync.`}
+          </span>
+          {backfillCount > 0 && (
+            <button
+              type="button"
+              disabled={backfilling}
+              onClick={handleRunBackfill}
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-amber-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-amber-700 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3 w-3 ${backfilling ? 'animate-spin' : ''}`} />
+              {backfilling ? 'Syncing...' : 'Sync Pro Stats'}
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Season Pro Stat Leaders */}
+      {!loading && proLeaders.length > 0 && !playerSearch.trim() && (
+        <section className="space-y-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+              <Zap className="h-3.5 w-3.5 text-amber-500" />
+              {seasonLabel} Pro Leaders
+            </h2>
+            <span className="text-[10px] font-semibold text-slate-400">
+              Tap to view Pro Card
+            </span>
+          </div>
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {proLeaders.map((leader) => {
+              const targetIdx = singlesRankedRows.findIndex(
+                (r) => r.playerId === leader.playerId
+              );
+              const targetRow = targetIdx >= 0 ? singlesRankedRows[targetIdx] : null;
+              return (
+                <button
+                  key={leader.category}
+                  type="button"
+                  disabled={!targetRow}
+                  onClick={() => {
+                    if (targetRow) {
+                      setSelectedPlayer({
+                        row: targetRow,
+                        rank: targetIdx + 1,
+                        initialTab: 'court',
+                      });
+                    }
+                  }}
+                  className="min-w-[132px] shrink-0 rounded-xl border border-slate-100 bg-slate-50/80 p-2.5 text-left transition hover:border-amber-300 hover:bg-amber-50/50 disabled:opacity-60 dark:border-slate-800 dark:bg-slate-800/60 dark:hover:border-amber-700"
+                >
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    {leader.label}
+                  </div>
+                  <div className="mt-0.5 text-base font-black text-amber-600 dark:text-amber-400">
+                    {leader.valueLabel}
+                  </div>
+                  <div className="mt-0.5 truncate text-xs font-bold text-slate-900 dark:text-slate-100">
+                    {leader.displayName}
+                  </div>
+                  <div className="truncate text-[10px] text-slate-500 dark:text-slate-400">
+                    {leader.subLabel}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* Personal Standing Quick-Card */}
       {!loading && myStanding && !playerSearch.trim() && (
         <button
@@ -400,6 +548,7 @@ export function LeaderboardPage() {
         <PlayerStatsModal
           row={selectedPlayer.row}
           rank={selectedPlayer.rank}
+          initialTab={selectedPlayer.initialTab}
           currentUserId={profile?.uid}
           matches={scopedMatches}
           sportFilter={sportFilter}

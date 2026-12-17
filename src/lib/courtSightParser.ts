@@ -14,6 +14,8 @@ import type {
   CourtSide,
   CourtSightBounceZones,
   CourtSightMatchAnalytics,
+  CourtSightMovementBucket,
+  CourtSightMovementBucketSide,
   CourtSightQualitySummary,
   CourtSightRallySummary,
   CourtSightServePlacement,
@@ -79,6 +81,33 @@ function normalizeOutcomeBreakdown(raw: unknown): Record<string, number> {
 function normalizeSideStats(raw: unknown): CourtSightSideStats {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const partners = toOptionalFiniteNumber(obj.partners_tracked);
+  const optCount = (k: string): number | undefined => {
+    const v = toOptionalFiniteNumber(obj[k]);
+    return v !== undefined ? Math.max(0, Math.round(v)) : undefined;
+  };
+  const optFloat = (k: string, dec = 1): number | undefined => {
+    const v = toOptionalFiniteNumber(obj[k]);
+    return v !== undefined ? roundTo(Math.max(0, v), dec) : undefined;
+  };
+
+  const servesTotal = optCount('serves_total');
+  const servesIn = optCount('serves_in');
+  const servesFault = optCount('serves_fault');
+  const serveInPct = optFloat('serve_in_pct');
+  const avgServeSpeedKmh = optFloat('avg_serve_speed_kmh');
+  const maxServeSpeedKmh = optFloat('max_serve_speed_kmh');
+  const aces = optCount('aces');
+  const doubleFaults = optCount('double_faults');
+  const avgGroundstrokeSpeedKmh = optFloat('avg_groundstroke_speed_kmh');
+  const avgForehandSpeedKmh = optFloat('avg_forehand_speed_kmh');
+  const avgBackhandSpeedKmh = optFloat('avg_backhand_speed_kmh');
+  const shotsIn = optCount('shots_in');
+  const shotsOut = optCount('shots_out');
+  const shotInPct = optFloat('shot_in_pct');
+  const winners = optCount('winners');
+  const errorsOut = optCount('errors_out');
+  const ralliesWon = optCount('rallies_won');
+
   return {
     framesTracked: Math.max(0, Math.round(toFiniteNumber(obj.frames_tracked, 0))),
     ...(partners !== undefined ? { partnersTracked: Math.max(0, Math.round(partners)) } : {}),
@@ -99,6 +128,23 @@ function normalizeSideStats(raw: unknown): CourtSightSideStats {
       1
     ),
     strokeBreakdown: normalizeStrokeBreakdown(obj.stroke_breakdown),
+    ...(servesTotal !== undefined ? { servesTotal } : {}),
+    ...(servesIn !== undefined ? { servesIn } : {}),
+    ...(servesFault !== undefined ? { servesFault } : {}),
+    ...(serveInPct !== undefined ? { serveInPct } : {}),
+    ...(avgServeSpeedKmh !== undefined ? { avgServeSpeedKmh } : {}),
+    ...(maxServeSpeedKmh !== undefined ? { maxServeSpeedKmh } : {}),
+    ...(aces !== undefined ? { aces } : {}),
+    ...(doubleFaults !== undefined ? { doubleFaults } : {}),
+    ...(avgGroundstrokeSpeedKmh !== undefined ? { avgGroundstrokeSpeedKmh } : {}),
+    ...(avgForehandSpeedKmh !== undefined ? { avgForehandSpeedKmh } : {}),
+    ...(avgBackhandSpeedKmh !== undefined ? { avgBackhandSpeedKmh } : {}),
+    ...(shotsIn !== undefined ? { shotsIn } : {}),
+    ...(shotsOut !== undefined ? { shotsOut } : {}),
+    ...(shotInPct !== undefined ? { shotInPct } : {}),
+    ...(winners !== undefined ? { winners } : {}),
+    ...(errorsOut !== undefined ? { errorsOut } : {}),
+    ...(ralliesWon !== undefined ? { ralliesWon } : {}),
   };
 }
 
@@ -510,12 +556,49 @@ function normalizeHeatmaps(raw: CourtSightExportV1['heatmaps']): CourtCoverageHe
   };
 }
 
+function normalizeSideToken(val: unknown): CourtSide | undefined {
+  if (val === 'near' || val === 'far') return val;
+  return undefined;
+}
+
+function normalizeBucketSide(raw: unknown): CourtSightMovementBucketSide {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  return {
+    frames: Math.max(0, Math.round(toFiniteNumber(obj.frames, 0))),
+    distM: roundTo(Math.max(0, toFiniteNumber(obj.dist_m ?? obj.distM, 0)), 2),
+    netFrames: Math.max(0, Math.round(toFiniteNumber(obj.net_frames ?? obj.netFrames, 0))),
+    depthSumM: roundTo(toFiniteNumber(obj.depth_sum_m ?? obj.depthSumM, 0), 2),
+    maxSprintKmh: roundTo(Math.max(0, toFiniteNumber(obj.max_sprint_kmh ?? obj.maxSprintKmh, 0)), 1),
+  };
+}
+
+function normalizeMovementBuckets(rawBuckets: unknown): CourtSightMovementBucket[] | undefined {
+  if (!Array.isArray(rawBuckets) || rawBuckets.length === 0) return undefined;
+  const out: CourtSightMovementBucket[] = [];
+  for (const item of rawBuckets.slice(0, 1200)) {
+    if (!item || typeof item !== 'object') continue;
+    const b = item as Record<string, unknown>;
+    const t0 = roundTo(Math.max(0, toFiniteNumber(b.t0, 0)), 2);
+    const t1 = roundTo(Math.max(t0, toFiniteNumber(b.t1, t0)), 2);
+    out.push({
+      t0,
+      t1,
+      near: normalizeBucketSide(b.near),
+      far: normalizeBucketSide(b.far),
+    });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 function normalizeRallies(rawRallies: unknown): CourtSightRallySummary[] {
   if (!Array.isArray(rawRallies)) return [];
   const out: CourtSightRallySummary[] = [];
   for (const item of rawRallies.slice(0, 400)) {
     if (!item || typeof item !== 'object') continue;
     const r = item as Record<string, unknown>;
+    const serverSide = normalizeSideToken(r.server_side ?? r.serverSide);
+    const lastHitSide = normalizeSideToken(r.last_hit_side ?? r.lastHitSide);
+    const winnerSide = normalizeSideToken(r.winner_side ?? r.winnerSide);
     out.push({
       rallyId: Math.max(1, Math.round(toFiniteNumber(r.rally_id ?? r.rallyId, out.length + 1))),
       startSec: roundTo(Math.max(0, toFiniteNumber(r.start_sec ?? r.startSec, 0)), 2),
@@ -526,6 +609,9 @@ function normalizeRallies(rawRallies: unknown): CourtSightRallySummary[] {
       lastCall: typeof r.last_call === 'string' ? r.last_call : typeof r.lastCall === 'string' ? r.lastCall : '',
       outcome: typeof r.outcome === 'string' ? r.outcome : 'In Play',
       maxSpeedKmh: roundTo(Math.max(0, toFiniteNumber(r.max_speed_kmh ?? r.maxSpeedKmh, 0)), 1),
+      ...(serverSide ? { serverSide } : {}),
+      ...(lastHitSide ? { lastHitSide } : {}),
+      ...(winnerSide ? { winnerSide } : {}),
     });
   }
   return out;
@@ -572,6 +658,15 @@ export function parseCourtSightJson(jsonText: string): ParsedCourtSightPayload {
     const bouncesIn = Math.max(0, Math.round(toFiniteNumber(s.bounces_in, 0)));
     const durationSec = toOptionalFiniteNumber(m.duration_sec);
     const rallies = normalizeRallies(data.rallies);
+    const movementBuckets = normalizeMovementBuckets(data.movement_buckets);
+    const nearPlayerName =
+      typeof m.near_player_name === 'string' && m.near_player_name.trim()
+        ? m.near_player_name.trim()
+        : undefined;
+    const farPlayerName =
+      typeof m.far_player_name === 'string' && m.far_player_name.trim()
+        ? m.far_player_name.trim()
+        : undefined;
 
     return {
       source: 'courtsight',
@@ -580,6 +675,8 @@ export function parseCourtSightJson(jsonText: string): ParsedCourtSightPayload {
       mode: modeStr === 'doubles' ? 'doubles' : 'singles',
       nearHand: typeof m.near_hand === 'string' ? m.near_hand : undefined,
       farHand: typeof m.far_hand === 'string' ? m.far_hand : undefined,
+      ...(nearPlayerName ? { nearPlayerName } : {}),
+      ...(farPlayerName ? { farPlayerName } : {}),
       fps: toOptionalFiniteNumber(m.fps),
       totalFrames: toOptionalFiniteNumber(m.total_frames),
       durationSec,
@@ -622,6 +719,7 @@ export function parseCourtSightJson(jsonText: string): ParsedCourtSightPayload {
       heatmaps: normalizeHeatmaps(data.heatmaps),
       courtPoints: points,
       rallies,
+      ...(movementBuckets ? { movementBuckets } : {}),
       heatmapImageDataUrl: null,
       sourceFileNames: [],
     };

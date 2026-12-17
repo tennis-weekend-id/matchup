@@ -19,6 +19,7 @@ import { CourtHeatmapView } from '../components/CourtHeatmapView';
 import { MatchStatsBreakdownView } from '../components/MatchStatsBreakdownView';
 import { SportBadge } from '../components/SportBadge';
 import { useAuth } from '../contexts/AuthContext';
+import { computeTeamProStatsFromAnalytics } from '../lib/courtProStats';
 import {
   formatChangeoverTimestamps,
   parseChangeoverTimestamps,
@@ -195,7 +196,19 @@ export function MatchDetailPage() {
     try {
       const parsed = await parseCourtSightFiles(files);
       setParsedImport(parsed);
-      setNearSideTeam(analytics?.nearSideTeam ?? 'A');
+      let suggestedSide: 'A' | 'B' = analytics?.nearSideTeam ?? 'A';
+      if (!analytics && match) {
+        const nearHint = parsed.payload.nearPlayerName?.trim().toLowerCase();
+        const farHint = parsed.payload.farPlayerName?.trim().toLowerCase();
+        const teamAStr = match.teamA.playerNames.join(' ').toLowerCase();
+        const teamBStr = match.teamB.playerNames.join(' ').toLowerCase();
+        if (nearHint && teamBStr.includes(nearHint) && !teamAStr.includes(nearHint)) {
+          suggestedSide = 'B';
+        } else if (farHint && teamAStr.includes(farHint) && !teamBStr.includes(farHint)) {
+          suggestedSide = 'B';
+        }
+      }
+      setNearSideTeam(suggestedSide);
       setChangeoverInput(
         formatChangeoverTimestamps(analytics?.changeoverTimesSec)
       );
@@ -242,7 +255,7 @@ export function MatchDetailPage() {
     setError(null);
     try {
       const next = analytics.nearSideTeam === 'A' ? 'B' : 'A';
-      await updateMatchAnalyticsNearSide(match.id, analytics, next);
+      await updateMatchAnalyticsNearSide(match.id, analytics, next, match.format);
       setNotice(
         `Swapped court sides: Near = Team ${next}, Far = Team ${
           next === 'A' ? 'B' : 'A'
@@ -263,7 +276,7 @@ export function MatchDetailPage() {
     setError(null);
     try {
       const times = parseChangeoverTimestamps(changeoverInput);
-      await updateMatchAnalyticsChangeovers(match.id, times);
+      await updateMatchAnalyticsChangeovers(match.id, times, analytics, match.format);
       setEditingChangeovers(false);
       setNotice(
         times.length > 0
@@ -743,10 +756,55 @@ export function MatchDetailPage() {
                         </div>
                         <p className="text-[11px] text-slate-600 dark:text-slate-300">
                           <strong>Near (Bottom):</strong> {effectiveNearLabel}
+                          {parsedImport.payload.nearPlayerName
+                            ? ` (CourtSight: ${parsedImport.payload.nearPlayerName})`
+                            : ''}
                         </p>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400">
                           <strong>Far (Top):</strong> {effectiveFarLabel}
+                          {parsedImport.payload.farPlayerName
+                            ? ` (CourtSight: ${parsedImport.payload.farPlayerName})`
+                            : ''}
                         </p>
+                        {(() => {
+                          const previewTeams = computeTeamProStatsFromAnalytics({
+                            nearSideTeam,
+                            changeoverTimesSec: parseChangeoverTimestamps(changeoverInput),
+                            sides: parsedImport.payload.sides,
+                            tactical: parsedImport.payload.tactical,
+                            courtPoints: parsedImport.payload.courtPoints,
+                            rallies: parsedImport.payload.rallies,
+                            movementBuckets: parsedImport.payload.movementBuckets,
+                          });
+                          return (
+                            <div className="grid grid-cols-2 gap-2 pt-1 text-[10px]">
+                              <div className="rounded-lg bg-white px-2 py-1.5 dark:bg-slate-900">
+                                <div className="truncate font-bold text-slate-700 dark:text-slate-200">
+                                  {match.teamA.playerNames.join(' & ') || 'Team A'}
+                                </div>
+                                <div className="text-slate-500 dark:text-slate-400">
+                                  {previewTeams.A.totalShots} shots ·{' '}
+                                  {previewTeams.A.maxShotSpeedKmh > 0
+                                    ? `${previewTeams.A.maxShotSpeedKmh.toFixed(0)} km/h`
+                                    : '--'}{' '}
+                                  · {previewTeams.A.distanceRunM.toFixed(0)} m
+                                </div>
+                              </div>
+                              <div className="rounded-lg bg-white px-2 py-1.5 dark:bg-slate-900">
+                                <div className="truncate font-bold text-slate-700 dark:text-slate-200">
+                                  {match.teamB.playerNames.join(' & ') || 'Team B'}
+                                </div>
+                                <div className="text-slate-500 dark:text-slate-400">
+                                  {previewTeams.B.totalShots} shots ·{' '}
+                                  {previewTeams.B.maxShotSpeedKmh > 0
+                                    ? `${previewTeams.B.maxShotSpeedKmh.toFixed(0)} km/h`
+                                    : '--'}{' '}
+                                  · {previewTeams.B.distanceRunM.toFixed(0)} m
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })()}
                         <div className="pt-1">
                           <label className="block text-[10px] font-bold uppercase text-slate-400">
                             Changeovers (Optional · e.g. singles to 6: 04:20, 09:15)

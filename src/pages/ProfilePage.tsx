@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type SubmitEvent } from 'react';
 import {
+  BarChart3,
   Check,
+  ChevronRight,
   Link2,
   LogOut,
   Monitor,
@@ -17,11 +19,20 @@ import {
   InstallBanner,
   resetInstallBannerDismissal,
 } from '../components/InstallBanner';
+import { PlayerStatsModal } from '../components/PlayerStatsModal';
 import { useAppData } from '../contexts/AppDataContext';
 import { useAuth } from '../contexts/AuthContext';
+import { useChatReads } from '../contexts/ChatReadsContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { getAuthProviderLabel } from '../lib/authHelpers';
 import { normalizePlayerName } from '../lib/guestIdentity';
+import {
+  computeLeaderboard,
+  computePlayerDetailStats,
+  getAvailableSeasonYears,
+  getCurrentSeasonYear,
+} from '../lib/leaderboard';
+import { getMeetStartsAtMs } from '../lib/meetStatus';
 import {
   linkGuestNameToUser,
   linkGuestToUser,
@@ -32,11 +43,88 @@ import type { GuestPlayer, Sport } from '../types';
 
 export function ProfilePage() {
   const { user, profile, updateUserProfile, signOut } = useAuth();
-  const { guests } = useAppData();
+  const { meets } = useChatReads();
+  const {
+    guests,
+    guestLinks,
+    guestNames,
+    userNames,
+    completedMatches,
+    ensureCompletedMatches,
+  } = useAppData();
   const { preference, resolvedTheme, setPreference } = useTheme();
+  const [selectedSeason, setSelectedSeason] = useState<number | 'all'>(() =>
+    getCurrentSeasonYear()
+  );
+  const [showMyStatsModal, setShowMyStatsModal] = useState(false);
+
+  useEffect(() => {
+    ensureCompletedMatches();
+  }, [ensureCompletedMatches]);
+
+  const meetDateById = useMemo(
+    () => new Map(meets.map((m) => [m.id, m.date])),
+    [meets]
+  );
+  const meetStartsAtMsById = useMemo(
+    () => new Map(meets.map((m) => [m.id, getMeetStartsAtMs(m)])),
+    [meets]
+  );
+  const meetTitleById = useMemo(
+    () => new Map(meets.map((m) => [m.id, m.title])),
+    [meets]
+  );
+  const availableSeasons = useMemo(
+    () => getAvailableSeasonYears(completedMatches, meetDateById),
+    [completedMatches, meetDateById]
+  );
+  const seasonYearNum = selectedSeason === 'all' ? undefined : selectedSeason;
+  const myLeaderboardRow = useMemo(() => {
+    if (!profile?.uid) return null;
+    const rows = computeLeaderboard(completedMatches, 'all', {
+      seasonYear: seasonYearNum,
+      guestLinks,
+      guestNames,
+      userNames,
+      meetDateById,
+      meetStartsAtMsById,
+    });
+    return rows.find((r) => r.playerId === profile.uid) ?? null;
+  }, [
+    profile?.uid,
+    completedMatches,
+    seasonYearNum,
+    guestLinks,
+    guestNames,
+    userNames,
+    meetDateById,
+    meetStartsAtMsById,
+  ]);
+  const myDetail = useMemo(() => {
+    if (!profile?.uid) return null;
+    return computePlayerDetailStats(profile.uid, completedMatches, {
+      seasonYear: seasonYearNum,
+      sportFilter: 'all',
+      formatFilter: 'all',
+      meetDateById,
+      meetStartsAtMsById,
+      guestLinks,
+      guestNames,
+      userNames,
+    });
+  }, [
+    profile?.uid,
+    completedMatches,
+    seasonYearNum,
+    meetDateById,
+    meetStartsAtMsById,
+    guestLinks,
+    guestNames,
+    userNames,
+  ]);
   const [displayName, setDisplayName] = useState(profile?.displayName ?? '');
   const [preferredSports, setPreferredSports] = useState<Sport[]>(
-    profile?.preferredSports ?? ['table_tennis', 'tennis', 'padel']
+    profile?.preferredSports ?? ['tennis', 'table_tennis', 'padel']
   );
   const nameDirtyRef = useRef(false);
   const sportsDirtyRef = useRef(false);
@@ -51,7 +139,7 @@ export function ProfilePage() {
       setPreferredSports(
         profile.preferredSports.length > 0
           ? profile.preferredSports
-          : ['table_tennis', 'tennis', 'padel']
+          : ['tennis', 'table_tennis', 'padel']
       );
     }
   }, [profile]);
@@ -285,6 +373,111 @@ export function ProfilePage() {
           )}
         </button>
       </form>
+
+      {/* My Season Pro Stats */}
+      {myLeaderboardRow && myDetail && (
+        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900 dark:text-slate-100">
+              <BarChart3 className="h-4 w-4 text-amber-500" />
+              My Season Stats
+            </h2>
+            <select
+              aria-label="Profile season filter"
+              value={selectedSeason === 'all' ? 'all' : String(selectedSeason)}
+              onChange={(e) =>
+                setSelectedSeason(
+                  e.target.value === 'all' ? 'all' : Number(e.target.value)
+                )
+              }
+              className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-700 focus:outline-none dark:border-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300"
+            >
+              {availableSeasons.map((yr) => (
+                <option key={yr} value={yr}>
+                  {yr}
+                </option>
+              ))}
+              <option value="all">All-Time</option>
+            </select>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="rounded-xl bg-slate-50 p-2 dark:bg-slate-800/60">
+              <div className="text-[10px] font-bold uppercase text-slate-400">Record</div>
+              <div className="text-sm font-black text-slate-900 dark:text-slate-100">
+                {myLeaderboardRow.wins}W-{myLeaderboardRow.losses}L
+              </div>
+              <div className="text-[10px] text-slate-500">
+                {myLeaderboardRow.winRate.toFixed(0)}% Win
+              </div>
+            </div>
+            <div className="rounded-xl bg-slate-50 p-2 dark:bg-slate-800/60">
+              <div className="text-[10px] font-bold uppercase text-slate-400">Peak Shot</div>
+              <div className="text-sm font-black text-amber-600 dark:text-amber-400">
+                {myDetail.courtTelemetry.singlesPro?.maxShotSpeedKmh
+                  ? `${myDetail.courtTelemetry.singlesPro.maxShotSpeedKmh.toFixed(0)} km/h`
+                  : myDetail.courtTelemetry.maxShotSpeedKmh > 0
+                  ? `${myDetail.courtTelemetry.maxShotSpeedKmh} km/h`
+                  : '--'}
+              </div>
+              <div className="text-[10px] text-slate-500">
+                {myDetail.courtTelemetry.singlesPro?.serveInPct
+                  ? `Srv ${myDetail.courtTelemetry.singlesPro.serveInPct.toFixed(0)}%`
+                  : `${myDetail.courtTelemetry.trackedMatches} tracked`}
+              </div>
+            </div>
+            <div className="rounded-xl bg-slate-50 p-2 dark:bg-slate-800/60">
+              <div className="text-[10px] font-bold uppercase text-slate-400">
+                {myDetail.courtTelemetry.singlesPro ? 'Distance' : 'Meets'}
+              </div>
+              <div className="text-sm font-black text-slate-900 dark:text-slate-100">
+                {myDetail.courtTelemetry.singlesPro
+                  ? myDetail.courtTelemetry.singlesPro.distanceRunM >= 1000
+                    ? `${(myDetail.courtTelemetry.singlesPro.distanceRunM / 1000).toFixed(2)} km`
+                    : `${myDetail.courtTelemetry.singlesPro.distanceRunM.toFixed(0)} m`
+                  : myDetail.meetsPlayed}
+              </div>
+              <div className="text-[10px] text-slate-500">
+                {myDetail.courtTelemetry.singlesPro
+                  ? `${myDetail.courtTelemetry.singlesPro.winners}W / ${myDetail.courtTelemetry.singlesPro.errorsOut}E`
+                  : `${myLeaderboardRow.mp} matches`}
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowMyStatsModal(true)}
+            className="flex min-h-[38px] w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50/80 px-3 text-xs font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <span>
+              {myDetail.courtTelemetry.trackedMatches > 0
+                ? 'Open Full Pro Player Card'
+                : 'Open Season Stats Card'}
+            </span>
+            <ChevronRight className="h-4 w-4 text-slate-400" />
+          </button>
+        </section>
+      )}
+
+      {showMyStatsModal && myLeaderboardRow && (
+        <PlayerStatsModal
+          row={myLeaderboardRow}
+          initialTab={myDetail && myDetail.courtTelemetry.trackedMatches > 0 ? 'court' : 'overview'}
+          currentUserId={profile?.uid}
+          matches={completedMatches}
+          sportFilter="all"
+          formatFilter="all"
+          seasonYear={seasonYearNum}
+          meetDateById={meetDateById}
+          meetStartsAtMsById={meetStartsAtMsById}
+          meetTitleById={meetTitleById}
+          guestLinks={guestLinks}
+          guestNames={guestNames}
+          userNames={userNames}
+          onClose={() => setShowMyStatsModal(false)}
+        />
+      )}
 
       {/* Appearance / Dark Mode */}
       <section className="space-y-2.5 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">

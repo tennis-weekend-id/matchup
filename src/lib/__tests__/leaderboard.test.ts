@@ -5,15 +5,17 @@ import {
   buildGuestNameMap,
   buildUserNameMap,
 } from '../guestIdentity';
+import { createEmptyPlayerMatchProStats } from '../courtProStats';
 import {
   computeLeaderboard,
   computePlayerDetailStats,
+  computeProStatLeaders,
   filterMatchesBySeason,
   getAvailableSeasonYears,
   getCurrentSeasonYear,
   getMatchFormat,
 } from '../leaderboard';
-import type { GuestPlayer, Match, UserProfile } from '../../types';
+import type { GuestPlayer, Match, PlayerMatchProStats, UserProfile } from '../../types';
 
 function makeMatch(
   id: string,
@@ -535,5 +537,190 @@ describe('computeLeaderboard', () => {
     expect(detail.courtTelemetry.totalRallies).toBe(40);
     expect(detail.courtTelemetry.totalHits).toBe(180);
     expect(detail.courtTelemetry.trackedMatchList.map((m) => m.matchId)).toHaveLength(2);
+  });
+
+  it('accumulates individual singles pro stats per season separately from doubles and ranks Pro Leaders', () => {
+    const makePro = (overrides: Partial<PlayerMatchProStats>): PlayerMatchProStats => ({
+      ...createEmptyPlayerMatchProStats(),
+      ...overrides,
+    });
+
+    const s1 = Object.assign(
+      makeMatch('s1', 'tennis', ['u1'], ['u2'], 6, 3, 'A'),
+      { meetId: 'm2026', completedAt: Date.UTC(2026, 2, 10) }
+    );
+    s1.courtStatsSummary = {
+      source: 'courtsight',
+      schemaVersion: 2,
+      importedAt: 1000,
+      importedBy: 'admin',
+      nearSideTeam: 'A',
+      hasPlayerCoverageGrid: true,
+      hasHeatmapImage: false,
+      bounceCount: 30,
+      hitCount: 50,
+      inPercentage: 80,
+      maxShotSpeedKmh: 175,
+      totalRallies: 15,
+      format: 'singles',
+      teamA: makePro({
+        framesTracked: 200,
+        distanceRunM: 500,
+        maxSprintKmh: 22.5,
+        netApproachPct: 20,
+        avgDepthFromBaselineM: 0.4,
+        totalShots: 30,
+        avgShotSpeedKmh: 120,
+        maxShotSpeedKmh: 175,
+        shotsIn: 24,
+        shotsOut: 4,
+        shotInPct: 85.7,
+        winners: 8,
+        errorsOut: 4,
+        servesTotal: 10,
+        servesIn: 8,
+        servesFault: 2,
+        serveInPct: 80,
+        avgServeSpeedKmh: 160,
+        maxServeSpeedKmh: 175,
+        aces: 3,
+      }),
+      teamB: makePro({
+        framesTracked: 200,
+        distanceRunM: 420,
+        maxSprintKmh: 19.0,
+        totalShots: 20,
+        avgShotSpeedKmh: 98,
+        maxShotSpeedKmh: 130,
+        shotsIn: 12,
+        shotsOut: 6,
+        shotInPct: 66.7,
+        winners: 3,
+        errorsOut: 6,
+        servesTotal: 8,
+        servesIn: 5,
+        servesFault: 3,
+        serveInPct: 62.5,
+        avgServeSpeedKmh: 125,
+        maxServeSpeedKmh: 135,
+        aces: 0,
+      }),
+    };
+
+    const s2 = Object.assign(
+      makeMatch('s2', 'tennis', ['u3'], ['u1'], 4, 6, 'B'),
+      { meetId: 'm2026', completedAt: Date.UTC(2026, 3, 12) }
+    );
+    s2.courtStatsSummary = {
+      source: 'courtsight',
+      schemaVersion: 2,
+      importedAt: 2000,
+      importedBy: 'admin',
+      nearSideTeam: 'A',
+      hasPlayerCoverageGrid: true,
+      hasHeatmapImage: false,
+      bounceCount: 25,
+      hitCount: 40,
+      inPercentage: 78,
+      maxShotSpeedKmh: 184,
+      totalRallies: 12,
+      format: 'singles',
+      teamA: makePro({
+        totalShots: 18,
+        maxShotSpeedKmh: 140,
+        servesIn: 4,
+        servesFault: 4,
+        maxServeSpeedKmh: 142,
+      }),
+      teamB: makePro({
+        framesTracked: 100,
+        distanceRunM: 300,
+        maxSprintKmh: 24.0,
+        netApproachPct: 30,
+        avgDepthFromBaselineM: 0.7,
+        totalShots: 20,
+        avgShotSpeedKmh: 130,
+        maxShotSpeedKmh: 184,
+        shotsIn: 16,
+        shotsOut: 2,
+        shotInPct: 88.9,
+        winners: 6,
+        errorsOut: 2,
+        servesTotal: 10,
+        servesIn: 7,
+        servesFault: 3,
+        serveInPct: 70,
+        avgServeSpeedKmh: 170,
+        maxServeSpeedKmh: 184,
+        aces: 2,
+      }),
+    };
+
+    // Doubles match should stay separate from singlesPro
+    const d1 = Object.assign(
+      makeMatch('d1', 'tennis', ['u1', 'u4'], ['u2', 'u5'], 6, 2, 'A'),
+      {
+        meetId: 'm2026',
+        format: 'doubles' as const,
+        completedAt: Date.UTC(2026, 4, 1),
+      }
+    );
+    d1.courtStatsSummary = {
+      source: 'courtsight',
+      schemaVersion: 2,
+      importedAt: 3000,
+      importedBy: 'admin',
+      nearSideTeam: 'A',
+      hasPlayerCoverageGrid: true,
+      hasHeatmapImage: false,
+      bounceCount: 20,
+      hitCount: 30,
+      inPercentage: 85,
+      maxShotSpeedKmh: 199,
+      totalRallies: 10,
+      format: 'doubles',
+      teamA: makePro({ totalShots: 18, maxShotSpeedKmh: 199, distanceRunM: 700, winners: 9 }),
+      teamB: makePro({ totalShots: 12, maxShotSpeedKmh: 150, distanceRunM: 600, winners: 2 }),
+    };
+
+    const meetDateById = new Map([['m2026', '2026-03-10']]);
+
+    const u1Detail = computePlayerDetailStats('u1', [s1, s2, d1], {
+      sportFilter: 'tennis',
+      seasonYear: 2026,
+      meetDateById,
+    });
+    const spro = u1Detail.courtTelemetry.singlesPro!;
+    expect(spro.trackedMatches).toBe(2);
+    expect(spro.totalShots).toBe(50);
+    expect(spro.maxShotSpeedKmh).toBe(184);
+    expect(spro.distanceRunM).toBe(800);
+    expect(spro.avgDistancePerMatchM).toBe(400);
+    expect(spro.aces).toBe(5);
+    expect(spro.winners).toBe(14);
+    expect(spro.servesIn).toBe(15);
+    expect(spro.servesFault).toBe(5);
+    expect(spro.serveInPct).toBe(75);
+    expect(u1Detail.courtTelemetry.doublesPro?.trackedMatches).toBe(1);
+    expect(u1Detail.courtTelemetry.doublesPro?.maxShotSpeedKmh).toBe(199);
+
+    const u2Detail = computePlayerDetailStats('u2', [s1, s2, d1], {
+      sportFilter: 'tennis',
+      seasonYear: 2026,
+      meetDateById,
+    });
+    expect(u2Detail.courtTelemetry.singlesPro?.maxShotSpeedKmh).toBe(130);
+    expect(u2Detail.courtTelemetry.singlesPro?.aces).toBe(0);
+
+    const leaders = computeProStatLeaders([s1, s2, d1], {
+      seasonYear: 2026,
+      meetDateById,
+    });
+    const fastestServe = leaders.find((l) => l.category === 'fastestServe');
+    const fastestShot = leaders.find((l) => l.category === 'fastestShot');
+    expect(fastestServe?.playerId).toBe('u1');
+    expect(fastestServe?.numericValue).toBe(184);
+    expect(fastestShot?.playerId).toBe('u1');
+    expect(fastestShot?.numericValue).toBe(184);
   });
 });

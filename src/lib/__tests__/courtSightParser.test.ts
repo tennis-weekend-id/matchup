@@ -325,4 +325,65 @@ describe('courtHeatmapMath', () => {
     expect(parsed.tactical?.bounceZones.near.deep).toBe(1);
     expect(parsed.tactical?.rallyDistribution.len1_2).toBe(1);
   });
+
+  it('parses schema_version 2 movement_buckets, player name hints, and rally attribution', () => {
+    const v2 = {
+      schema: COURTSIGHT_SCHEMA_ID,
+      schema_version: 2,
+      match: {
+        mode: 'singles',
+        duration_sec: 30,
+        near_player_name: 'Alice',
+        far_player_name: 'Bob',
+      },
+      summary: { total_bounces: 1, bounces_in: 1, total_hits: 1, total_rallies: 1 },
+      sides: {
+        near: {
+          frames_tracked: 100,
+          distance_run_m: 42.3,
+          total_shots: 1,
+          serves_total: 1,
+          serves_in: 1,
+          aces: 1,
+          winners: 1,
+          rallies_won: 1,
+        },
+        far: { frames_tracked: 90, distance_run_m: 31.0, total_shots: 0 },
+      },
+      rallies: [
+        {
+          rally_id: 1,
+          start_sec: 1.0,
+          end_sec: 2.5,
+          duration_sec: 1.5,
+          shot_count: 1,
+          bounce_count: 1,
+          last_call: 'IN',
+          outcome: 'Ace',
+          max_speed_kmh: 172,
+          server_side: 'near',
+          last_hit_side: 'near',
+          winner_side: 'near',
+        },
+      ],
+      movement_buckets: [
+        {
+          t0: 0,
+          t1: 15,
+          near: { frames: 100, dist_m: 42.3, net_frames: 12, depth_sum_m: 55.0, max_sprint_kmh: 19.5 },
+          far: { frames: 90, dist_m: 31.0, net_frames: 4, depth_sum_m: 30.0, max_sprint_kmh: 16.0 },
+        },
+      ],
+      events: [],
+    };
+    const parsed = parseCourtSightJson(JSON.stringify(v2));
+    expect(parsed.schemaVersion).toBe(2);
+    expect(parsed.nearPlayerName).toBe('Alice');
+    expect(parsed.farPlayerName).toBe('Bob');
+    expect(parsed.sides.near.aces).toBe(1);
+    expect(parsed.sides.near.servesIn).toBe(1);
+    expect(parsed.rallies[0].winnerSide).toBe('near');
+    expect(parsed.movementBuckets).toHaveLength(1);
+    expect(parsed.movementBuckets?.[0].near.distM).toBe(42.3);
+  });
 });

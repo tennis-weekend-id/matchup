@@ -238,3 +238,12 @@ export function canImportMatchAnalytics(
 ): boolean {
   return isSuperAdmin(uid);
 }
+
+/**
+ * Only super admins can edit other players' directory profiles and sports.
+ */
+export function canEditAnyPlayerProfile(
+  uid: string | null | undefined
+): boolean {
+  return isSuperAdmin(uid);
+}

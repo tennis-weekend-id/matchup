@@ -1,5 +1,5 @@
 export const COURTSIGHT_SCHEMA_ID = 'courtsight.matchup.v1' as const;
-export const COURTSIGHT_SCHEMA_VERSION = 1 as const;
+export const COURTSIGHT_SCHEMA_VERSION = 2 as const;
 export const COURTSIGHT_MAX_EVENTS = 2500;
 export const COURTSIGHT_MAX_HEATMAP_IMAGE_CHARS = 240_000;
 
@@ -34,6 +34,8 @@ export interface CourtSightExportV1 {
     mode?: string;
     near_hand?: string;
     far_hand?: string;
+    near_player_name?: string;
+    far_player_name?: string;
     fps?: number;
     total_frames?: number;
     duration_sec?: number;
@@ -121,4 +123,5 @@ export interface CourtSightExportV1 {
   };
   events?: Array<Record<string, unknown>>;
   rallies?: Array<Record<string, unknown>>;
+  movement_buckets?: Array<Record<string, unknown>>;
 }

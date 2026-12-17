@@ -20,6 +20,7 @@ import {
   WHOLE_HOURS,
   deriveMeetScheduleFromCourtBookings,
   formatTimeRange,
+  getDefaultPreferredSport,
   getDefaultPresetForSport,
   getPresetsForSport,
 } from '../lib/sports';
@@ -48,7 +49,7 @@ export function CreateMeetPage() {
     ?.cloneFrom;
 
   const initialSport: Sport =
-    cloneFrom?.sport ?? profile?.preferredSports?.[0] ?? 'tennis';
+    cloneFrom?.sport ?? getDefaultPreferredSport(profile?.preferredSports);
   const sportTouchedRef = useRef(Boolean(cloneFrom));
 
   const [title, setTitle] = useState(cloneFrom?.title ?? '');
@@ -102,8 +103,8 @@ export function CreateMeetPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const preferred = profile?.preferredSports?.[0];
-    if (!sportTouchedRef.current && preferred) {
+    const preferred = getDefaultPreferredSport(profile?.preferredSports);
+    if (!sportTouchedRef.current) {
       setSport(preferred);
       setScoringPresetId(getDefaultPresetForSport(preferred));
     }

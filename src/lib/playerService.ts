@@ -17,14 +17,20 @@ import {
   cleanDisplayName,
   normalizePlayerName,
 } from './guestIdentity';
-import type { GuestPlayer, UserProfile } from '../types';
+import type { GuestPlayer, Sport, UserProfile } from '../types';
 
 function mapGuestDoc(id: string, data: Partial<GuestPlayer>): GuestPlayer {
   const displayName = cleanDisplayName(data.displayName ?? 'Guest') || 'Guest';
+  const sports = Array.isArray(data.preferredSports)
+    ? data.preferredSports.filter(
+        (s): s is Sport => s === 'table_tennis' || s === 'tennis' || s === 'padel'
+      )
+    : undefined;
   return {
     id: data.id ?? id,
     displayName,
     normalizedName: data.normalizedName ?? normalizePlayerName(displayName),
+    ...(sports ? { preferredSports: sports } : {}),
     createdBy: data.createdBy ?? '',
     linkedUserId: data.linkedUserId ?? null,
     linkedUserName: data.linkedUserName ?? null,
@@ -203,19 +209,19 @@ export async function unlinkGuest(guestId: string): Promise<void> {
   });
 }
 
-export async function renameGuest(
+async function validateUniqueGuestName(
   guestId: string,
   newDisplayName: string
-): Promise<string> {
+): Promise<{ cleaned: string; normalizedName: string }> {
   if (!db) throw new Error('Firestore is not configured.');
   if (!guestId) throw new Error('Guest ID is required.');
 
   const cleaned = cleanDisplayName(newDisplayName);
   if (!cleaned) {
-    throw new Error('Guest name is required.');
+    throw new Error('Player name is required.');
   }
   if (cleaned.length > 60) {
-    throw new Error('Guest name must be 60 characters or fewer.');
+    throw new Error('Player name must be 60 characters or fewer.');
   }
 
   const normalizedName = normalizePlayerName(cleaned);
@@ -228,10 +234,61 @@ export async function renameGuest(
       (conflict.data() as Partial<GuestPlayer>).displayName ?? cleaned;
     throw new Error(`Another guest named "${existingName}" already exists.`);
   }
+  return { cleaned, normalizedName };
+}
 
+export async function renameGuest(
+  guestId: string,
+  newDisplayName: string
+): Promise<string> {
+  if (!db) throw new Error('Firestore is not configured.');
+  const { cleaned, normalizedName } = await validateUniqueGuestName(
+    guestId,
+    newDisplayName
+  );
   await updateDoc(doc(db, 'guests', guestId), {
     displayName: cleaned,
     normalizedName,
+    updatedAt: Date.now(),
+  });
+  return cleaned;
+}
+
+export async function adminUpdateGuestProfile(
+  guestId: string,
+  updates: { displayName: string; preferredSports: Sport[] }
+): Promise<string> {
+  if (!db) throw new Error('Firestore is not configured.');
+  const { cleaned, normalizedName } = await validateUniqueGuestName(
+    guestId,
+    updates.displayName
+  );
+  await updateDoc(doc(db, 'guests', guestId), {
+    displayName: cleaned,
+    normalizedName,
+    preferredSports: Array.from(new Set(updates.preferredSports)),
+    updatedAt: Date.now(),
+  });
+  return cleaned;
+}
+
+export async function adminUpdateUserProfile(
+  uid: string,
+  updates: { displayName: string; preferredSports: Sport[] }
+): Promise<string> {
+  if (!db) throw new Error('Firestore is not configured.');
+  if (!uid) throw new Error('User ID is required.');
+  const cleaned = cleanDisplayName(updates.displayName);
+  if (!cleaned) {
+    throw new Error('Player name is required.');
+  }
+  if (cleaned.length > 60) {
+    throw new Error('Player name must be 60 characters or fewer.');
+  }
+  await updateDoc(doc(db, 'users', uid), {
+    uid,
+    displayName: cleaned,
+    preferredSports: Array.from(new Set(updates.preferredSports)),
     updatedAt: Date.now(),
   });
   return cleaned;

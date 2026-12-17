@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  SPORTS,
   SPORT_META,
   WHOLE_HOURS,
   clampGenerationCourts,
@@ -19,6 +20,11 @@ import {
 } from '../sports';
 
 describe('whole-hour time utilities', () => {
+  it('places Tennis as the primary default sport first in SPORTS', () => {
+    expect(SPORTS[0]).toBe('tennis');
+    expect(SPORTS).toEqual(['tennis', 'table_tennis', 'padel']);
+  });
+
   it('provides strictly 24 whole hours from 00:00 to 23:00', () => {
     expect(WHOLE_HOURS).toHaveLength(24);
     expect(WHOLE_HOURS[0]).toEqual({ value: 0, label: '00:00' });

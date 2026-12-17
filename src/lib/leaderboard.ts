@@ -1,3 +1,4 @@
+import { createEmptyPlayerMatchProStats } from './courtProStats';
 import {
   normalizePlayerName,
   resolveLeaderboardIdentity,
@@ -11,6 +12,7 @@ import type {
   LeaderboardStreak,
   Match,
   MatchFormat,
+  PlayerMatchProStats,
   Sport,
 } from '../types';
 
@@ -353,7 +355,7 @@ export function computeLeaderboard(
       (a, b) => (s.sportCounts[b] ?? 0) - (s.sportCounts[a] ?? 0)
     );
     const primarySport =
-      sportFilter !== 'all' ? sportFilter : sportsPlayed[0] ?? 'table_tennis';
+      sportFilter !== 'all' ? sportFilter : sportsPlayed[0] ?? 'tennis';
     const diff = s.scoreFor - s.scoreAgainst;
     const winRate = s.mp > 0 ? Number(((s.wins / s.mp) * 100).toFixed(1)) : 0;
     const avgDiff = s.mp > 0 ? Number((diff / s.mp).toFixed(1)) : 0;
@@ -429,13 +431,204 @@ export interface PlayerSportBreakdown {
   winRate: number;
 }
 
+export interface PlayerProMatchEntry extends PlayerRecentMatchItem {
+  proStats?: PlayerMatchProStats;
+  isDoublesTeamShared?: boolean;
+}
+
+export interface PlayerSeasonProStats extends PlayerMatchProStats {
+  trackedMatches: number;
+  avgDistancePerMatchM: number;
+}
+
 export interface PlayerCourtTelemetrySummary {
   trackedMatches: number;
   maxShotSpeedKmh: number;
   avgInPercentage: number;
   totalRallies: number;
   totalHits: number;
-  trackedMatchList: PlayerRecentMatchItem[];
+  trackedMatchList: PlayerProMatchEntry[];
+  singlesPro: PlayerSeasonProStats | null;
+  doublesPro: PlayerSeasonProStats | null;
+  proMatchHistory: PlayerProMatchEntry[];
+}
+
+export type ProLeaderCategoryId =
+  | 'fastestServe'
+  | 'fastestShot'
+  | 'bestServePct'
+  | 'bestShotAccuracy'
+  | 'mostWinners'
+  | 'mostAces'
+  | 'mostDistance';
+
+export interface ProStatLeader {
+  category: ProLeaderCategoryId;
+  label: string;
+  playerId: string;
+  displayName: string;
+  valueLabel: string;
+  subLabel: string;
+  numericValue: number;
+  trackedMatches: number;
+}
+
+interface MutableProAccumulator {
+  trackedMatches: number;
+  movementMatches: number;
+  totals: PlayerMatchProStats;
+  shotSpeedWeightedSum: number;
+  shotSpeedWeight: number;
+  serveSpeedWeightedSum: number;
+  serveSpeedWeight: number;
+  fhSpeedWeightedSum: number;
+  fhSpeedWeight: number;
+  bhSpeedWeightedSum: number;
+  bhSpeedWeight: number;
+  netWeightedSum: number;
+  depthWeightedSum: number;
+  movementWeight: number;
+}
+
+function createProAccumulator(): MutableProAccumulator {
+  return {
+    trackedMatches: 0,
+    movementMatches: 0,
+    totals: createEmptyPlayerMatchProStats(),
+    shotSpeedWeightedSum: 0,
+    shotSpeedWeight: 0,
+    serveSpeedWeightedSum: 0,
+    serveSpeedWeight: 0,
+    fhSpeedWeightedSum: 0,
+    fhSpeedWeight: 0,
+    bhSpeedWeightedSum: 0,
+    bhSpeedWeight: 0,
+    netWeightedSum: 0,
+    depthWeightedSum: 0,
+    movementWeight: 0,
+  };
+}
+
+function addProMatchStats(acc: MutableProAccumulator, p: PlayerMatchProStats): void {
+  acc.trackedMatches += 1;
+  const t = acc.totals;
+  t.framesTracked += p.framesTracked;
+  t.distanceRunM = Math.round((t.distanceRunM + p.distanceRunM) * 10) / 10;
+  if (p.maxSprintKmh > t.maxSprintKmh) t.maxSprintKmh = p.maxSprintKmh;
+
+  if (p.framesTracked > 0 || p.distanceRunM > 0) {
+    acc.movementMatches += 1;
+    const w = p.framesTracked > 0 ? p.framesTracked : 1;
+    acc.netWeightedSum += p.netApproachPct * w;
+    acc.depthWeightedSum += p.avgDepthFromBaselineM * w;
+    acc.movementWeight += w;
+  }
+
+  t.totalShots += p.totalShots;
+  if (p.avgShotSpeedKmh > 0) {
+    const w = p.totalShots > 0 ? p.totalShots : 1;
+    acc.shotSpeedWeightedSum += p.avgShotSpeedKmh * w;
+    acc.shotSpeedWeight += w;
+  }
+  if (p.maxShotSpeedKmh > t.maxShotSpeedKmh) t.maxShotSpeedKmh = p.maxShotSpeedKmh;
+
+  const fhCount = p.strokeBreakdown.Forehand ?? 0;
+  if (p.avgForehandSpeedKmh && p.avgForehandSpeedKmh > 0) {
+    const w = fhCount > 0 ? fhCount : 1;
+    acc.fhSpeedWeightedSum += p.avgForehandSpeedKmh * w;
+    acc.fhSpeedWeight += w;
+  }
+  const bhCount = p.strokeBreakdown.Backhand ?? 0;
+  if (p.avgBackhandSpeedKmh && p.avgBackhandSpeedKmh > 0) {
+    const w = bhCount > 0 ? bhCount : 1;
+    acc.bhSpeedWeightedSum += p.avgBackhandSpeedKmh * w;
+    acc.bhSpeedWeight += w;
+  }
+
+  t.shotsIn += p.shotsIn;
+  t.shotsOut += p.shotsOut;
+  t.winners += p.winners;
+  t.errorsOut += p.errorsOut;
+  t.ralliesWon += p.ralliesWon;
+
+  t.servesTotal += p.servesTotal;
+  t.servesIn += p.servesIn;
+  t.servesFault += p.servesFault;
+  const srvCalled = p.servesIn + p.servesFault;
+  if (p.avgServeSpeedKmh > 0) {
+    const w = Math.max(p.servesTotal, srvCalled, 1);
+    acc.serveSpeedWeightedSum += p.avgServeSpeedKmh * w;
+    acc.serveSpeedWeight += w;
+  }
+  if (p.maxServeSpeedKmh > t.maxServeSpeedKmh) t.maxServeSpeedKmh = p.maxServeSpeedKmh;
+
+  t.aces += p.aces;
+  t.doubleFaults += p.doubleFaults;
+  t.deuceServesTotal += p.deuceServesTotal;
+  t.deuceServesIn += p.deuceServesIn;
+  t.adServesTotal += p.adServesTotal;
+  t.adServesIn += p.adServesIn;
+  t.serveWide += p.serveWide;
+  t.serveBody += p.serveBody;
+  t.serveT += p.serveT;
+
+  for (const [stroke, count] of Object.entries(p.strokeBreakdown ?? {})) {
+    if (count > 0) {
+      t.strokeBreakdown[stroke] = (t.strokeBreakdown[stroke] ?? 0) + count;
+    }
+  }
+  t.crosscourtShots += p.crosscourtShots;
+  t.downTheLineShots += p.downTheLineShots;
+  t.targetShort += p.targetShort;
+  t.targetMid += p.targetMid;
+  t.targetDeep += p.targetDeep;
+}
+
+function finalizeProStats(acc: MutableProAccumulator): PlayerSeasonProStats | null {
+  if (acc.trackedMatches === 0) return null;
+  const t = acc.totals;
+  const servesCalled = t.servesIn + t.servesFault;
+  const shotsCalled = t.shotsIn + t.shotsOut;
+  return {
+    ...t,
+    trackedMatches: acc.trackedMatches,
+    avgDistancePerMatchM:
+      acc.movementMatches > 0
+        ? Math.round((t.distanceRunM / acc.movementMatches) * 10) / 10
+        : 0,
+    netApproachPct:
+      acc.movementWeight > 0
+        ? Math.round((acc.netWeightedSum / acc.movementWeight) * 10) / 10
+        : 0,
+    avgDepthFromBaselineM:
+      acc.movementWeight > 0
+        ? Math.round((acc.depthWeightedSum / acc.movementWeight) * 100) / 100
+        : 0,
+    avgShotSpeedKmh:
+      acc.shotSpeedWeight > 0
+        ? Math.round((acc.shotSpeedWeightedSum / acc.shotSpeedWeight) * 10) / 10
+        : 0,
+    ...(acc.fhSpeedWeight > 0
+      ? {
+          avgForehandSpeedKmh:
+            Math.round((acc.fhSpeedWeightedSum / acc.fhSpeedWeight) * 10) / 10,
+        }
+      : {}),
+    ...(acc.bhSpeedWeight > 0
+      ? {
+          avgBackhandSpeedKmh:
+            Math.round((acc.bhSpeedWeightedSum / acc.bhSpeedWeight) * 10) / 10,
+        }
+      : {}),
+    shotInPct:
+      shotsCalled > 0 ? Math.round(((100 * t.shotsIn) / shotsCalled) * 10) / 10 : 0,
+    serveInPct:
+      servesCalled > 0 ? Math.round(((100 * t.servesIn) / servesCalled) * 10) / 10 : 0,
+    avgServeSpeedKmh:
+      acc.serveSpeedWeight > 0
+        ? Math.round((acc.serveSpeedWeightedSum / acc.serveSpeedWeight) * 10) / 10
+        : 0,
+  };
 }
 
 export interface PlayerDetailStats {
@@ -509,7 +702,9 @@ export function computePlayerDetailStats(
   >();
   const meetIds = new Set<string>();
   const recentMatches: PlayerRecentMatchItem[] = [];
-  const trackedMatchList: PlayerRecentMatchItem[] = [];
+  const trackedMatchList: PlayerProMatchEntry[] = [];
+  const singlesAcc = createProAccumulator();
+  const doublesAcc = createProAccumulator();
   let totalScoreFor = 0;
   let totalScoreAgainst = 0;
   let totalMatches = 0;
@@ -634,13 +829,33 @@ export function computePlayerDetailStats(
     recentMatches.push(item);
 
     if (match.courtStatsSummary) {
-      trackedMatchList.push(item);
-      if (match.courtStatsSummary.maxShotSpeedKmh > maxShotSpeedKmh) {
-        maxShotSpeedKmh = match.courtStatsSummary.maxShotSpeedKmh;
+      const summary = match.courtStatsSummary;
+      const myPro = mySide === 'A' ? summary.teamA : summary.teamB;
+      const isDoubles = fmt === 'doubles';
+      const proEntry: PlayerProMatchEntry = {
+        ...item,
+        ...(myPro ? { proStats: myPro } : {}),
+        ...(isDoubles ? { isDoublesTeamShared: true } : {}),
+      };
+      trackedMatchList.push(proEntry);
+      if (myPro) {
+        if (isDoubles) addProMatchStats(doublesAcc, myPro);
+        else addProMatchStats(singlesAcc, myPro);
       }
-      sumInPct += match.courtStatsSummary.inPercentage;
-      totalRallies += match.courtStatsSummary.totalRallies;
-      totalHits += match.courtStatsSummary.hitCount;
+
+      const personalMaxSpeed = myPro?.maxShotSpeedKmh ?? summary.maxShotSpeedKmh;
+      const personalInPct =
+        myPro && myPro.shotsIn + myPro.shotsOut > 0
+          ? myPro.shotInPct
+          : summary.inPercentage;
+      const personalHits = myPro ? myPro.totalShots : summary.hitCount;
+
+      if (personalMaxSpeed > maxShotSpeedKmh) {
+        maxShotSpeedKmh = personalMaxSpeed;
+      }
+      sumInPct += personalInPct;
+      totalRallies += summary.totalRallies;
+      totalHits += personalHits;
     }
   }
 
@@ -722,10 +937,202 @@ export function computePlayerDetailStats(
       totalRallies,
       totalHits,
       trackedMatchList: trackedMatchList.slice(0, 10),
+      singlesPro: finalizeProStats(singlesAcc),
+      doublesPro: finalizeProStats(doublesAcc),
+      proMatchHistory: trackedMatchList,
     },
     sportBreakdown,
     topPartners,
     topOpponents,
     recentMatches: recentMatches.slice(0, maxRecent),
   };
+}
+
+/**
+ * Computes season-scoped Tennis Singles Pro Stat Leaders from per-match CourtSight summaries.
+ */
+export function computeProStatLeaders(
+  matches: readonly Match[],
+  options?: {
+    seasonYear?: number;
+    meetDateById?: ReadonlyMap<string, string>;
+    guestLinks?: ReadonlyMap<string, GuestLinkTarget>;
+    guestNames?: ReadonlyMap<string, string>;
+    userNames?: ReadonlyMap<string, string>;
+    includeGuests?: boolean;
+  }
+): ProStatLeader[] {
+  const seasonYear = options?.seasonYear;
+  const meetDateById = options?.meetDateById;
+  const guestLinks = options?.guestLinks;
+  const guestNames = options?.guestNames;
+  const userNames = options?.userNames;
+  const includeGuests = options?.includeGuests ?? true;
+
+  const byPlayer = new Map<
+    string,
+    { displayName: string; acc: MutableProAccumulator }
+  >();
+
+  const filtered = filterCompletedMatchesForStats(
+    matches,
+    'tennis',
+    'singles',
+    seasonYear,
+    meetDateById
+  );
+
+  for (const match of filtered) {
+    const summary = match.courtStatsSummary;
+    if (!summary) continue;
+
+    const recordPlayer = (
+      ids: string[],
+      names: string[],
+      teamStats?: PlayerMatchProStats
+    ) => {
+      if (!teamStats || ids.length !== 1) return;
+      const resolved = resolveLeaderboardIdentity(
+        ids[0],
+        names[0] || 'Player',
+        guestLinks,
+        guestNames,
+        userNames
+      );
+      if (!includeGuests && resolved.isWalkInGuest) return;
+      const existing = byPlayer.get(resolved.canonicalId) ?? {
+        displayName: resolved.displayName,
+        acc: createProAccumulator(),
+      };
+      if (resolved.displayName && resolved.displayName !== 'Player') {
+        existing.displayName = resolved.displayName;
+      }
+      addProMatchStats(existing.acc, teamStats);
+      byPlayer.set(resolved.canonicalId, existing);
+    };
+
+    recordPlayer(match.teamA.playerIds, match.teamA.playerNames, summary.teamA);
+    recordPlayer(match.teamB.playerIds, match.teamB.playerNames, summary.teamB);
+  }
+
+  const players: Array<{
+    playerId: string;
+    displayName: string;
+    stats: PlayerSeasonProStats;
+  }> = [];
+  for (const [playerId, entry] of byPlayer.entries()) {
+    const finalized = finalizeProStats(entry.acc);
+    if (finalized) {
+      players.push({ playerId, displayName: entry.displayName, stats: finalized });
+    }
+  }
+  if (players.length === 0) return [];
+
+  const pickBest = (
+    category: ProLeaderCategoryId,
+    label: string,
+    getVal: (s: PlayerSeasonProStats) => number,
+    formatVal: (v: number, s: PlayerSeasonProStats) => { valueLabel: string; subLabel: string },
+    eligible: (s: PlayerSeasonProStats) => boolean = (s) => getVal(s) > 0
+  ): ProStatLeader | null => {
+    let best: {
+      playerId: string;
+      displayName: string;
+      stats: PlayerSeasonProStats;
+      val: number;
+    } | null = null;
+    for (const p of players) {
+      if (!eligible(p.stats)) continue;
+      const v = getVal(p.stats);
+      if (
+        !best ||
+        v > best.val ||
+        (v === best.val && p.stats.trackedMatches > best.stats.trackedMatches)
+      ) {
+        best = { ...p, val: v };
+      }
+    }
+    if (!best) return null;
+    const fmt = formatVal(best.val, best.stats);
+    return {
+      category,
+      label,
+      playerId: best.playerId,
+      displayName: best.displayName,
+      valueLabel: fmt.valueLabel,
+      subLabel: fmt.subLabel,
+      numericValue: best.val,
+      trackedMatches: best.stats.trackedMatches,
+    };
+  };
+
+  const candidates: Array<ProStatLeader | null> = [
+    pickBest(
+      'fastestServe',
+      'Fastest Serve',
+      (s) => s.maxServeSpeedKmh,
+      (v, s) => ({
+        valueLabel: `${v.toFixed(0)} km/h`,
+        subLabel: s.avgServeSpeedKmh > 0 ? `Avg ${s.avgServeSpeedKmh.toFixed(0)} km/h` : `${s.trackedMatches}M`,
+      })
+    ),
+    pickBest(
+      'fastestShot',
+      'Fastest Shot',
+      (s) => s.maxShotSpeedKmh,
+      (v, s) => ({
+        valueLabel: `${v.toFixed(0)} km/h`,
+        subLabel: s.avgShotSpeedKmh > 0 ? `Avg ${s.avgShotSpeedKmh.toFixed(0)} km/h` : `${s.trackedMatches}M`,
+      })
+    ),
+    pickBest(
+      'bestServePct',
+      'Serve In %',
+      (s) => s.serveInPct,
+      (v, s) => ({
+        valueLabel: `${v.toFixed(0)}%`,
+        subLabel: `${s.servesIn}/${s.servesIn + s.servesFault} serves`,
+      }),
+      (s) => s.servesIn + s.servesFault >= 4
+    ),
+    pickBest(
+      'bestShotAccuracy',
+      'Shot IN %',
+      (s) => s.shotInPct,
+      (v, s) => ({
+        valueLabel: `${v.toFixed(0)}%`,
+        subLabel: `${s.shotsIn}/${s.shotsIn + s.shotsOut} shots`,
+      }),
+      (s) => s.shotsIn + s.shotsOut >= 6
+    ),
+    pickBest(
+      'mostWinners',
+      'Most Winners',
+      (s) => s.winners,
+      (v, s) => ({
+        valueLabel: `${v}`,
+        subLabel: `${s.aces} aces · ${s.trackedMatches}M`,
+      })
+    ),
+    pickBest(
+      'mostAces',
+      'Most Aces',
+      (s) => s.aces,
+      (v, s) => ({
+        valueLabel: `${v}`,
+        subLabel: `${s.trackedMatches} tracked ${s.trackedMatches === 1 ? 'match' : 'matches'}`,
+      })
+    ),
+    pickBest(
+      'mostDistance',
+      'Distance Run',
+      (s) => s.distanceRunM,
+      (v, s) => ({
+        valueLabel: v >= 1000 ? `${(v / 1000).toFixed(2)} km` : `${v.toFixed(0)} m`,
+        subLabel: `${s.avgDistancePerMatchM.toFixed(0)} m/match`,
+      })
+    ),
+  ];
+
+  return candidates.filter((c): c is ProStatLeader => c !== null);
 }

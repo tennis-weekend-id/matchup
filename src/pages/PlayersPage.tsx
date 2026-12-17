@@ -1,5 +1,6 @@
-import { useMemo, useState, type SubmitEvent } from 'react';
+import { useEffect, useMemo, useState, type SubmitEvent } from 'react';
 import {
+  BarChart3,
   CheckCircle2,
   Link2,
   Pencil,
@@ -12,17 +13,26 @@ import {
 } from 'lucide-react';
 import { ActionMenu, type ActionMenuItem } from '../components/ActionMenu';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { EditPlayerProfileModal } from '../components/EditPlayerProfileModal';
 import { LinkGuestModal } from '../components/LinkGuestModal';
+import { PlayerStatsModal } from '../components/PlayerStatsModal';
 import { SportBadge } from '../components/SportBadge';
 import { SwipeableGuestRow } from '../components/SwipeableGuestRow';
 import { useAppData } from '../contexts/AppDataContext';
 import { useAuth } from '../contexts/AuthContext';
+import { useChatReads } from '../contexts/ChatReadsContext';
 import {
   buildPlayerDirectory,
   normalizePlayerName,
 } from '../lib/guestIdentity';
 import {
+  computeLeaderboard,
+  getCurrentSeasonYear,
+} from '../lib/leaderboard';
+import { getMeetStartsAtMs } from '../lib/meetStatus';
+import {
   canDeleteGuest,
+  canEditAnyPlayerProfile,
   canLinkGuestToAnyUser,
   canLinkGuestToSelf,
   canRenameGuest,
@@ -34,7 +44,7 @@ import {
   renameGuest,
   unlinkGuest,
 } from '../lib/playerService';
-import type { GuestPlayer } from '../types';
+import type { GuestPlayer, LeaderboardRow, PlayerDirectoryEntry } from '../types';
 
 type PlayerFilter = 'all' | 'registered' | 'guests';
 
@@ -50,8 +60,19 @@ function getInitials(name: string): string {
 
 export function PlayersPage() {
   const { user } = useAuth();
-  const { users, guests, loadingUsers, loadingGuests, directoryError } =
-    useAppData();
+  const { meets } = useChatReads();
+  const {
+    users,
+    guests,
+    loadingUsers,
+    loadingGuests,
+    directoryError,
+    guestLinks,
+    guestNames,
+    userNames,
+    completedMatches,
+    ensureCompletedMatches,
+  } = useAppData();
   const [filter, setFilter] = useState<PlayerFilter>('all');
   const [search, setSearch] = useState('');
   const [guestName, setGuestName] = useState('');
@@ -61,6 +82,9 @@ export function PlayersPage() {
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
   const [swipedGuestId, setSwipedGuestId] = useState<string | null>(null);
   const [linkingGuest, setLinkingGuest] = useState<GuestPlayer | null>(null);
+  const [editingProfile, setEditingProfile] = useState<PlayerDirectoryEntry | null>(null);
+  const [statsRow, setStatsRow] = useState<LeaderboardRow | null>(null);
+  const isAdmin = canEditAnyPlayerProfile(user?.uid);
   const [confirmGuestAction, setConfirmGuestAction] = useState<{
     kind: 'unlink' | 'delete';
     guestId: string;
@@ -69,6 +93,44 @@ export function PlayersPage() {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [localError, setError] = useState<string | null>(null);
   const error = localError ?? directoryError;
+  const currentSeason = useMemo(() => getCurrentSeasonYear(), []);
+
+  useEffect(() => {
+    ensureCompletedMatches();
+  }, [ensureCompletedMatches]);
+
+  const meetDateById = useMemo(
+    () => new Map(meets.map((m) => [m.id, m.date])),
+    [meets]
+  );
+  const meetStartsAtMsById = useMemo(
+    () => new Map(meets.map((m) => [m.id, getMeetStartsAtMs(m)])),
+    [meets]
+  );
+  const meetTitleById = useMemo(
+    () => new Map(meets.map((m) => [m.id, m.title])),
+    [meets]
+  );
+
+  const playerRowById = useMemo(() => {
+    const rows = computeLeaderboard(completedMatches, 'all', {
+      seasonYear: currentSeason,
+      guestLinks,
+      guestNames,
+      userNames,
+      meetDateById,
+      meetStartsAtMsById,
+    });
+    return new Map(rows.map((r) => [r.playerId, r]));
+  }, [
+    completedMatches,
+    currentSeason,
+    guestLinks,
+    guestNames,
+    userNames,
+    meetDateById,
+    meetStartsAtMsById,
+  ]);
 
   const guestById = useMemo(
     () => new Map(guests.map((g) => [g.id, g])),
@@ -381,6 +443,20 @@ export function PlayersPage() {
                     },
                   });
                 }
+                if (isAdmin) {
+                  guestMenuItems.push({
+                    id: 'edit-profile',
+                    label: 'Edit Profile & Sports',
+                    icon: <Pencil className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />,
+                    disabled: busyActionId === player.id,
+                    onSelect: () => {
+                      setSwipedGuestId(null);
+                      setError(null);
+                      setFeedback(null);
+                      setEditingProfile(player);
+                    },
+                  });
+                }
                 if (canEditGuest) {
                   guestMenuItems.push({
                     id: 'rename',
@@ -410,6 +486,9 @@ export function PlayersPage() {
                   });
                 }
               }
+
+              const statsTargetId = player.linkedUserId || player.id;
+              const seasonRow = playerRowById.get(statsTargetId) ?? null;
 
               const rowContent = (
                 <div className="flex items-center justify-between gap-2.5">
@@ -452,12 +531,26 @@ export function PlayersPage() {
                       </div>
 
                       {player.isGuestWalkIn ? (
-                        isLinkedGuest && (
-                          <div className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
-                            <Link2 className="h-3 w-3 shrink-0" />
-                            Linked → {player.linkedUserName || 'Account'}
-                          </div>
-                        )
+                        <div className="mt-0.5 space-y-1">
+                          {isLinkedGuest && (
+                            <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
+                              <Link2 className="h-3 w-3 shrink-0" />
+                              Linked → {player.linkedUserName || 'Account'}
+                            </div>
+                          )}
+                          {player.preferredSports &&
+                            player.preferredSports.length > 0 && (
+                              <div className="flex flex-wrap gap-1">
+                                {player.preferredSports.map((sport) => (
+                                  <SportBadge
+                                    key={sport}
+                                    sport={sport}
+                                    compact
+                                  />
+                                ))}
+                              </div>
+                            )}
+                        </div>
                       ) : (
                         <div className="mt-0.5 space-y-1">
                           {player.linkedGuestNames &&
@@ -484,14 +577,46 @@ export function PlayersPage() {
                     </div>
                   </div>
 
-                  {guestRecord && guestMenuItems.length > 0 && (
-                    <ActionMenu
-                      items={guestMenuItems}
-                      ariaLabel={`Actions for ${player.displayName}`}
-                      disabled={busyActionId === player.id}
-                      buttonClassName="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-200"
-                    />
-                  )}
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {seasonRow && (
+                      <button
+                        type="button"
+                        onClick={() => setStatsRow(seasonRow)}
+                        title={`View ${player.displayName}'s ${currentSeason} stats`}
+                        className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-bold transition ${
+                          seasonRow.hasCourtStats
+                            ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-300'
+                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                        }`}
+                      >
+                        <BarChart3 className="h-3 w-3" />
+                        <span>{seasonRow.mp}M</span>
+                      </button>
+                    )}
+                    {isAdmin && !guestRecord && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setError(null);
+                          setFeedback(null);
+                          setEditingProfile(player);
+                        }}
+                        aria-label={`Edit profile for ${player.displayName}`}
+                        title={`Edit ${player.displayName}'s profile & sports`}
+                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    {guestRecord && guestMenuItems.length > 0 && (
+                      <ActionMenu
+                        items={guestMenuItems}
+                        ariaLabel={`Actions for ${player.displayName}`}
+                        disabled={busyActionId === player.id}
+                        buttonClassName="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+                      />
+                    )}
+                  </div>
                 </div>
               );
 
@@ -535,6 +660,36 @@ export function PlayersPage() {
             })}
           </ul>
         </div>
+      )}
+
+      {editingProfile && (
+        <EditPlayerProfileModal
+          player={editingProfile}
+          onSaved={(savedName) => {
+            setFeedback(`Updated profile for "${savedName}".`);
+            setEditingProfile(null);
+          }}
+          onClose={() => setEditingProfile(null)}
+        />
+      )}
+
+      {statsRow && (
+        <PlayerStatsModal
+          row={statsRow}
+          initialTab={statsRow.hasCourtStats ? 'court' : 'overview'}
+          currentUserId={user?.uid}
+          matches={completedMatches}
+          sportFilter="all"
+          formatFilter="all"
+          seasonYear={currentSeason}
+          meetDateById={meetDateById}
+          meetStartsAtMsById={meetStartsAtMsById}
+          meetTitleById={meetTitleById}
+          guestLinks={guestLinks}
+          guestNames={guestNames}
+          userNames={userNames}
+          onClose={() => setStatsRow(null)}
+        />
       )}
 
       {linkingGuest && user && (

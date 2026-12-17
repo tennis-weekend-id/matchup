@@ -287,6 +287,7 @@ export function buildPlayerDirectory(
       displayName: cleanDisplayName(guest.displayName) || 'Guest',
       kind: 'guest',
       isGuestWalkIn: true,
+      preferredSports: guest.preferredSports ?? [],
       isAnonymousAuth: false,
       createdBy: guest.createdBy,
       linkedUserId: guest.linkedUserId ?? null,

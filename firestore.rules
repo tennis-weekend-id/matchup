@@ -221,9 +221,13 @@ service cloud.firestore {
 
     match /users/{userId} {
       allow read: if isVerifiedOrGuest();
-      allow create, update: if isVerifiedOrGuest()
+      allow create: if isVerifiedOrGuest()
         && request.auth.uid == userId
         && request.resource.data.uid == userId;
+      allow update: if (isSuperAdmin() && request.resource.data.uid == userId)
+        || (isVerifiedOrGuest()
+          && request.auth.uid == userId
+          && request.resource.data.uid == userId);
       allow delete: if isSuperAdmin();
 
       match /meta/{docId} {

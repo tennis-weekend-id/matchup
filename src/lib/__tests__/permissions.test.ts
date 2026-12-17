@@ -4,6 +4,7 @@ import {
   canDeleteMatch,
   canDeleteOrAssignCoHosts,
   canDeleteUserProfile,
+  canEditAnyPlayerProfile,
   canImportMatchAnalytics,
   canLinkGuestToAnyUser,
   canLinkGuestToSelf,
@@ -145,6 +146,8 @@ describe('super admin permissions', () => {
     expect(canDeleteUserProfile('andy-uid', superAdminUid)).toBe(true);
     expect(canDeleteUserProfile(superAdminUid, superAdminUid)).toBe(false);
     expect(canDeleteUserProfile('budi-uid', 'andy-uid')).toBe(false);
+    expect(canEditAnyPlayerProfile(superAdminUid)).toBe(true);
+    expect(canEditAnyPlayerProfile('andy-uid')).toBe(false);
   });
 
   it('allows only super admin to delete or reset completed matches', () => {
