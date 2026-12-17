@@ -583,9 +583,9 @@ export function PlayerStatsModal({
                 </div>
               </div>
 
-              <div className="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/70">
+              <div className="order-last col-span-2 rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/70">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Match Record
+                  Record · Points
                 </div>
                 <div className="mt-1 text-lg font-black text-slate-900 dark:text-slate-100">
                   <span className="text-emerald-700 dark:text-emerald-400">
@@ -597,28 +597,8 @@ export function PlayerStatsModal({
                   </span>
                   {row.draws > 0 ? ` - ${row.draws}D` : ''}
                 </div>
-                <div className="mt-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                  Across {detail.meetsPlayed}{' '}
-                  {detail.meetsPlayed === 1 ? 'meet' : 'meets'}
-                </div>
-              </div>
-
-              <div className="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/70">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Points / Games
-                </div>
-                <div className="mt-1 text-base font-black text-slate-900 dark:text-slate-100">
-                  {row.scoreFor}{' '}
-                  <span className="text-xs font-semibold text-slate-400">
-                    PF
-                  </span>{' '}
-                  · {row.scoreAgainst}{' '}
-                  <span className="text-xs font-semibold text-slate-400">
-                    PA
-                  </span>
-                </div>
                 <div className="mt-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                  Net Diff:{' '}
+                  {row.scoreFor} PF · {row.scoreAgainst} PA · Net Diff:{' '}
                   <span
                     className={
                       row.diff > 0

@@ -1,4 +1,4 @@
-import { Crown, Flame } from 'lucide-react';
+import { Crown } from 'lucide-react';
 import { getPlayerInitials } from '../lib/leaderboard';
 import type { LeaderboardRow } from '../types';
 
@@ -68,8 +68,6 @@ export function LeaderboardPodium({
       {slots.map(({ row, rank }) => {
         const style = PODIUM_STYLES[rank];
         const isMe = Boolean(currentUserId && row.playerId === currentUserId);
-        const hasWinStreak =
-          row.currentStreak?.type === 'W' && row.currentStreak.count >= 2;
         const diffStr = row.diff > 0 ? `+${row.diff}` : String(row.diff);
 
         return (
@@ -133,12 +131,6 @@ export function LeaderboardPodium({
                   {diffStr}
                 </span>
               </div>
-              {hasWinStreak && row.currentStreak && (
-                <div className="inline-flex items-center gap-0.5 rounded-full bg-amber-100/90 px-1.5 py-0.5 text-[9px] font-extrabold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
-                  <Flame className="h-2.5 w-2.5" />
-                  {row.currentStreak.count}W
-                </div>
-              )}
             </div>
           </button>
         );

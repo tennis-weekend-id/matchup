@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Award, ChevronRight, RefreshCw, Search, Zap } from 'lucide-react';
+import { CollapsibleSection } from '../components/CollapsibleSection';
 import { LeaderboardPodium } from '../components/LeaderboardPodium';
 import { LeaderboardTable } from '../components/LeaderboardTable';
 import { PlayerStatsModal } from '../components/PlayerStatsModal';
@@ -62,6 +63,7 @@ export function LeaderboardPage() {
   }, [profile?.preferredSports]);
   const [playerSearch, setPlayerSearch] = useState('');
   const [sortBy, setSortBy] = useState<LeaderboardSortKey>('winRate');
+  const [searchOpen, setSearchOpen] = useState(false);
   const [qualifiedOnly, setQualifiedOnly] = useState(false);
   const [selectedSeason, setSelectedSeason] = useState<number | 'all'>(() =>
     getCurrentSeasonYear()
@@ -245,8 +247,6 @@ export function LeaderboardPage() {
     formatFilter === 'singles' ? singlesCount : doublesCount;
   const seasonLabel =
     selectedSeason === 'all' ? 'All-Time' : `Season ${selectedSeason}`;
-  const activeSortLabel =
-    SORT_OPTIONS.find((opt) => opt.key === sortBy)?.label ?? 'Win %';
 
   return (
     <div className="mx-auto max-w-lg space-y-3 px-4 pb-24 pt-4">
@@ -279,9 +279,8 @@ export function LeaderboardPage() {
         </select>
       </header>
 
-      {/* Streamlined Controls Card */}
-      <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-white p-3 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-        {/* Sport Pills */}
+      {/* Compact Controls Card */}
+      <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
         <div className="flex gap-1.5 overflow-x-auto">
           {SPORTS.map((s) => {
             const meta = SPORT_META[s];
@@ -306,51 +305,58 @@ export function LeaderboardPage() {
           })}
         </div>
 
-        {/* Singles (1v1) vs Doubles (2v2) */}
-        <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800">
+        {/* Format toggle + search icon */}
+        <div className="flex items-center gap-1.5">
+          <div className="grid flex-1 grid-cols-2 gap-1 rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800">
+            {(['singles', 'doubles'] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => {
+                  formatTouchedRef.current = true;
+                  setFormatFilter(f);
+                }}
+                className={`min-h-[34px] rounded-lg text-xs font-bold transition ${
+                  formatFilter === f
+                    ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                {f === 'singles' ? 'Singles' : 'Doubles'}
+              </button>
+            ))}
+          </div>
           <button
             type="button"
+            aria-label="Search player"
+            aria-pressed={searchOpen}
             onClick={() => {
-              formatTouchedRef.current = true;
-              setFormatFilter('singles');
+              if (searchOpen) setPlayerSearch('');
+              setSearchOpen((prev) => !prev);
             }}
-            className={`min-h-[34px] rounded-lg text-xs font-bold transition ${
-              formatFilter === 'singles'
-                ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
-                : 'text-slate-600 dark:text-slate-400'
+            className={`flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-xl border transition ${
+              searchOpen
+                ? 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300'
+                : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
             }`}
           >
-            Singles (1v1) · {singlesCount}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              formatTouchedRef.current = true;
-              setFormatFilter('doubles');
-            }}
-            className={`min-h-[34px] rounded-lg text-xs font-bold transition ${
-              formatFilter === 'doubles'
-                ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
-                : 'text-slate-600 dark:text-slate-400'
-            }`}
-          >
-            Doubles (2v2) · {doublesCount}
+            <Search className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
+        {searchOpen && (
           <input
             type="search"
+            autoFocus
             value={playerSearch}
             onChange={(e) => setPlayerSearch(e.target.value)}
             placeholder="Search player..."
-            className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 text-xs font-medium text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-900 dark:focus:ring-emerald-900/60"
+            className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-medium text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-900 dark:focus:ring-emerald-900/60"
           />
-        </div>
+        )}
 
         {/* Sort & Qualification Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div
             className="inline-flex items-center gap-1"
             role="group"
@@ -414,18 +420,12 @@ export function LeaderboardPage() {
         </div>
       )}
 
-      {/* Season Pro Stat Leaders */}
+      {/* Season Pro Stat Leaders (collapsed by default) */}
       {!loading && proLeaders.length > 0 && !playerSearch.trim() && (
-        <section className="space-y-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-              <Zap className="h-3.5 w-3.5 text-amber-500" />
-              {seasonLabel} Pro Leaders
-            </h2>
-            <span className="text-[10px] font-semibold text-slate-400">
-              Tap to view Pro Card
-            </span>
-          </div>
+        <CollapsibleSection
+          title={`${seasonLabel} Pro Leaders`}
+          icon={<Zap className="h-3.5 w-3.5 text-amber-500" />}
+        >
           <div className="flex gap-2 overflow-x-auto pb-1">
             {proLeaders.map((leader) => {
               const targetIdx = singlesRankedRows.findIndex(
@@ -464,11 +464,11 @@ export function LeaderboardPage() {
               );
             })}
           </div>
-        </section>
+        </CollapsibleSection>
       )}
 
-      {/* Personal Standing Quick-Card */}
-      {!loading && myStanding && !playerSearch.trim() && (
+      {/* Personal Standing Quick-Card: only when you are far down the list */}
+      {!loading && myStanding && myStanding.rank > 10 && !playerSearch.trim() && (
         <button
           type="button"
           onClick={() => setSelectedPlayer(myStanding)}
@@ -496,12 +496,9 @@ export function LeaderboardPage() {
         </button>
       )}
 
-      <div className="flex items-center justify-between px-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-        <span>
-          {rows.length} {rows.length === 1 ? 'player' : 'players'} ·{' '}
-          {completedCount} {completedCount === 1 ? 'match' : 'matches'}
-        </span>
-        <span>Sorted by {activeSortLabel} · Tap player</span>
+      <div className="px-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+        {rows.length} {rows.length === 1 ? 'player' : 'players'} ·{' '}
+        {completedCount} {completedCount === 1 ? 'match' : 'matches'}
       </div>
 
       {error && (

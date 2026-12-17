@@ -1,4 +1,4 @@
-import { BarChart3, ChevronRight, Flame, Trophy } from 'lucide-react';
+import { BarChart3, Flame, Trophy } from 'lucide-react';
 import { SportBadge } from './SportBadge';
 import type { LeaderboardRow } from '../types';
 
@@ -108,9 +108,6 @@ export function LeaderboardTable({
                       <span className="shrink-0 rounded bg-emerald-100 px-1 py-0.2 text-[9px] font-extrabold uppercase text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300">
                         You
                       </span>
-                    )}
-                    {onSelectPlayer && (
-                      <ChevronRight className="h-3 w-3 shrink-0 text-slate-300 dark:text-slate-600" />
                     )}
                   </div>
 

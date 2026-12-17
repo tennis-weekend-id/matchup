@@ -24,6 +24,7 @@ import {
 } from '../lib/meetHistory';
 import { splitRoster } from '../lib/meetService';
 import { getEffectiveMeetStatus } from '../lib/meetStatus';
+import { isSuperAdmin } from '../lib/permissions';
 import {
   SPORT_META,
   formatTimeRange,
@@ -42,7 +43,6 @@ export function HistoryPage() {
     ensureCompletedMatches,
   } = useAppData();
   const { meets, meetsLoading, meetsError, isMeetUnread } = useChatReads();
-  const [scope, setScope] = useState<'past' | 'all_joined'>('past');
   const [sportFilter, setSportFilter] = useState<Sport | 'all'>('all');
   const [search, setSearch] = useState('');
   const [dateFrom, setDateFrom] = useState('');
@@ -77,19 +77,22 @@ export function HistoryPage() {
     );
   }, [guests, user?.uid]);
 
-  const joinedMeets = useMemo(() => {
+  const isAdmin = isSuperAdmin(user?.uid);
+
+  // Admins see every completed meet; others only meets they host or joined.
+  const scopedMeets = useMemo(() => {
     if (!user?.uid) return [];
-    return meets.filter((m) =>
-      hasUserJoinedMeet(m, user.uid, linkedGuestIds)
-    );
-  }, [meets, user?.uid, linkedGuestIds]);
+    return meets.filter((m) => {
+      if (!isMeetPast(m, nowMs)) return false;
+      if (isAdmin) return true;
+      return (
+        m.hostId === user.uid ||
+        Boolean(m.coHostIds?.includes(user.uid)) ||
+        hasUserJoinedMeet(m, user.uid, linkedGuestIds)
+      );
+    });
+  }, [meets, nowMs, user?.uid, isAdmin, linkedGuestIds]);
 
-  const pastJoinedMeets = useMemo(
-    () => joinedMeets.filter((m) => isMeetPast(m, nowMs)),
-    [joinedMeets, nowMs]
-  );
-
-  const scopedMeets = scope === 'past' ? pastJoinedMeets : joinedMeets;
   const hasActiveFilters =
     sportFilter !== 'all' || Boolean(search.trim()) || Boolean(dateFrom) || Boolean(dateTo);
 
@@ -112,39 +115,13 @@ export function HistoryPage() {
             History
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Previous meets you&apos;ve joined &amp; your session records
+            {isAdmin ? 'All completed meets' : 'Completed meets you hosted or joined'}
           </p>
         </div>
         <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-emerald-400 dark:bg-slate-800 dark:ring-1 dark:ring-slate-700">
           <History className="h-5 w-5" />
         </div>
       </header>
-
-      {/* Scope Toggle */}
-      <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-200/70 p-1 dark:bg-slate-800">
-        <button
-          type="button"
-          onClick={() => setScope('past')}
-          className={`min-h-[40px] rounded-xl text-xs font-bold transition ${
-            scope === 'past'
-              ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
-              : 'text-slate-600 dark:text-slate-400'
-          }`}
-        >
-          Past Meets ({pastJoinedMeets.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setScope('all_joined')}
-          className={`min-h-[40px] rounded-xl text-xs font-bold transition ${
-            scope === 'all_joined'
-              ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
-              : 'text-slate-600 dark:text-slate-400'
-          }`}
-        >
-          All Joined ({joinedMeets.length})
-        </button>
-      </div>
 
       {/* Unified Search, Sport & Date Range Filter */}
       <MeetSearchAndDateFilter
@@ -184,16 +161,12 @@ export function HistoryPage() {
           <p className="mt-2 text-sm font-bold text-slate-700 dark:text-slate-200">
             {hasActiveFilters && scopedMeets.length > 0
               ? 'No meets match your filter'
-              : scope === 'past'
-              ? 'No previous joined meets yet'
-              : 'You haven’t joined any meets yet'}
+              : 'No completed meets yet'}
           </p>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             {hasActiveFilters && scopedMeets.length > 0
               ? 'Try clearing your search or date range filter.'
-              : scope === 'past' && joinedMeets.length > 0
-              ? 'Switch to "All Joined" to view your upcoming or live meets.'
-              : 'Join a meet from the Meets tab to track your play history here.'}
+              : 'Host or join a meet from the Meets tab to track your play history here.'}
           </p>
           {hasActiveFilters && scopedMeets.length > 0 ? (
             <button
