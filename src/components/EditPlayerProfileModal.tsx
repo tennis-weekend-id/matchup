@@ -1,3 +1,4 @@
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import { useState, type SubmitEvent } from 'react';
 import { Check, Pencil, X } from 'lucide-react';
 import {
@@ -16,6 +17,7 @@ export function EditPlayerProfileModal({
   onSaved: (updatedName: string) => void;
   onClose: () => void;
 }) {
+  const { ref: dialogRef, dialogProps } = useDialogA11y<HTMLFormElement>(onClose);
   const [displayName, setDisplayName] = useState(player.displayName);
   const [preferredSports, setPreferredSports] = useState<Sport[]>(
     player.preferredSports ?? []
@@ -62,7 +64,7 @@ export function EditPlayerProfileModal({
       className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 sm:items-center sm:p-4 dark:bg-black/70"
       onClick={onClose}
     >
-      <form
+      <form aria-label="Edit player profile" ref={dialogRef} {...dialogProps}
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-md space-y-4 rounded-t-3xl bg-white p-4 shadow-xl sm:rounded-3xl dark:border dark:border-slate-800 dark:bg-slate-900"

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useDialogA11y } from '../hooks/useDialogA11y';
+import { useMemo, useState } from 'react';
 import { Shuffle, Sparkles, Users, X } from 'lucide-react';
 import {
   computeSingleCycleRounds,
@@ -88,14 +89,8 @@ export function MatchGeneratorModal({
   const [replaceScheduled, setReplaceScheduled] = useState<boolean>(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { ref: dialogRef, dialogProps } = useDialogA11y(onClose, { disableClose: saving });
 
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape' && !saving) onClose();
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [saving, onClose]);
 
   const existingRoundCount = useMemo(
     () => matches.reduce((max, m) => Math.max(max, m.round), 0),
@@ -436,7 +431,7 @@ export function MatchGeneratorModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 px-0 pb-0 pt-[env(safe-area-inset-top)] sm:items-center sm:px-4 sm:pb-4 sm:pt-[max(1rem,env(safe-area-inset-top))] dark:bg-black/75">
-      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 shadow-xl sm:rounded-3xl dark:border dark:border-slate-800 dark:bg-slate-900">
+      <div aria-label="Match generator" ref={dialogRef} {...dialogProps} className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 shadow-xl sm:rounded-3xl dark:border dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center justify-between gap-2">
           <div>
             <h2 className="text-lg font-extrabold text-slate-900 dark:text-slate-100">

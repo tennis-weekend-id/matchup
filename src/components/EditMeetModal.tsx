@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type SubmitEvent } from 'react';
+import { useDialogA11y } from '../hooks/useDialogA11y';
+import { useMemo, useState, type SubmitEvent } from 'react';
 import { Calendar, Clock, Save, X } from 'lucide-react';
 import { CourtBookingsField } from './CourtBookingsField';
 import { MaxPlayersSlider } from './MaxPlayersSlider';
@@ -72,14 +73,8 @@ export function EditMeetModal({
   const [playersToAdd, setPlayersToAdd] = useState<ParticipantInput[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { ref: dialogRef, dialogProps } = useDialogA11y(onClose, { disableClose: saving });
 
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape' && !saving) onClose();
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [saving, onClose]);
 
   const sportLocked = matchCount > 0;
   const presets = getPresetsForSport(sport);
@@ -164,7 +159,7 @@ export function EditMeetModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 px-0 pb-0 pt-[env(safe-area-inset-top)] sm:items-center sm:px-4 sm:pb-4 sm:pt-[max(1rem,env(safe-area-inset-top))] dark:bg-black/75">
-      <div className="flex max-h-[92vh] w-full max-w-lg flex-col rounded-t-3xl bg-white shadow-xl sm:rounded-3xl dark:border dark:border-slate-800 dark:bg-slate-900">
+      <div aria-label="Edit meet" ref={dialogRef} {...dialogProps} className="flex max-h-[92vh] w-full max-w-lg flex-col rounded-t-3xl bg-white shadow-xl sm:rounded-3xl dark:border dark:border-slate-800 dark:bg-slate-900">
         {/* Header */}
         <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-5 py-4 dark:border-slate-800">
           <div>

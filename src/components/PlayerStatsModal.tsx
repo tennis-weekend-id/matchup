@@ -1,3 +1,4 @@
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
@@ -290,6 +291,7 @@ export function PlayerStatsModal({
   initialTab?: ModalTab;
   onClose: () => void;
 }) {
+  const { ref: dialogRef, dialogProps } = useDialogA11y(onClose);
   const [activeTab, setActiveTab] = useState<ModalTab>(initialTab);
   const [copied, setCopied] = useState(false);
 
@@ -331,13 +333,6 @@ export function PlayerStatsModal({
     };
   }, []);
 
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
 
   const isMe = Boolean(currentUserId && row.playerId === currentUserId);
   const seasonLabel = seasonYear ? `Season ${seasonYear}` : 'All-Time';
@@ -397,7 +392,7 @@ export function PlayerStatsModal({
       className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 sm:items-center sm:p-4 dark:bg-black/70"
       onClick={onClose}
     >
-      <div
+      <div aria-label="Player stats" ref={dialogRef} {...dialogProps}
         className="max-h-[90vh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-3xl bg-white p-4 shadow-xl sm:rounded-3xl dark:border dark:border-slate-800 dark:bg-slate-900"
         onClick={(e) => e.stopPropagation()}
       >

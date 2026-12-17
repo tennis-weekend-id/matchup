@@ -7,6 +7,8 @@ import {
   Users,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { MeetShareMenu } from '../components/MeetShareMenu';
+import { useToast } from '../contexts/ToastContext';
 import { BrandLogo } from '../components/BrandLogo';
 import { InstallBanner } from '../components/InstallBanner';
 import { MeetSearchAndDateFilter } from '../components/MeetSearchAndDateFilter';
@@ -33,6 +35,7 @@ import type { Meet, Sport } from '../types';
 
 export function HomePage() {
   const { user, profile } = useAuth();
+  const toast = useToast();
   const { guests } = useAppData();
   const { meets, meetsLoading, meetsError, isMeetUnread } = useChatReads();
   const [actionError, setActionError] = useState<string | null>(null);
@@ -75,6 +78,18 @@ export function HomePage() {
     ).length;
   }, [scopedMeets, user?.uid, linkedGuestIds]);
 
+  const nextMeet = useMemo(() => {
+    if (!user?.uid) return null;
+    return (
+      scopedMeets.find(
+        (m) =>
+          m.hostId === user.uid ||
+          m.participants.some((p) => p.id === user.uid) ||
+          hasUserJoinedMeet(m, user.uid, linkedGuestIds)
+      ) ?? null
+    );
+  }, [scopedMeets, user?.uid, linkedGuestIds]);
+
   const filteredMeets = useMemo(
     () =>
       filterMeets(scopedMeets, {
@@ -107,11 +122,23 @@ export function HomePage() {
       const isIn = meet.participants.some((p) => p.id === user.uid);
       if (isIn) {
         await leaveMeet(meet.id, user.uid);
+        toast.info(`Left "${meet.title}"`, {
+          actionLabel: 'Undo',
+          onAction: () => {
+            joinMeet(meet.id, {
+              uid: user.uid,
+              displayName: profile.displayName,
+            }).catch((e) =>
+              toast.error(e instanceof Error ? e.message : 'Unable to rejoin.')
+            );
+          },
+        });
       } else {
         await joinMeet(meet.id, {
           uid: user.uid,
           displayName: profile.displayName,
         });
+        toast.success(`Joined "${meet.title}"`);
       }
     } catch (err) {
       setActionError(
@@ -155,6 +182,25 @@ export function HomePage() {
 
       {/* PWA Install Instructions Banner at Top of Home Screen */}
       <InstallBanner />
+
+      {nextMeet && !hasActiveFilters && (
+        <Link
+          to={`/meets/${nextMeet.id}`}
+          className="block rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 dark:border-emerald-800/70 dark:bg-emerald-950/50"
+        >
+          <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+            {getEffectiveMeetStatus(nextMeet, nowMs) === 'live'
+              ? 'Happening now'
+              : 'Your next meet'}
+          </p>
+          <p className="mt-0.5 truncate text-sm font-extrabold text-slate-900 dark:text-slate-100">
+            {nextMeet.title}
+          </p>
+          <p className="truncate text-xs text-slate-600 dark:text-slate-400">
+            {nextMeet.date} · {formatTimeRange(nextMeet.startHour, nextMeet.durationHours)} · {nextMeet.clubName}
+          </p>
+        </Link>
+      )}
 
       {/* Unified Search, Sport, Joined & Date Range Filter */}
       <MeetSearchAndDateFilter
@@ -285,6 +331,7 @@ export function HomePage() {
                         <span>New</span>
                       </Link>
                     )}
+                    <MeetShareMenu meet={meet} />
                     <span
                       className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
                         effectiveStatus === 'live'

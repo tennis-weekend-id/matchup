@@ -1,3 +1,4 @@
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import { useMemo, useState } from 'react';
 import { Check, Link2, Search, UserCheck, X } from 'lucide-react';
 import { linkGuestToUser } from '../lib/playerService';
@@ -18,6 +19,7 @@ export function LinkGuestModal({
   onLinked: (targetUserName: string) => void;
   onClose: () => void;
 }) {
+  const { ref: dialogRef, dialogProps } = useDialogA11y(onClose);
   const [search, setSearch] = useState('');
   const [selectedUid, setSelectedUid] = useState<string>(
     guest.linkedUserId ?? restrictToUserId ?? ''
@@ -63,7 +65,7 @@ export function LinkGuestModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 px-0 pb-0 pt-[env(safe-area-inset-top)] sm:items-center sm:px-4 sm:pb-4 sm:pt-[max(1rem,env(safe-area-inset-top))] dark:bg-black/75">
-      <div className="flex max-h-[88vh] w-full max-w-lg flex-col rounded-t-3xl bg-white shadow-xl sm:rounded-3xl dark:border dark:border-slate-800 dark:bg-slate-900">
+      <div aria-label="Link guest to account" ref={dialogRef} {...dialogProps} className="flex max-h-[88vh] w-full max-w-lg flex-col rounded-t-3xl bg-white shadow-xl sm:rounded-3xl dark:border dark:border-slate-800 dark:bg-slate-900">
         {/* Header */}
         <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-5 py-4 dark:border-slate-800">
           <div className="min-w-0">

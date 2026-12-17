@@ -2,6 +2,9 @@ import { Suspense, lazy } from 'react';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { BottomNav } from './components/BottomNav';
 import { BrandLogo } from './components/BrandLogo';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { StatusBanners } from './components/StatusBanners';
+import { ToastProvider } from './contexts/ToastContext';
 import { FirebaseSetupScreen } from './components/FirebaseSetupScreen';
 import { AppDataProvider } from './contexts/AppDataContext';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
@@ -133,11 +136,16 @@ export default function App() {
 
   return (
     <ThemeProvider>
-      <AuthProvider>
-        <HashRouter>
-          <AppRoutes />
-        </HashRouter>
-      </AuthProvider>
+      <ErrorBoundary>
+        <ToastProvider>
+          <AuthProvider>
+            <HashRouter>
+              <StatusBanners />
+              <AppRoutes />
+            </HashRouter>
+          </AuthProvider>
+        </ToastProvider>
+      </ErrorBoundary>
     </ThemeProvider>
   );
 }
