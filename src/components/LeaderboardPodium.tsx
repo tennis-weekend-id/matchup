@@ -18,7 +18,7 @@ const PODIUM_STYLES: Record<
 > = {
   1: {
     cardClass:
-      'min-h-[154px] border-amber-300/90 bg-gradient-to-b from-amber-50/90 via-white to-white shadow-sm dark:border-amber-700/70 dark:from-amber-950/40 dark:via-slate-900 dark:to-slate-900',
+      'h-[196px] border-amber-300/90 bg-gradient-to-b from-amber-50/90 via-white to-white shadow-sm dark:border-amber-700/70 dark:from-amber-950/40 dark:via-slate-900 dark:to-slate-900',
     avatarClass:
       'h-11 w-11 bg-amber-100 text-amber-800 ring-2 ring-amber-300 dark:bg-amber-950/80 dark:text-amber-300 dark:ring-amber-700',
     badgeClass:
@@ -27,7 +27,7 @@ const PODIUM_STYLES: Record<
   },
   2: {
     cardClass:
-      'min-h-[136px] border-slate-200 bg-white shadow-2xs dark:border-slate-700/80 dark:bg-slate-900',
+      'h-[176px] border-slate-200 bg-white shadow-2xs dark:border-slate-700/80 dark:bg-slate-900',
     avatarClass:
       'h-9 w-9 bg-slate-100 text-slate-700 ring-1 ring-slate-300 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-600',
     badgeClass:
@@ -36,7 +36,7 @@ const PODIUM_STYLES: Record<
   },
   3: {
     cardClass:
-      'min-h-[128px] border-orange-200/80 bg-white shadow-2xs dark:border-orange-900/60 dark:bg-slate-900',
+      'h-[160px] border-orange-200/80 bg-white shadow-2xs dark:border-orange-900/60 dark:bg-slate-900',
     avatarClass:
       'h-9 w-9 bg-orange-50 text-orange-800 ring-1 ring-orange-200 dark:bg-orange-950/70 dark:text-orange-300 dark:ring-orange-800',
     badgeClass:
@@ -79,7 +79,7 @@ export function LeaderboardPodium({
             onClick={() => onSelectPlayer(row, rank)}
             className={`group relative flex flex-col items-center justify-between rounded-2xl border px-2 py-2.5 text-center transition hover:-translate-y-0.5 active:translate-y-0 ${
               style.cardClass
-            } ${isMe ? 'ring-2 ring-emerald-500/60 dark:ring-emerald-400/50' : ''}`}
+            } ${isMe ? 'ring-2 ring-inset ring-emerald-500/60 dark:ring-emerald-400/50' : ''}`}
           >
             <div className="flex w-full flex-col items-center">
               {rank === 1 ? (
@@ -109,7 +109,7 @@ export function LeaderboardPodium({
                 </span>
               </div>
               {isMe && (
-                <span className="mt-0.5 rounded bg-emerald-100 px-1.5 py-0.2 text-[9px] font-extrabold uppercase text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300">
+                <span className="absolute right-1 top-1 rounded bg-emerald-100 px-1.5 py-0.2 text-[9px] font-extrabold uppercase text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300">
                   You
                 </span>
               )}
