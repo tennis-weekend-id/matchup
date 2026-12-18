@@ -1,6 +1,26 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { mockDoc, mockRunTransaction } = vi.hoisted(() => ({
+  mockDoc: vi.fn((_db: unknown, _col: string, id: string) => ({ id })),
+  mockRunTransaction: vi.fn(),
+}));
+
+vi.mock('../firebase', () => ({
+  db: { __mock: true },
+}));
+
+vi.mock('firebase/firestore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('firebase/firestore')>();
+  return {
+    ...actual,
+    doc: mockDoc,
+    runTransaction: mockRunTransaction,
+  };
+});
+
 import {
   buildInitialParticipants,
+  promoteMeetToLiveIfUpcoming,
   validateMeetFields,
 } from '../meetService';
 
@@ -133,5 +153,53 @@ describe('buildInitialParticipants', () => {
     );
     expect(result).toHaveLength(1);
     expect(result[0].id).toBe('user-2');
+  });
+});
+
+describe('promoteMeetToLiveIfUpcoming', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('promotes an upcoming meet to live inside a transaction', async () => {
+    const txUpdate = vi.fn();
+    mockRunTransaction.mockImplementation(
+      async (_db: unknown, fn: (tx: unknown) => Promise<boolean>) =>
+        fn({
+          get: async () => ({
+            exists: () => true,
+            data: () => ({ status: 'upcoming' }),
+          }),
+          update: txUpdate,
+        })
+    );
+
+    const promoted = await promoteMeetToLiveIfUpcoming('meet-1');
+    expect(promoted).toBe(true);
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+    expect(txUpdate).toHaveBeenCalledWith(
+      { id: 'meet-1' },
+      expect.objectContaining({ status: 'live' })
+    );
+  });
+
+  it('never overwrites a completed or already-live meet', async () => {
+    for (const status of ['completed', 'live'] as const) {
+      const txUpdate = vi.fn();
+      mockRunTransaction.mockImplementation(
+        async (_db: unknown, fn: (tx: unknown) => Promise<boolean>) =>
+          fn({
+            get: async () => ({
+              exists: () => true,
+              data: () => ({ status }),
+            }),
+            update: txUpdate,
+          })
+      );
+
+      const promoted = await promoteMeetToLiveIfUpcoming('meet-2');
+      expect(promoted).toBe(false);
+      expect(txUpdate).not.toHaveBeenCalled();
+    }
   });
 });

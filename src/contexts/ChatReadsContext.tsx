@@ -18,7 +18,12 @@ import {
   subscribeChatReads,
 } from '../lib/chatService';
 import { hasUserJoinedMeet, isMeetPast } from '../lib/meetHistory';
-import { subscribeMeets, updateMeetStatus } from '../lib/meetService';
+import {
+  promoteMeetToLiveIfUpcoming,
+  refreshMeetsFromServer,
+  subscribeMeets,
+} from '../lib/meetService';
+import { setSyncRefreshHandler, setSyncStatus } from '../lib/syncStatus';
 import {
   getEffectiveMeetStatus,
   getMeetStartsAtMs,
@@ -29,6 +34,9 @@ interface ChatReadsContextValue {
   meets: Meet[];
   meetsLoading: boolean;
   meetsError: string | null;
+  meetsFromCache: boolean;
+  meetsPendingWrites: boolean;
+  refreshMeets: () => Promise<void>;
   chatReads: Record<string, number>;
   unreadActiveCount: number;
   unreadHistoryCount: number;
@@ -44,6 +52,8 @@ export function ChatReadsProvider({ children }: { children: ReactNode }) {
   const [meets, setMeets] = useState<Meet[]>([]);
   const [meetsLoading, setMeetsLoading] = useState(true);
   const [meetsError, setMeetsError] = useState<string | null>(null);
+  const [meetsFromCache, setMeetsFromCache] = useState(false);
+  const [meetsPendingWrites, setMeetsPendingWrites] = useState(false);
   const [chatReads, setChatReads] = useState<Record<string, number>>({});
   const nowMs = useCurrentTimeMs(meets);
   const autoLiveAttemptedRef = useRef<Set<string>>(new Set());
@@ -56,7 +66,9 @@ export function ChatReadsProvider({ children }: { children: ReactNode }) {
   }, [guests, user?.uid]);
 
   useEffect(() => {
-    if (!user?.uid) return;
+    // Only auto-promote meets after a server-confirmed snapshot so stale local
+    // cache ('upcoming') can never overwrite a meet that was completed elsewhere.
+    if (!user?.uid || meetsFromCache) return;
     for (const meet of meets) {
       if (meet.hostId !== user.uid || meet.status !== 'upcoming') continue;
       if (getEffectiveMeetStatus(meet, nowMs) !== 'live') continue;
@@ -65,24 +77,33 @@ export function ChatReadsProvider({ children }: { children: ReactNode }) {
       if (autoLiveAttemptedRef.current.has(syncKey)) continue;
 
       autoLiveAttemptedRef.current.add(syncKey);
-      void updateMeetStatus(meet.id, 'live').catch(() => {
+      void promoteMeetToLiveIfUpcoming(meet.id).catch(() => {
         // Keep client-side effective status as 'live' even if offline or transient error
       });
     }
-  }, [meets, nowMs, user?.uid]);
+  }, [meets, meetsFromCache, nowMs, user?.uid]);
 
   useEffect(() => {
     if (!user) {
       setMeets([]);
       setMeetsLoading(false);
+      setMeetsFromCache(false);
+      setMeetsPendingWrites(false);
+      setSyncStatus({ fromCache: false, hasPendingWrites: false });
       setChatReads({});
       return;
     }
 
     setMeetsLoading(true);
     const unsubMeets = subscribeMeets(
-      (list) => {
+      (list, meta) => {
         setMeets(list);
+        setMeetsFromCache(meta.fromCache);
+        setMeetsPendingWrites(meta.hasPendingWrites);
+        setSyncStatus({
+          fromCache: meta.fromCache,
+          hasPendingWrites: meta.hasPendingWrites,
+        });
         setMeetsLoading(false);
         setMeetsError(null);
       },
@@ -101,6 +122,42 @@ export function ChatReadsProvider({ children }: { children: ReactNode }) {
       unsubReads();
     };
   }, [user?.uid]);
+
+  const refreshMeets = useCallback(async () => {
+    if (!user?.uid) return;
+    try {
+      const fresh = await refreshMeetsFromServer();
+      setMeets(fresh);
+      setMeetsFromCache(false);
+      setSyncStatus({ fromCache: false, hasPendingWrites: meetsPendingWrites });
+      setMeetsError(null);
+    } catch {
+      // Keep current cached state if server refresh fails while offline
+    }
+  }, [user?.uid, meetsPendingWrites]);
+
+  useEffect(() => {
+    setSyncRefreshHandler(user?.uid ? refreshMeets : null);
+    return () => setSyncRefreshHandler(null);
+  }, [user?.uid, refreshMeets]);
+
+  useEffect(() => {
+    if (!user?.uid) return;
+    const handleResume = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        void refreshMeets();
+      }
+    };
+    const handleOnline = () => {
+      void refreshMeets();
+    };
+    document.addEventListener('visibilitychange', handleResume);
+    window.addEventListener('online', handleOnline);
+    return () => {
+      document.removeEventListener('visibilitychange', handleResume);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [user?.uid, refreshMeets]);
 
   const isMeetUnread = useCallback(
     (meet: Pick<Meet, 'id' | 'lastMessageAt' | 'lastMessageSenderId'>) => {
@@ -161,6 +218,9 @@ export function ChatReadsProvider({ children }: { children: ReactNode }) {
         meets,
         meetsLoading,
         meetsError,
+        meetsFromCache,
+        meetsPendingWrites,
+        refreshMeets,
         chatReads,
         unreadActiveCount,
         unreadHistoryCount,

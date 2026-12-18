@@ -28,6 +28,7 @@ import {
   deleteMeet,
   joinMeet,
   leaveMeet,
+  refreshMeetFromServer,
   removeParticipant,
   splitRoster,
   subscribeMeet,
@@ -222,9 +223,32 @@ export function MeetDetailPage() {
     const unsubMatches = subscribeMeetMatches(meetId, setMatches, (err) =>
       setError(err.message)
     );
+
+    const refreshFromServer = () => {
+      if (!navigator.onLine) return;
+      void refreshMeetFromServer(meetId)
+        .then((fresh) => {
+          if (fresh) setMeet(fresh);
+        })
+        .catch(() => {
+          // Keep cached view if server refresh fails
+        });
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        refreshFromServer();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('online', refreshFromServer);
+
     return () => {
       unsubMeet();
       unsubMatches();
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('online', refreshFromServer);
     };
   }, [meetId]);
 
@@ -713,8 +737,17 @@ export function MeetDetailPage() {
 
   async function handleStatusChange(status: MeetStatus) {
     if (!meet) return;
+    setError(null);
+    setNotice(null);
     try {
       await updateMeetStatus(meet.id, status);
+      const label =
+        status === 'completed'
+          ? 'Completed'
+          : status === 'live'
+          ? 'Live'
+          : 'Upcoming';
+      setNotice(`Meet marked as ${label} and synced to cloud.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update status.');
     }

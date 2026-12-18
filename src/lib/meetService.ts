@@ -4,7 +4,9 @@ import {
   deleteDoc,
   deleteField,
   doc,
+  getDocFromServer,
   getDocs,
+  getDocsFromServer,
   onSnapshot,
   query,
   runTransaction,
@@ -207,24 +209,33 @@ export function splitRoster(meet: Pick<Meet, 'participants' | 'maxPlayers'>): {
   };
 }
 
+export interface SnapshotMeta {
+  fromCache: boolean;
+  hasPendingWrites: boolean;
+}
+
 export function subscribeMeets(
-  onData: (meets: Meet[]) => void,
+  onData: (meets: Meet[], meta: SnapshotMeta) => void,
   onError?: (error: Error) => void
 ): Unsubscribe {
   if (!db) {
-    onData([]);
+    onData([], { fromCache: false, hasPendingWrites: false });
     return () => {};
   }
 
   return onSnapshot(
     collection(db, 'meets'),
+    { includeMetadataChanges: true },
     (snap) => {
       const list: Meet[] = snap.docs.map((d) => ({
         ...(d.data() as Omit<Meet, 'id'>),
         id: d.id,
       }));
       list.sort((a, b) => b.startsAtMs - a.startsAtMs);
-      onData(list);
+      onData(list, {
+        fromCache: snap.metadata.fromCache,
+        hasPendingWrites: snap.metadata.hasPendingWrites,
+      });
     },
     (err) => onError?.(err)
   );
@@ -232,25 +243,50 @@ export function subscribeMeets(
 
 export function subscribeMeet(
   meetId: string,
-  onData: (meet: Meet | null) => void,
+  onData: (meet: Meet | null, meta: SnapshotMeta) => void,
   onError?: (error: Error) => void
 ): Unsubscribe {
   if (!db || !meetId) {
-    onData(null);
+    onData(null, { fromCache: false, hasPendingWrites: false });
     return () => {};
   }
 
   return onSnapshot(
     doc(db, 'meets', meetId),
+    { includeMetadataChanges: true },
     (snap) => {
+      const meta: SnapshotMeta = {
+        fromCache: snap.metadata.fromCache,
+        hasPendingWrites: snap.metadata.hasPendingWrites,
+      };
       if (!snap.exists()) {
-        onData(null);
+        onData(null, meta);
         return;
       }
-      onData({ ...(snap.data() as Omit<Meet, 'id'>), id: snap.id });
+      onData({ ...(snap.data() as Omit<Meet, 'id'>), id: snap.id }, meta);
     },
     (err) => onError?.(err)
   );
+}
+
+export async function refreshMeetsFromServer(): Promise<Meet[]> {
+  if (!db) return [];
+  const snap = await getDocsFromServer(collection(db, 'meets'));
+  const list: Meet[] = snap.docs.map((d) => ({
+    ...(d.data() as Omit<Meet, 'id'>),
+    id: d.id,
+  }));
+  list.sort((a, b) => b.startsAtMs - a.startsAtMs);
+  return list;
+}
+
+export async function refreshMeetFromServer(
+  meetId: string
+): Promise<Meet | null> {
+  if (!db || !meetId) return null;
+  const snap = await getDocFromServer(doc(db, 'meets', meetId));
+  if (!snap.exists()) return null;
+  return { ...(snap.data() as Omit<Meet, 'id'>), id: snap.id };
 }
 
 export async function createMeet(
@@ -630,6 +666,31 @@ export async function updateMeetStatus(
   await updateDoc(doc(db, 'meets', meetId), {
     status,
     updatedAt: Date.now(),
+  });
+}
+
+/**
+ * Safely promotes an 'upcoming' meet to 'live' inside a Firestore transaction so
+ * stale cached state can never overwrite a meet that was already 'completed'.
+ */
+export async function promoteMeetToLiveIfUpcoming(
+  meetId: string
+): Promise<boolean> {
+  if (!db || !meetId) return false;
+  const firestore = db;
+  const meetRef = doc(firestore, 'meets', meetId);
+
+  return runTransaction(firestore, async (tx) => {
+    const snap = await tx.get(meetRef);
+    if (!snap.exists()) return false;
+    const meet = snap.data() as Omit<Meet, 'id'>;
+    if (meet.status !== 'upcoming') return false;
+
+    tx.update(meetRef, {
+      status: 'live',
+      updatedAt: Date.now(),
+    });
+    return true;
   });
 }
 
