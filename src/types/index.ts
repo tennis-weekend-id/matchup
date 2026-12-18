@@ -70,11 +70,16 @@ export interface MahjongConfig {
   instantPayouts: MahjongInstantPayoutConfig;
 }
 
-export interface MahjongSeat {
-  seatIndex: MahjongSeatIndex;
+export interface MahjongPlayerRef {
   playerId: string;
   displayName: string;
   isGuestWalkIn: boolean;
+}
+
+export type MahjongAdjustmentKind = 'seat_replace';
+
+export interface MahjongSeat extends MahjongPlayerRef {
+  seatIndex: MahjongSeatIndex;
 }
 
 export interface MahjongMeld {
@@ -158,8 +163,12 @@ export interface MahjongEvent {
   payerSeat?: MahjongSeatIndex | null;
   fromDeal?: boolean;
   unitAmount?: number;
-  // Draw / Adjustment note
+  // Draw / Adjustment / Seat replacement fields
   note?: string | null;
+  adjustmentKind?: MahjongAdjustmentKind;
+  replacedSeat?: MahjongSeatIndex;
+  outgoingPlayer?: MahjongPlayerRef;
+  incomingPlayer?: MahjongPlayerRef;
 }
 
 export interface MahjongPlayerSummary {
@@ -167,6 +176,8 @@ export interface MahjongPlayerSummary {
   playerId: string;
   displayName: string;
   isGuestWalkIn: boolean;
+  isSeated?: boolean;
+  handsPlayed?: number;
   netPoints: number;
   handsWon: number;
   selfDraws: number;

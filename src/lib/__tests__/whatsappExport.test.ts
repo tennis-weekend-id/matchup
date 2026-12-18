@@ -3,7 +3,7 @@ import {
   formatMeetWhatsAppInvite,
   formatMeetWhatsAppResults,
 } from '../whatsappExport';
-import type { Match, Meet } from '../../types';
+import type { MahjongEvent, Match, Meet } from '../../types';
 
 describe('whatsappExport', () => {
   const sampleMeet: Meet = {
@@ -88,5 +88,88 @@ describe('whatsappExport', () => {
     expect(text).toContain('*Saturday Morning Padel — Results*');
     expect(text).toContain('1. Alex — 1W-0L (100%, +4)');
     expect(text).toContain('Alex vs Budi → *14-10*');
+  });
+
+  it('formats Mahjong results with mid-meet player replacement preserving historical names', () => {
+    const mjMeet: Meet = {
+      ...sampleMeet,
+      id: 'mj-1',
+      title: 'Friday Mahjong',
+      sport: 'mahjong',
+      scoringPresetId: 'mj_singapore',
+      maxPlayers: 4,
+      mahjongSeats: [
+        { seatIndex: 0, playerId: 'p0', displayName: 'Alice', isGuestWalkIn: false },
+        { seatIndex: 1, playerId: 'p1', displayName: 'Bob', isGuestWalkIn: false },
+        { seatIndex: 2, playerId: 'p2', displayName: 'Carol', isGuestWalkIn: false },
+        { seatIndex: 3, playerId: 'p4', displayName: 'Eve', isGuestWalkIn: false },
+      ],
+    };
+
+    const mjEvents: MahjongEvent[] = [
+      {
+        id: 'ev-1',
+        meetId: 'mj-1',
+        seq: 1,
+        type: 'win',
+        deltas: [-4, -4, -4, 12],
+        voided: false,
+        roundNumber: 1,
+        tableWind: 'east',
+        dealerSeat: 0,
+        createdAt: 1000,
+        createdBy: 'p0',
+        createdByName: 'Alice',
+        winnerSeat: 3,
+        winMethod: 'self_draw',
+        primaryHandName: 'All Chow',
+        effectiveScore: 1,
+      },
+      {
+        id: 'ev-2',
+        meetId: 'mj-1',
+        seq: 2,
+        type: 'adjustment',
+        adjustmentKind: 'seat_replace',
+        deltas: [0, 0, 0, 0],
+        voided: false,
+        roundNumber: 2,
+        tableWind: 'east',
+        dealerSeat: 1,
+        createdAt: 2000,
+        createdBy: 'p0',
+        createdByName: 'Alice',
+        replacedSeat: 3,
+        outgoingPlayer: { playerId: 'p3', displayName: 'Dave', isGuestWalkIn: false },
+        incomingPlayer: { playerId: 'p4', displayName: 'Eve', isGuestWalkIn: false },
+      },
+      {
+        id: 'ev-3',
+        meetId: 'mj-1',
+        seq: 3,
+        type: 'win',
+        deltas: [-8, -8, -8, 24],
+        voided: false,
+        roundNumber: 2,
+        tableWind: 'east',
+        dealerSeat: 1,
+        createdAt: 3000,
+        createdBy: 'p0',
+        createdByName: 'Alice',
+        winnerSeat: 3,
+        winMethod: 'self_draw',
+        primaryHandName: 'Half Flush',
+        effectiveScore: 2,
+      },
+    ];
+
+    const text = formatMeetWhatsAppResults(mjMeet, [], {
+      mahjongEvents: mjEvents,
+    });
+    expect(text).toContain('Dave (subbed out) — *+12*');
+    expect(text).toContain('Eve — *+24*');
+    expect(text).toContain('• R1 East: Dave — All Chow');
+    expect(text).toContain('• R2 East: Dave replaced by Eve (Seat 4)');
+    expect(text).toContain('• R2 East: Eve — Half Flush');
   });
 });

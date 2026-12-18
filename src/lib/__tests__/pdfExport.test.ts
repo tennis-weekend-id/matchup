@@ -4,7 +4,12 @@ import {
   buildMeetScorePdfFilename,
   sanitizePdfText,
 } from '../pdfExport';
-import type { CourtSightMatchAnalytics, Match, Meet } from '../../types';
+import type {
+  CourtSightMatchAnalytics,
+  MahjongEvent,
+  Match,
+  Meet,
+} from '../../types';
 
 function makeCompletedMeet(overrides: Partial<Meet> = {}): Meet {
   return {
@@ -334,5 +339,92 @@ describe('pdfExport', () => {
     expect(text).toContain('21.4 km/h');
     expect(text).toContain('84.2%');
     expect(text).toContain('Heatmap: Player coverage density');
+  });
+
+  it('exports Mahjong standings and round ledger with player replacement history', () => {
+    const meet = makeCompletedMeet({
+      id: 'mj-pdf-1',
+      title: 'Friday SG Mahjong',
+      sport: 'mahjong',
+      scoringPresetId: 'mj_singapore',
+      maxPlayers: 4,
+      mahjongSeats: [
+        { seatIndex: 0, playerId: 'p0', displayName: 'Alice', isGuestWalkIn: false },
+        { seatIndex: 1, playerId: 'p1', displayName: 'Bob', isGuestWalkIn: false },
+        { seatIndex: 2, playerId: 'p2', displayName: 'Carol', isGuestWalkIn: false },
+        { seatIndex: 3, playerId: 'p4', displayName: 'Eve', isGuestWalkIn: false },
+      ],
+    });
+
+    const mahjongEvents: MahjongEvent[] = [
+      {
+        id: 'ev-1',
+        meetId: 'mj-pdf-1',
+        seq: 1,
+        type: 'win',
+        deltas: [-4, -4, -4, 12],
+        voided: false,
+        roundNumber: 1,
+        tableWind: 'east',
+        dealerSeat: 0,
+        createdAt: 1000,
+        createdBy: 'p0',
+        createdByName: 'Alice',
+        winnerSeat: 3,
+        winMethod: 'self_draw',
+        primaryHandName: 'All Chow',
+        effectiveScore: 1,
+      },
+      {
+        id: 'ev-2',
+        meetId: 'mj-pdf-1',
+        seq: 2,
+        type: 'adjustment',
+        adjustmentKind: 'seat_replace',
+        deltas: [0, 0, 0, 0],
+        voided: false,
+        roundNumber: 2,
+        tableWind: 'east',
+        dealerSeat: 1,
+        createdAt: 2000,
+        createdBy: 'p0',
+        createdByName: 'Alice',
+        replacedSeat: 3,
+        outgoingPlayer: { playerId: 'p3', displayName: 'Dave', isGuestWalkIn: false },
+        incomingPlayer: { playerId: 'p4', displayName: 'Eve', isGuestWalkIn: false },
+      },
+      {
+        id: 'ev-3',
+        meetId: 'mj-pdf-1',
+        seq: 3,
+        type: 'win',
+        deltas: [-8, -8, -8, 24],
+        voided: false,
+        roundNumber: 2,
+        tableWind: 'east',
+        dealerSeat: 1,
+        createdAt: 3000,
+        createdBy: 'p0',
+        createdByName: 'Alice',
+        winnerSeat: 3,
+        winMethod: 'self_draw',
+        primaryHandName: 'Half Flush',
+        effectiveScore: 2,
+      },
+    ];
+
+    const bytes = buildMeetScorePdfBytes({
+      meet,
+      matches: [],
+      mahjongEvents,
+      exportedAt: new Date(2026, 11, 7, 22, 0),
+    });
+
+    const text = new TextDecoder('latin1').decode(bytes);
+    expect(text.startsWith('%PDF-1.4\n')).toBe(true);
+    expect(text).toContain('Dave \\(Subbed out\\)');
+    expect(text).toContain('R1 \\(East\\): Dave - All Chow');
+    expect(text).toContain('R2 \\(East\\): Dave replaced by Eve \\(Seat 4\\)');
+    expect(text).toContain('R2 \\(East\\): Eve - Half Flush');
   });
 });

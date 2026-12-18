@@ -238,4 +238,42 @@ describe('Mahjong Season Leaderboard', () => {
     expect(getAvailableMahjongSeasonYears([hkLive], false)).toEqual([]);
     expect(getAvailableMahjongSeasonYears([hkLive], true)).toEqual([2026]);
   });
+
+  it('aggregates 5-player meets with substitutions zero-sum and uses per-player handsPlayed', () => {
+    const subMeet = makeMahjongMeet({
+      id: 'm-sub-2026',
+      date: '2026-08-10',
+      status: 'completed',
+      mahjongSummary: {
+        variant: 'singapore',
+        totalHands: 6,
+        totalWins: 6,
+        totalDraws: 0,
+        totalInstants: 0,
+        currentRound: 7,
+        currentTableWind: 'south',
+        currentDealerSeat: 3,
+        dealerStreak: 1,
+        updatedAt: Date.parse('2026-08-10T16:00:00Z'),
+        players: [
+          { seatIndex: 0, playerId: 'u1', displayName: 'Alice', isGuestWalkIn: false, isSeated: true, handsPlayed: 6, netPoints: 10, handsWon: 2, selfDraws: 1, discardWins: 1, baoWins: 0, dealIns: 1, kongs: 0, instantPoints: 0, highestHandScore: 3, highestHandName: 'All Pong' },
+          { seatIndex: 1, playerId: 'u2', displayName: 'Bob', isGuestWalkIn: false, isSeated: true, handsPlayed: 6, netPoints: -20, handsWon: 1, selfDraws: 0, discardWins: 1, baoWins: 0, dealIns: 2, kongs: 0, instantPoints: 0, highestHandScore: 1, highestHandName: 'Ping Hu' },
+          { seatIndex: 2, playerId: 'u3', displayName: 'Carol', isGuestWalkIn: false, isSeated: true, handsPlayed: 6, netPoints: -14, handsWon: 1, selfDraws: 0, discardWins: 1, baoWins: 0, dealIns: 1, kongs: 0, instantPoints: 0, highestHandScore: 2, highestHandName: 'All Chow' },
+          { seatIndex: 3, playerId: 'u5', displayName: 'Eve', isGuestWalkIn: false, isSeated: true, handsPlayed: 1, netPoints: 24, handsWon: 1, selfDraws: 1, discardWins: 0, baoWins: 0, dealIns: 0, kongs: 0, instantPoints: 0, highestHandScore: 2, highestHandName: 'Half Flush' },
+          { seatIndex: 3, playerId: 'u4', displayName: 'Dave', isGuestWalkIn: false, isSeated: false, handsPlayed: 5, netPoints: 0, handsWon: 1, selfDraws: 0, discardWins: 1, baoWins: 0, dealIns: 1, kongs: 0, instantPoints: 0, highestHandScore: 2, highestHandName: 'All Pong' },
+          // Zero-activity late sub should not count as a played game
+          { seatIndex: 2, playerId: 'u6', displayName: 'Frank', isGuestWalkIn: false, isSeated: false, handsPlayed: 0, netPoints: 0, handsWon: 0, selfDraws: 0, discardWins: 0, baoWins: 0, dealIns: 0, kongs: 0, instantPoints: 0, highestHandScore: 0, highestHandName: null },
+        ],
+      },
+    });
+
+    const res = computeMahjongLeaderboard([subMeet], { seasonYear: 2026 });
+    expect(res.isZeroSumValid).toBe(true);
+    expect(res.rows).toHaveLength(5);
+    expect(res.rows.find((r) => r.playerId === 'u6')).toBeUndefined();
+    expect(res.rows.find((r) => r.playerId === 'u5')?.totalHandsPlayed).toBe(1);
+    expect(res.rows.find((r) => r.playerId === 'u4')?.totalHandsPlayed).toBe(5);
+    expect(res.rows[0].playerId).toBe('u5');
+    expect(res.rows[0].firstPlaces).toBe(1);
+  });
 });

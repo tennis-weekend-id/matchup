@@ -14,6 +14,7 @@ import { useChatReads } from '../contexts/ChatReadsContext';
 import { useCurrentTimeMs } from '../hooks/useCurrentTimeMs';
 import {
   recordMahjongEvent,
+  replaceMahjongSeatPlayer,
   saveMahjongSeats,
   subscribeMahjongEvents,
   voidMahjongEvent,
@@ -84,6 +85,7 @@ import type {
   MahjongEvent,
   MahjongHandComposition,
   MahjongInstantKind,
+  MahjongPlayerRef,
   MahjongSeat,
   MahjongSeatIndex,
   MahjongWinMethod,
@@ -1217,6 +1219,39 @@ export function MeetDetailPage() {
     }
   }
 
+  async function handleReplaceMahjongPlayer(
+    seatIndex: MahjongSeatIndex,
+    incomingPlayer: MahjongPlayerRef
+  ) {
+    if (!meet || !user || !profile) return;
+    setMahjongBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const outgoingName =
+        meet.mahjongSeats?.find((s) => s.seatIndex === seatIndex)?.displayName ??
+        `Seat ${seatIndex + 1}`;
+      await replaceMahjongSeatPlayer(meet, mahjongEvents, {
+        seatIndex,
+        incomingPlayer,
+        actorUid: user.uid,
+        actorName: profile.displayName,
+      });
+      setNotice(
+        `Replaced ${outgoingName} with ${incomingPlayer.displayName} in Seat ${
+          seatIndex + 1
+        }.`
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to replace player.'
+      );
+      throw err;
+    } finally {
+      setMahjongBusy(false);
+    }
+  }
+
   async function handleRecordMahjongWin(payload: {
     winnerSeat: MahjongSeatIndex;
     winMethod: MahjongWinMethod;
@@ -1486,12 +1521,14 @@ export function MeetDetailPage() {
           <MeetMahjongTab
             meet={meet}
             joined={joined}
+            allParticipants={meet.participants ?? []}
+            waitlistIdSet={waitlistIdSet}
             events={mahjongEvents}
             canScore={canStartAndScore}
-            isHost={isHost}
             isCompleted={isRosterLocked}
             busy={mahjongBusy}
             onSaveSeats={handleSaveMahjongSeats}
+            onReplacePlayer={handleReplaceMahjongPlayer}
             onRecordWin={handleRecordMahjongWin}
             onRecordInstant={handleRecordMahjongInstant}
             onRecordDraw={handleRecordMahjongDraw}

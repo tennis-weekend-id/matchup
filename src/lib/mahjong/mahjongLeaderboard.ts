@@ -191,8 +191,19 @@ export function computeMahjongLeaderboard(
     const summary = meet.mahjongSummary!;
     totalHands += summary.totalHands;
 
+    // Filter out any seated player who joined after the last hand with zero activity
+    const activePlayers = summary.players.filter(
+      (p) =>
+        p.handsPlayed === undefined ||
+        p.handsPlayed > 0 ||
+        p.netPoints !== 0 ||
+        p.handsWon > 0 ||
+        p.instantPoints !== 0 ||
+        p.kongs > 0
+    );
+
     // Determine meet ranks by netPoints descending (ties share top rank)
-    const sortedPlayers = [...summary.players].sort(
+    const sortedPlayers = [...activePlayers].sort(
       (a, b) => b.netPoints - a.netPoints || b.handsWon - a.handsWon
     );
     const topNet = sortedPlayers[0]?.netPoints ?? 0;
@@ -222,7 +233,7 @@ export function computeMahjongLeaderboard(
       );
 
       entry.gamesPlayed += 1;
-      entry.totalHandsPlayed += summary.totalHands;
+      entry.totalHandsPlayed += p.handsPlayed ?? summary.totalHands;
       entry.netPoints += p.netPoints;
       entry.handsWon += p.handsWon;
       entry.selfDraws += p.selfDraws;

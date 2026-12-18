@@ -5,6 +5,8 @@ import {
   WIND_BY_ID,
   computeMahjongMeetSummary,
   getScoreUnitLabel,
+  isMahjongSeatReplaceEvent,
+  resolveMahjongEventSeatTimeline,
   resolveMeetMahjongConfig,
 } from './mahjong';
 import { splitRoster } from './meetService';
@@ -134,32 +136,42 @@ export function formatMeetWhatsAppResults(
         const netStr = p.netPoints > 0 ? `+${p.netPoints}` : String(p.netPoints);
         const bestStr =
           p.highestHandScore > 0 ? `, best ${p.highestHandScore} ${unit}` : '';
+        const statusStr = p.isSeated === false ? ' (subbed out)' : '';
         lines.push(
-          `${idx + 1}. ${p.displayName} — *${netStr}* (${p.handsWon}W, ${p.selfDraws} Zimo${bestStr})`
+          `${idx + 1}. ${p.displayName}${statusStr} — *${netStr}* (${p.handsWon}W, ${p.selfDraws} Zimo${bestStr})`
         );
       });
     }
 
     if (events.length > 0 && meet.mahjongSeats && meet.mahjongSeats.length === 4) {
-      const seats = [...meet.mahjongSeats].sort((a, b) => a.seatIndex - b.seatIndex);
+      const timeline = resolveMahjongEventSeatTimeline(
+        meet.mahjongSeats,
+        options?.mahjongEvents ?? events
+      );
+      const fallbackSeats = timeline.finalSeats;
       lines.push('');
       lines.push(`*Round Log (${events.length}):*`);
       events.forEach((ev) => {
+        const evSeats = timeline.seatsAtEventId.get(ev.id) ?? fallbackSeats;
         const w = WIND_BY_ID[ev.tableWind];
-        if (ev.type === 'win' && ev.winnerSeat !== undefined) {
-          const winner = seats[ev.winnerSeat]?.displayName ?? 'Player';
+        if (isMahjongSeatReplaceEvent(ev)) {
+          lines.push(
+            `• R${ev.roundNumber} ${w.label}: ${ev.outgoingPlayer.displayName} replaced by ${ev.incomingPlayer.displayName} (Seat ${ev.replacedSeat + 1})`
+          );
+        } else if (ev.type === 'win' && ev.winnerSeat !== undefined) {
+          const winner = evSeats[ev.winnerSeat]?.displayName ?? 'Player';
           const gain = ev.deltas[ev.winnerSeat];
           const how =
             ev.winMethod === 'self_draw'
               ? 'Self-Draw'
               : ev.winMethod === 'bao'
-              ? 'Pay-All'
-              : `off ${seats[ev.shooterSeat ?? 0]?.displayName ?? 'discard'}`;
+              ? `Pay-All by ${evSeats[ev.baoSeat ?? 0]?.displayName ?? 'opponent'}`
+              : `off ${evSeats[ev.shooterSeat ?? 0]?.displayName ?? 'discard'}`;
           lines.push(
             `• R${ev.roundNumber} ${w.label}: ${winner} — ${ev.primaryHandName ?? 'Win'} (${ev.effectiveScore ?? 0} ${unit}, ${how}, +${gain})`
           );
         } else if (ev.type === 'instant' && ev.receiverSeat !== undefined && ev.instantKind) {
-          const receiver = seats[ev.receiverSeat]?.displayName ?? 'Player';
+          const receiver = evSeats[ev.receiverSeat]?.displayName ?? 'Player';
           const meta = INSTANT_KIND_META[ev.instantKind];
           lines.push(
             `• R${ev.roundNumber} ${w.label}: ${receiver} — ${meta.label} (+${ev.deltas[ev.receiverSeat]})`

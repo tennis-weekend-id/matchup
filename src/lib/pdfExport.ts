@@ -12,6 +12,8 @@ import {
   WIND_BY_ID,
   computeMahjongMeetSummary,
   getScoreUnitLabel,
+  isMahjongSeatReplaceEvent,
+  resolveMahjongEventSeatTimeline,
   resolveMeetMahjongConfig,
 } from './mahjong';
 import { getMahjongEvents } from './mahjongService';
@@ -1439,7 +1441,9 @@ export function buildMeetScorePdfBytes({
           size: 8.5,
           color: COLORS.slate700,
         });
-        builder.drawText(truncateText(p.displayName, 26), MARGIN_X + 26, textY, {
+        const playerLabel =
+          p.isSeated === false ? `${p.displayName} (Subbed out)` : p.displayName;
+        builder.drawText(truncateText(playerLabel, 26), MARGIN_X + 26, textY, {
           font: idx === 0 ? 'F2' : 'F1',
           size: 8.5,
           color: COLORS.slate900,
@@ -1485,7 +1489,11 @@ export function buildMeetScorePdfBytes({
     }
 
     if (activeEvents.length > 0 && meet.mahjongSeats && meet.mahjongSeats.length === 4) {
-      const seats = [...meet.mahjongSeats].sort((a, b) => a.seatIndex - b.seatIndex);
+      const timeline = resolveMahjongEventSeatTimeline(
+        meet.mahjongSeats,
+        mahjongEvents ?? activeEvents
+      );
+      const fallbackSeats = timeline.finalSeats;
       builder.ensureSpace(40, drawContinuationHeader);
       builder.drawText(
         `Round Ledger (${activeEvents.length} entries)`,
@@ -1497,23 +1505,26 @@ export function buildMeetScorePdfBytes({
 
       activeEvents.forEach((ev) => {
         builder.ensureSpace(22, drawContinuationHeader);
+        const evSeats = timeline.seatsAtEventId.get(ev.id) ?? fallbackSeats;
         const w = WIND_BY_ID[ev.tableWind];
         let desc = `R${ev.roundNumber} (${w.label}): Draw round`;
-        if (ev.type === 'win' && ev.winnerSeat !== undefined) {
-          const winner = seats[ev.winnerSeat]?.displayName ?? 'Player';
+        if (isMahjongSeatReplaceEvent(ev)) {
+          desc = `R${ev.roundNumber} (${w.label}): ${ev.outgoingPlayer.displayName} replaced by ${ev.incomingPlayer.displayName} (Seat ${ev.replacedSeat + 1})`;
+        } else if (ev.type === 'win' && ev.winnerSeat !== undefined) {
+          const winner = evSeats[ev.winnerSeat]?.displayName ?? 'Player';
           const how =
             ev.winMethod === 'self_draw'
               ? 'Self-Draw'
               : ev.winMethod === 'bao'
-              ? 'Pay-All'
-              : `off ${seats[ev.shooterSeat ?? 0]?.displayName ?? 'discard'}`;
+              ? `Pay-All by ${evSeats[ev.baoSeat ?? 0]?.displayName ?? 'opponent'}`
+              : `off ${evSeats[ev.shooterSeat ?? 0]?.displayName ?? 'discard'}`;
           desc = `R${ev.roundNumber} (${w.label}): ${winner} - ${
             ev.primaryHandName ?? 'Win'
           } (${ev.effectiveScore ?? 0} ${unit}, ${how}, +${
             ev.deltas[ev.winnerSeat]
           })`;
         } else if (ev.type === 'instant' && ev.receiverSeat !== undefined && ev.instantKind) {
-          const receiver = seats[ev.receiverSeat]?.displayName ?? 'Player';
+          const receiver = evSeats[ev.receiverSeat]?.displayName ?? 'Player';
           const meta = INSTANT_KIND_META[ev.instantKind];
           desc = `R${ev.roundNumber} (${w.label}): ${receiver} - ${meta.label} (+${
             ev.deltas[ev.receiverSeat]

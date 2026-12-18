@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   computeMahjongMeetSummary,
   computeMahjongTableState,
+  computeSeatsAfterVoidingEvent,
   getDefaultMahjongConfig,
   getSeatWind,
+  resolveMahjongEventSeatTimeline,
 } from '../index';
 import type { MahjongEvent, MahjongSeat } from '../../../types';
 
@@ -120,5 +122,162 @@ describe('Mahjong round & table wind rotation', () => {
     expect(summary.players[1].kongs).toBe(1);
     expect(summary.players[2].dealIns).toBe(1);
     expect(summary.players.reduce((s, p) => s + p.netPoints, 0)).toBe(0);
+  });
+
+  it('replaces a retiring player in-place keeping seat position, dealer East wind, and individual ledgers', () => {
+    // Rounds 1-5 with A, B, C, D so Round 6 starts with East (Dealer) on Seat 3 (Dave)
+    const events: MahjongEvent[] = [
+      // R1: Dealer Seat 0 (Alice) wins -> stays dealer (streak=1), R2
+      makeEvent({ seq: 1, roundNumber: 1, dealerSeat: 0, type: 'win', winnerSeat: 0, winMethod: 'self_draw', effectiveScore: 2, primaryHandName: 'All Chow', deltas: [24, -8, -8, -8] }),
+      // R2: Seat 1 (Bob) wins off Dave -> dealer rotates to Seat 1, R3
+      makeEvent({ seq: 2, roundNumber: 2, dealerSeat: 0, type: 'win', winnerSeat: 1, winMethod: 'discard', shooterSeat: 3, effectiveScore: 1, primaryHandName: 'Ping Hu', deltas: [-2, 8, -2, -4] }),
+      // R3: Seat 2 (Carol) wins off Alice -> dealer rotates to Seat 2, R4
+      makeEvent({ seq: 3, roundNumber: 3, dealerSeat: 1, type: 'win', winnerSeat: 2, winMethod: 'discard', shooterSeat: 0, effectiveScore: 1, primaryHandName: 'Ping Hu', deltas: [-4, -2, 8, -2] }),
+      // R4: Seat 3 (Dave) wins off Bob -> dealer rotates to Seat 3 (Dave is now East!), R5
+      makeEvent({ seq: 4, roundNumber: 4, dealerSeat: 2, type: 'win', winnerSeat: 3, winMethod: 'discard', shooterSeat: 1, effectiveScore: 2, primaryHandName: 'All Pong', deltas: [-4, -8, -4, 16] }),
+      // R5: Seat 3 (Dave, Dealer) wins self-draw -> dealer stays Seat 3 (East, streak=1), R6!
+      makeEvent({ seq: 5, roundNumber: 5, dealerSeat: 3, type: 'win', winnerSeat: 3, winMethod: 'self_draw', effectiveScore: 1, primaryHandName: 'All Chow', deltas: [-4, -4, -4, 12] }),
+      // Before R6: Dave retires and Eve takes Seat 3
+      makeEvent({
+        seq: 6,
+        roundNumber: 6,
+        tableWind: 'east',
+        dealerSeat: 3,
+        type: 'adjustment',
+        adjustmentKind: 'seat_replace',
+        replacedSeat: 3,
+        outgoingPlayer: { playerId: 'p3', displayName: 'Dave', isGuestWalkIn: false },
+        incomingPlayer: { playerId: 'p4', displayName: 'Eve', isGuestWalkIn: false },
+        deltas: [0, 0, 0, 0],
+      }),
+    ];
+
+    const currentSeats: MahjongSeat[] = [
+      SEATS[0],
+      SEATS[1],
+      SEATS[2],
+      { seatIndex: 3, playerId: 'p4', displayName: 'Eve', isGuestWalkIn: false },
+    ];
+
+    // Right after replacement: Round 6, East Dealer is STILL Seat 3 (now Eve)
+    const stateBeforeR6 = computeMahjongTableState(events, cfg);
+    expect(stateBeforeR6.roundNumber).toBe(6);
+    expect(stateBeforeR6.dealerSeat).toBe(3);
+    expect(stateBeforeR6.tableWind).toBe('east');
+    expect(getSeatWind(3, stateBeforeR6.dealerSeat)).toBe('east');
+
+    const summaryBeforeR6 = computeMahjongMeetSummary(currentSeats, events, cfg);
+    expect(summaryBeforeR6.players).toHaveLength(5);
+    const eveBefore = summaryBeforeR6.players.find((p) => p.playerId === 'p4')!;
+    const daveBefore = summaryBeforeR6.players.find((p) => p.playerId === 'p3')!;
+    expect(eveBefore.seatIndex).toBe(3);
+    expect(eveBefore.isSeated).toBe(true);
+    expect(eveBefore.netPoints).toBe(0);
+    expect(eveBefore.handsPlayed).toBe(0);
+    expect(daveBefore.isSeated).toBe(false);
+    expect(daveBefore.netPoints).toBe(14); // -8 -4 -2 +16 +12 = +14
+    expect(daveBefore.handsWon).toBe(2);
+    expect(daveBefore.handsPlayed).toBe(5);
+    expect(summaryBeforeR6.players.reduce((s, p) => s + p.netPoints, 0)).toBe(0);
+
+    // Now score Round 6: Eve (Seat 3, East) wins self-draw (+24, others -8)
+    const eventsWithR6: MahjongEvent[] = [
+      ...events,
+      makeEvent({
+        seq: 7,
+        roundNumber: 6,
+        tableWind: 'east',
+        dealerSeat: 3,
+        type: 'win',
+        winnerSeat: 3,
+        winMethod: 'self_draw',
+        effectiveScore: 2,
+        primaryHandName: 'Half Flush',
+        deltas: [-8, -8, -8, 24],
+      }),
+    ];
+
+    const timeline = resolveMahjongEventSeatTimeline(currentSeats, eventsWithR6);
+    expect(timeline.seatsAtEventId.get('ev-4')?.[3].displayName).toBe('Dave');
+    expect(timeline.seatsAtEventId.get('ev-5')?.[3].displayName).toBe('Dave');
+    expect(timeline.seatsAtEventId.get('ev-7')?.[3].displayName).toBe('Eve');
+
+    const summaryAfterR6 = computeMahjongMeetSummary(currentSeats, eventsWithR6, cfg);
+    const eveAfter = summaryAfterR6.players.find((p) => p.playerId === 'p4')!;
+    const daveAfter = summaryAfterR6.players.find((p) => p.playerId === 'p3')!;
+    expect(eveAfter.netPoints).toBe(24);
+    expect(eveAfter.handsWon).toBe(1);
+    expect(eveAfter.selfDraws).toBe(1);
+    expect(eveAfter.handsPlayed).toBe(1);
+    expect(eveAfter.highestHandName).toBe('Half Flush');
+    // Dave's ledger remains frozen from R1-R5
+    expect(daveAfter.netPoints).toBe(14);
+    expect(daveAfter.handsWon).toBe(2);
+    expect(daveAfter.handsPlayed).toBe(5);
+    // Zero-sum across all 5 players
+    expect(summaryAfterR6.players.reduce((s, p) => s + p.netPoints, 0)).toBe(0);
+  });
+
+  it('unifies a returning player into a single ledger and supports voiding the latest replacement', () => {
+    const events: MahjongEvent[] = [
+      makeEvent({ seq: 1, roundNumber: 1, dealerSeat: 0, type: 'win', winnerSeat: 3, winMethod: 'self_draw', effectiveScore: 1, deltas: [-4, -4, -4, 12] }),
+      makeEvent({
+        seq: 2,
+        roundNumber: 2,
+        dealerSeat: 1,
+        type: 'adjustment',
+        adjustmentKind: 'seat_replace',
+        replacedSeat: 3,
+        outgoingPlayer: { playerId: 'p3', displayName: 'Dave', isGuestWalkIn: false },
+        incomingPlayer: { playerId: 'p4', displayName: 'Eve', isGuestWalkIn: false },
+        deltas: [0, 0, 0, 0],
+      }),
+      makeEvent({ seq: 3, roundNumber: 2, dealerSeat: 1, type: 'win', winnerSeat: 3, winMethod: 'self_draw', effectiveScore: 1, deltas: [-4, -4, -4, 12] }),
+      // Dave returns, replacing Bob in Seat 1
+      makeEvent({
+        seq: 4,
+        roundNumber: 3,
+        dealerSeat: 2,
+        type: 'adjustment',
+        adjustmentKind: 'seat_replace',
+        replacedSeat: 1,
+        outgoingPlayer: { playerId: 'p1', displayName: 'Bob', isGuestWalkIn: false },
+        incomingPlayer: { playerId: 'p3', displayName: 'Dave', isGuestWalkIn: false },
+        deltas: [0, 0, 0, 0],
+      }),
+      makeEvent({ seq: 5, roundNumber: 3, dealerSeat: 2, type: 'win', winnerSeat: 1, winMethod: 'self_draw', effectiveScore: 1, deltas: [-4, 12, -4, -4] }),
+    ];
+
+    const finalSeats: MahjongSeat[] = [
+      SEATS[0],
+      { seatIndex: 1, playerId: 'p3', displayName: 'Dave', isGuestWalkIn: false },
+      SEATS[2],
+      { seatIndex: 3, playerId: 'p4', displayName: 'Eve', isGuestWalkIn: false },
+    ];
+
+    const summary = computeMahjongMeetSummary(finalSeats, events, cfg);
+    expect(summary.players).toHaveLength(5);
+    const dave = summary.players.find((p) => p.playerId === 'p3')!;
+    const bob = summary.players.find((p) => p.playerId === 'p1')!;
+    const eve = summary.players.find((p) => p.playerId === 'p4')!;
+    expect(dave.isSeated).toBe(true);
+    expect(dave.seatIndex).toBe(1);
+    expect(dave.netPoints).toBe(24); // +12 (R1) +12 (R3)
+    expect(dave.handsWon).toBe(2);
+    expect(dave.handsPlayed).toBe(2);
+    expect(bob.isSeated).toBe(false);
+    expect(bob.netPoints).toBe(-8); // -4 (R1) -4 (R2)
+    expect(eve.isSeated).toBe(true);
+    expect(eve.netPoints).toBe(8); // +12 (R2) -4 (R3)
+    expect(summary.players.reduce((s, p) => s + p.netPoints, 0)).toBe(0);
+
+    // Voiding a latest substitution restores the previous occupant
+    const seatsBeforeReturn = computeSeatsAfterVoidingEvent(
+      finalSeats,
+      events.slice(0, 4),
+      'ev-4'
+    );
+    expect(seatsBeforeReturn[1].playerId).toBe('p1');
+    expect(seatsBeforeReturn[3].playerId).toBe('p4');
   });
 });

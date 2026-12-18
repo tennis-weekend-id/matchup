@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  ArrowLeftRight,
   Compass,
   Crown,
   MinusCircle,
@@ -10,6 +11,7 @@ import {
 } from 'lucide-react';
 import { ConfirmModal } from '../ConfirmModal';
 import { MahjongInstantModal } from '../mahjong/MahjongInstantModal';
+import { MahjongReplacePlayerModal } from '../mahjong/MahjongReplacePlayerModal';
 import { MahjongSeatSetupCard } from '../mahjong/MahjongSeatSetupCard';
 import { MahjongWinModal } from '../mahjong/MahjongWinModal';
 import {
@@ -17,10 +19,13 @@ import {
   INSTANT_KIND_META,
   MAHJONG_WINDS,
   WIND_BY_ID,
+  computeMahjongMeetSummary,
   computeMahjongTableState,
   formatTileLabel,
   getScoreUnitLabel,
   getSeatWind,
+  isMahjongSeatReplaceEvent,
+  resolveMahjongEventSeatTimeline,
   resolveMeetMahjongConfig,
 } from '../../lib/mahjong';
 import type {
@@ -29,6 +34,8 @@ import type {
   MahjongEvent,
   MahjongHandComposition,
   MahjongInstantKind,
+  MahjongPlayerRef,
+  MahjongPlayerSummary,
   MahjongSeat,
   MahjongSeatIndex,
   MahjongWinMethod,
@@ -40,12 +47,14 @@ import type {
 export function MeetMahjongTab({
   meet,
   joined,
+  allParticipants,
+  waitlistIdSet,
   events,
   canScore,
-  isHost,
   isCompleted,
   busy = false,
   onSaveSeats,
+  onReplacePlayer,
   onRecordWin,
   onRecordInstant,
   onRecordDraw,
@@ -54,12 +63,17 @@ export function MeetMahjongTab({
 }: {
   meet: Meet;
   joined: Participant[];
+  allParticipants: Participant[];
+  waitlistIdSet?: ReadonlySet<string>;
   events: MahjongEvent[];
   canScore: boolean;
-  isHost: boolean;
   isCompleted: boolean;
   busy?: boolean;
   onSaveSeats: (seats: MahjongSeat[]) => Promise<void>;
+  onReplacePlayer: (
+    seatIndex: MahjongSeatIndex,
+    incoming: MahjongPlayerRef
+  ) => Promise<void>;
   onRecordWin: (payload: {
     winnerSeat: MahjongSeatIndex;
     winMethod: MahjongWinMethod;
@@ -100,6 +114,8 @@ export function MeetMahjongTab({
   onGoToRoster: () => void;
 }) {
   const [editingSeats, setEditingSeats] = useState(false);
+  const [replaceSeatTarget, setReplaceSeatTarget] =
+    useState<MahjongSeatIndex | null>(null);
   const [showWinModal, setShowWinModal] = useState(false);
   const [showInstantModal, setShowInstantModal] = useState(false);
   const [confirmDraw, setConfirmDraw] = useState(false);
@@ -124,18 +140,42 @@ export function MeetMahjongTab({
     [events, config]
   );
 
+  const meetSummary = useMemo(
+    () => (seats ? computeMahjongMeetSummary(seats, events, config) : null),
+    [seats, events, config]
+  );
+
+  const seatTimeline = useMemo(
+    () => (seats ? resolveMahjongEventSeatTimeline(seats, events) : null),
+    [seats, events]
+  );
+
+  const playerSummaryById = useMemo(() => {
+    const map = new Map<string, MahjongPlayerSummary>();
+    for (const p of meetSummary?.players ?? []) {
+      map.set(p.playerId, p);
+    }
+    return map;
+  }, [meetSummary]);
+
+  const retiredPlayers = useMemo(
+    () => (meetSummary?.players ?? []).filter((p) => p.isSeated === false),
+    [meetSummary]
+  );
+
   const activeEvents = useMemo(
     () => events.filter((e) => !e.voided),
     [events]
   );
+  const latestActiveEventId =
+    activeEvents.length > 0 ? activeEvents[activeEvents.length - 1].id : null;
   const visibleEvents = useMemo(
     () => [...(showVoided ? events : activeEvents)].reverse(),
     [events, activeEvents, showVoided]
   );
 
   const canAct = canScore && !isCompleted;
-  const canEditSeats =
-    canAct && (activeEvents.length === 0 || isHost);
+  const canEditSeats = canAct && activeEvents.length === 0;
 
   if (!seats || editingSeats) {
     return (
@@ -205,7 +245,7 @@ export function MeetMahjongTab({
             </div>
           </div>
 
-          {canEditSeats && (
+          {canEditSeats ? (
             <button
               type="button"
               onClick={() => setEditingSeats(true)}
@@ -215,7 +255,19 @@ export function MeetMahjongTab({
             >
               <Settings2 className="h-3.5 w-3.5" />
             </button>
-          )}
+          ) : canAct ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setReplaceSeatTarget(tableState.dealerSeat)}
+              aria-label="Replace seated player"
+              title="Replace seated player"
+              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl border border-sky-200 bg-white px-2.5 text-[11px] font-bold text-sky-700 hover:bg-sky-50 disabled:opacity-50 dark:border-sky-800 dark:bg-slate-800 dark:text-sky-300 dark:hover:bg-sky-950/50"
+            >
+              <ArrowLeftRight className="h-3.5 w-3.5" />
+              Replace
+            </button>
+          ) : null}
         </div>
 
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-emerald-100 pt-2 text-[10px] font-bold text-slate-600 dark:border-emerald-900/50 dark:text-slate-400">
@@ -251,7 +303,7 @@ export function MeetMahjongTab({
           const sw = WIND_BY_ID[getSeatWind(seat.seatIndex, tableState.dealerSeat)];
           const isDealer = seat.seatIndex === tableState.dealerSeat;
           const isStartEast = seat.seatIndex === 0;
-          const net = tableState.totals[seat.seatIndex];
+          const net = playerSummaryById.get(seat.playerId)?.netPoints ?? 0;
           const currentPoints = config.startingScore + net;
 
           return (
@@ -274,15 +326,29 @@ export function MeetMahjongTab({
                   {isDealer && <Crown className="h-2.5 w-2.5" />}
                   {sw.zh} {sw.label}
                 </span>
-                {isStartEast && (
-                  <span
-                    title="Starting East player — Table Wind advances when dealer rotates back here"
-                    className="inline-flex items-center gap-0.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[9px] font-extrabold text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300"
-                  >
-                    <Compass className="h-2.5 w-2.5" />
-                    Start
-                  </span>
-                )}
+                <div className="flex items-center gap-1">
+                  {isStartEast && (
+                    <span
+                      title="Starting East seat — Table Wind advances when dealer rotates back here"
+                      className="inline-flex items-center gap-0.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[9px] font-extrabold text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300"
+                    >
+                      <Compass className="h-2.5 w-2.5" />
+                      Start
+                    </span>
+                  )}
+                  {canAct && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setReplaceSeatTarget(seat.seatIndex)}
+                      aria-label={`Replace ${seat.displayName}`}
+                      title={`Replace ${seat.displayName}`}
+                      className="flex h-6 w-6 items-center justify-center rounded-lg text-slate-400 hover:bg-sky-50 hover:text-sky-600 disabled:opacity-40 dark:hover:bg-sky-950/50 dark:hover:text-sky-400"
+                    >
+                      <ArrowLeftRight className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="mt-2 truncate text-sm font-extrabold text-slate-900 dark:text-slate-100">
@@ -312,6 +378,36 @@ export function MeetMahjongTab({
           );
         })}
       </section>
+
+      {/* Retired / Subbed-Out Players Strip */}
+      {retiredPlayers.length > 0 && (
+        <section className="rounded-2xl border border-slate-200 bg-slate-50/80 px-3 py-2 dark:border-slate-800 dark:bg-slate-900/70">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+            <span className="font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+              Subbed out
+            </span>
+            {retiredPlayers.map((p) => (
+              <span
+                key={p.playerId}
+                className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-0.5 font-bold text-slate-700 ring-1 ring-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700"
+              >
+                <span className="max-w-[9rem] truncate">{p.displayName}</span>
+                <span
+                  className={`font-black tabular-nums ${
+                    p.netPoints > 0
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : p.netPoints < 0
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : 'text-slate-400'
+                  }`}
+                >
+                  {p.netPoints > 0 ? `+${p.netPoints}` : p.netPoints}
+                </span>
+              </span>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Live Action Bar */}
       {canAct && (
@@ -377,27 +473,36 @@ export function MeetMahjongTab({
         ) : (
           <div className="space-y-2">
             {visibleEvents.map((ev) => {
+              const evSeats = seatTimeline?.seatsAtEventId.get(ev.id) ?? seats;
               const evWind = WIND_BY_ID[ev.tableWind];
               const isWin = ev.type === 'win';
               const isInstant = ev.type === 'instant';
               const isDraw = ev.type === 'draw';
+              const isSeatReplace = isMahjongSeatReplaceEvent(ev);
               const winnerName =
                 ev.winnerSeat !== undefined
-                  ? seats[ev.winnerSeat]?.displayName
+                  ? evSeats[ev.winnerSeat]?.displayName
                   : null;
               const shooterName =
                 ev.winMethod === 'discard' && ev.shooterSeat !== undefined && ev.shooterSeat !== null
-                  ? seats[ev.shooterSeat]?.displayName
+                  ? evSeats[ev.shooterSeat]?.displayName
                   : ev.winMethod === 'bao' && ev.baoSeat !== undefined && ev.baoSeat !== null
-                  ? seats[ev.baoSeat]?.displayName
+                  ? evSeats[ev.baoSeat]?.displayName
                   : null;
               const receiverName =
                 ev.receiverSeat !== undefined
-                  ? seats[ev.receiverSeat]?.displayName
+                  ? evSeats[ev.receiverSeat]?.displayName
                   : null;
               const instantMeta = ev.instantKind
                 ? INSTANT_KIND_META[ev.instantKind]
                 : null;
+              const replacedSeatWind = isSeatReplace
+                ? WIND_BY_ID[getSeatWind(ev.replacedSeat, ev.dealerSeat)]
+                : null;
+              const canVoidThisEvent =
+                canAct &&
+                !ev.voided &&
+                (!isSeatReplace || ev.id === latestActiveEventId);
 
               return (
                 <article
@@ -429,6 +534,11 @@ export function MeetMahjongTab({
                             Draw (流局)
                           </span>
                         )}
+                        {isSeatReplace && (
+                          <span className="rounded-md bg-sky-100 px-1.5 py-0.5 text-[10px] font-extrabold text-sky-800 dark:bg-sky-950/80 dark:text-sky-300">
+                            Player Swap
+                          </span>
+                        )}
                         {ev.voided && (
                           <span className="rounded-md bg-rose-100 px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-rose-700 dark:bg-rose-950/80 dark:text-rose-300">
                             Voided
@@ -458,6 +568,14 @@ export function MeetMahjongTab({
                           </>
                         )}
                         {isDraw && 'Draw Round — no payout'}
+                        {isSeatReplace && replacedSeatWind && (
+                          <>
+                            {ev.outgoingPlayer.displayName} retired →{' '}
+                            {ev.incomingPlayer.displayName} took Seat{' '}
+                            {ev.replacedSeat + 1} ({replacedSeatWind.zh}{' '}
+                            {replacedSeatWind.label})
+                          </>
+                        )}
                       </div>
 
                       {isWin && ev.breakdown && ev.breakdown.length > 0 && (
@@ -522,12 +640,16 @@ export function MeetMahjongTab({
                       )}
                     </div>
 
-                    {canAct && !ev.voided && (
+                    {canVoidThisEvent && (
                       <button
                         type="button"
                         onClick={() => setVoidTarget(ev)}
                         aria-label="Void entry"
-                        title="Void / Undo entry"
+                        title={
+                          isSeatReplace
+                            ? 'Undo player replacement'
+                            : 'Void / Undo entry'
+                        }
                         className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
@@ -536,9 +658,9 @@ export function MeetMahjongTab({
                   </div>
 
                   {/* Per-player deltas */}
-                  {!isDraw && (
+                  {!isDraw && !isSeatReplace && (
                     <div className="mt-2 grid grid-cols-4 gap-1 border-t border-slate-100 pt-2 dark:border-slate-800">
-                      {seats.map((s) => {
+                      {evSeats.map((s) => {
                         const d = ev.deltas[s.seatIndex];
                         return (
                           <div
@@ -633,11 +755,42 @@ export function MeetMahjongTab({
         }}
       />
 
+      {replaceSeatTarget !== null && (
+        <MahjongReplacePlayerModal
+          seats={seats}
+          initialSeatIndex={replaceSeatTarget}
+          allParticipants={allParticipants}
+          waitlistIdSet={waitlistIdSet}
+          playerSummaryById={playerSummaryById}
+          roundNumber={tableState.roundNumber}
+          tableWind={tableState.tableWind}
+          dealerSeat={tableState.dealerSeat}
+          startingScore={config.startingScore}
+          onReplace={onReplacePlayer}
+          onGoToRoster={onGoToRoster}
+          onClose={() => setReplaceSeatTarget(null)}
+        />
+      )}
+
       <ConfirmModal
         open={Boolean(voidTarget)}
-        title="Void This Entry?"
-        message="Voiding removes this transaction from scores and recalculates round/dealer state while preserving an audit record."
-        confirmLabel="Void Entry"
+        title={
+          voidTarget && isMahjongSeatReplaceEvent(voidTarget)
+            ? 'Undo Player Replacement?'
+            : 'Void This Entry?'
+        }
+        message={
+          voidTarget && isMahjongSeatReplaceEvent(voidTarget)
+            ? `This will void the swap and restore ${voidTarget.outgoingPlayer.displayName} back into Seat ${
+                voidTarget.replacedSeat + 1
+              }.`
+            : 'Voiding removes this transaction from scores and recalculates round/dealer state while preserving an audit record.'
+        }
+        confirmLabel={
+          voidTarget && isMahjongSeatReplaceEvent(voidTarget)
+            ? 'Undo Replacement'
+            : 'Void Entry'
+        }
         busy={busy}
         onCancel={() => setVoidTarget(null)}
         onConfirm={async () => {
