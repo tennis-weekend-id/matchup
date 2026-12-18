@@ -21,8 +21,10 @@ import { buildGuestId, cleanDisplayName } from './guestIdentity';
 import { toggleFlagInList } from './participantFlags';
 import { createOrGetGuest } from './playerService';
 import { buildStartsAtMs } from './sports';
+import { resolveMeetMahjongConfig } from './mahjong';
 import type {
   CourtBooking,
+  MahjongConfig,
   Match,
   Meet,
   MeetStatus,
@@ -45,6 +47,7 @@ export interface MeetEditableFields {
   padelGoldenPoint?: boolean;
   padelTiebreak?: boolean;
   padelTargetPoints?: number;
+  mahjongConfig?: MahjongConfig;
   date: string;
   startHour: number;
   durationHours: 1 | 2 | 3 | 4;
@@ -316,6 +319,14 @@ export async function createMeet(
           padelTargetPoints: input.padelTargetPoints ?? 24,
         }
       : {}),
+    ...(input.sport === 'mahjong'
+      ? {
+          mahjongConfig: resolveMeetMahjongConfig(
+            input.scoringPresetId,
+            input.mahjongConfig
+          ),
+        }
+      : {}),
     date: input.date,
     startHour: validated.startHour,
     durationHours: validated.durationHours,
@@ -373,6 +384,18 @@ export async function updateMeet(
           padelGoldenPoint: deleteField(),
           padelTiebreak: deleteField(),
           padelTargetPoints: deleteField(),
+        }),
+    ...(input.sport === 'mahjong'
+      ? {
+          mahjongConfig: resolveMeetMahjongConfig(
+            input.scoringPresetId,
+            input.mahjongConfig
+          ),
+        }
+      : {
+          mahjongConfig: deleteField(),
+          mahjongSeats: deleteField(),
+          mahjongSummary: deleteField(),
         }),
   };
 
@@ -727,14 +750,16 @@ export async function transferMeetHost(
 
 export async function deleteMeet(meetId: string): Promise<void> {
   if (!db) throw new Error('Firestore is not configured.');
-  const [matchSnap, messageSnap] = await Promise.all([
+  const [matchSnap, messageSnap, mahjongEventSnap] = await Promise.all([
     getDocs(query(collection(db, 'matches'), where('meetId', '==', meetId))),
     getDocs(collection(db, 'meets', meetId, 'messages')).catch(() => null),
+    getDocs(collection(db, 'meets', meetId, 'mahjongEvents')).catch(() => null),
   ]);
 
   const refs = [
     ...matchSnap.docs.map((d) => d.ref),
     ...(messageSnap ? messageSnap.docs.map((d) => d.ref) : []),
+    ...(mahjongEventSnap ? mahjongEventSnap.docs.map((d) => d.ref) : []),
     doc(db, 'meets', meetId),
   ];
 

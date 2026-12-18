@@ -3,6 +3,11 @@ import { Award, ChevronRight, RefreshCw, Search, Zap } from 'lucide-react';
 import { CollapsibleSection } from '../components/CollapsibleSection';
 import { LeaderboardPodium } from '../components/LeaderboardPodium';
 import { LeaderboardTable } from '../components/LeaderboardTable';
+import {
+  MahjongLeaderboardPodium,
+  MahjongLeaderboardTable,
+  MahjongPlayerStatsModal,
+} from '../components/mahjong/MahjongLeaderboardTable';
 import { PlayerStatsModal } from '../components/PlayerStatsModal';
 import { useAppData } from '../contexts/AppDataContext';
 import { useAuth } from '../contexts/AuthContext';
@@ -17,6 +22,10 @@ import {
   getMatchFormat,
 } from '../lib/leaderboard';
 import {
+  computeMahjongLeaderboard,
+  getAvailableMahjongSeasonYears,
+} from '../lib/mahjong';
+import {
   backfillMatchAnalyticsSummaries,
   matchNeedsProStatsBackfill,
 } from '../lib/matchAnalyticsService';
@@ -26,6 +35,9 @@ import { SPORTS, SPORT_META, getDefaultPreferredSport } from '../lib/sports';
 import type {
   LeaderboardRow,
   LeaderboardSortKey,
+  MahjongLeaderboardRow,
+  MahjongLeaderboardSortKey,
+  MahjongVariant,
   MatchFormat,
   Sport,
 } from '../types';
@@ -35,6 +47,17 @@ const SORT_OPTIONS: Array<{ key: LeaderboardSortKey; label: string }> = [
   { key: 'wins', label: 'Wins' },
   { key: 'diff', label: 'Diff' },
   { key: 'mp', label: 'MP' },
+];
+
+const MAHJONG_SORT_OPTIONS: Array<{
+  key: MahjongLeaderboardSortKey;
+  label: string;
+}> = [
+  { key: 'netPoints', label: 'Net Pts' },
+  { key: 'handsWon', label: 'Wins' },
+  { key: 'selfDraws', label: 'Zimo' },
+  { key: 'bestHand', label: 'Best Hand' },
+  { key: 'gamesPlayed', label: 'Games' },
 ];
 
 export function LeaderboardPage() {
@@ -63,6 +86,16 @@ export function LeaderboardPage() {
   }, [profile?.preferredSports]);
   const [playerSearch, setPlayerSearch] = useState('');
   const [sortBy, setSortBy] = useState<LeaderboardSortKey>('winRate');
+  const [mahjongVariantFilter, setMahjongVariantFilter] = useState<
+    MahjongVariant | 'all'
+  >('all');
+  const [mahjongSortBy, setMahjongSortBy] =
+    useState<MahjongLeaderboardSortKey>('netPoints');
+  const [mahjongIncludeLive, setMahjongIncludeLive] = useState(false);
+  const [selectedMahjongPlayer, setSelectedMahjongPlayer] = useState<{
+    row: MahjongLeaderboardRow;
+    rank: number;
+  } | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [qualifiedOnly, setQualifiedOnly] = useState(false);
   const [selectedSeason, setSelectedSeason] = useState<number | 'all'>(() =>
@@ -94,10 +127,53 @@ export function LeaderboardPage() {
     [meets]
   );
 
-  const availableSeasons = useMemo(
-    () => getAvailableSeasonYears(matches, meetDateById),
-    [matches, meetDateById]
-  );
+  const availableSeasons = useMemo(() => {
+    const matchYears = getAvailableSeasonYears(matches, meetDateById);
+    const mjYears = getAvailableMahjongSeasonYears(meets, true);
+    return Array.from(new Set([...matchYears, ...mjYears])).sort((a, b) => b - a);
+  }, [matches, meetDateById, meets]);
+
+  const isMahjong = sportFilter === 'mahjong';
+
+  const mahjongResult = useMemo(() => {
+    if (!isMahjong) {
+      return { rows: [], totalSessions: 0, totalHands: 0, isZeroSumValid: true };
+    }
+    return computeMahjongLeaderboard(meets, {
+      variantFilter: mahjongVariantFilter,
+      seasonYear: selectedSeason === 'all' ? undefined : selectedSeason,
+      includeLive: mahjongIncludeLive,
+      sortBy: mahjongSortBy,
+      guestLinks,
+      guestNames,
+      userNames,
+    });
+  }, [
+    isMahjong,
+    meets,
+    mahjongVariantFilter,
+    selectedSeason,
+    mahjongIncludeLive,
+    mahjongSortBy,
+    guestLinks,
+    guestNames,
+    userNames,
+  ]);
+
+  const mahjongFilteredRows = useMemo(() => {
+    const term = playerSearch.trim().toLowerCase();
+    if (!term) return mahjongResult.rows;
+    return mahjongResult.rows.filter((r) =>
+      r.displayName.toLowerCase().includes(term)
+    );
+  }, [mahjongResult.rows, playerSearch]);
+
+  const showMahjongPodium =
+    isMahjong && !playerSearch.trim() && mahjongFilteredRows.length >= 3;
+  const mahjongTableRows = showMahjongPodium
+    ? mahjongFilteredRows.slice(3)
+    : mahjongFilteredRows;
+  const mahjongTableStartRank = showMahjongPodium ? 4 : 1;
 
   const seasonMatches = useMemo(() => {
     if (selectedSeason === 'all') return matches;
@@ -305,27 +381,52 @@ export function LeaderboardPage() {
           })}
         </div>
 
-        {/* Format toggle + search icon */}
+        {/* Format toggle (or Mahjong Variant toggle) + search icon */}
         <div className="flex items-center gap-1.5">
-          <div className="grid flex-1 grid-cols-2 gap-1 rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800">
-            {(['singles', 'doubles'] as const).map((f) => (
-              <button
-                key={f}
-                type="button"
-                onClick={() => {
-                  formatTouchedRef.current = true;
-                  setFormatFilter(f);
-                }}
-                className={`min-h-[34px] rounded-lg text-xs font-bold transition ${
-                  formatFilter === f
-                    ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
-                    : 'text-slate-600 dark:text-slate-400'
-                }`}
-              >
-                {f === 'singles' ? 'Singles' : 'Doubles'}
-              </button>
-            ))}
-          </div>
+          {isMahjong ? (
+            <div className="grid flex-1 grid-cols-3 gap-1 rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800">
+              {(
+                [
+                  { id: 'all', label: 'All' },
+                  { id: 'singapore', label: 'Singapore' },
+                  { id: 'hongkong', label: 'Hong Kong' },
+                ] as const
+              ).map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => setMahjongVariantFilter(v.id)}
+                  className={`min-h-[34px] rounded-lg text-xs font-bold transition ${
+                    mahjongVariantFilter === v.id
+                      ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
+                      : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  {v.label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="grid flex-1 grid-cols-2 gap-1 rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800">
+              {(['singles', 'doubles'] as const).map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => {
+                    formatTouchedRef.current = true;
+                    setFormatFilter(f);
+                  }}
+                  className={`min-h-[34px] rounded-lg text-xs font-bold transition ${
+                    formatFilter === f
+                      ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
+                      : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  {f === 'singles' ? 'Singles' : 'Doubles'}
+                </button>
+              ))}
+            </div>
+          )}
           <button
             type="button"
             aria-label="Search player"
@@ -356,45 +457,87 @@ export function LeaderboardPage() {
         )}
 
         {/* Sort & Qualification Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div
-            className="inline-flex items-center gap-1"
-            role="group"
-            aria-label="Sort leaderboard"
-          >
-            {SORT_OPTIONS.map((opt) => {
-              const active = sortBy === opt.key;
-              return (
-                <button
-                  key={opt.key}
-                  type="button"
-                  onClick={() => setSortBy(opt.key)}
-                  className={`rounded-lg px-2 py-1 text-[11px] font-bold transition ${
-                    active
-                      ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
+        {isMahjong ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div
+              className="flex flex-wrap items-center gap-1"
+              role="group"
+              aria-label="Sort Mahjong leaderboard"
+            >
+              {MAHJONG_SORT_OPTIONS.map((opt) => {
+                const active = mahjongSortBy === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setMahjongSortBy(opt.key)}
+                    className={`rounded-lg px-2 py-1 text-[11px] font-bold transition ${
+                      active
+                        ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
 
-          <button
-            type="button"
-            onClick={() => setQualifiedOnly((prev) => !prev)}
-            aria-pressed={qualifiedOnly}
-            title="Show only players with at least 3 matches"
-            className={`rounded-lg border px-2 py-1 text-[11px] font-bold transition ${
-              qualifiedOnly
-                ? 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300'
-                : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
-            }`}
-          >
-            {QUALIFIED_MIN_MATCHES}+ MP ({qualifiedCount})
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => setMahjongIncludeLive((prev) => !prev)}
+              aria-pressed={mahjongIncludeLive}
+              title="Include ongoing live Mahjong meets in season totals"
+              className={`rounded-lg border px-2 py-1 text-[11px] font-bold transition ${
+                mahjongIncludeLive
+                  ? 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300'
+                  : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
+              }`}
+            >
+              {mahjongIncludeLive ? 'Incl. Live' : 'Completed Only'}
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div
+              className="inline-flex items-center gap-1"
+              role="group"
+              aria-label="Sort leaderboard"
+            >
+              {SORT_OPTIONS.map((opt) => {
+                const active = sortBy === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setSortBy(opt.key)}
+                    className={`rounded-lg px-2 py-1 text-[11px] font-bold transition ${
+                      active
+                        ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setQualifiedOnly((prev) => !prev)}
+              aria-pressed={qualifiedOnly}
+              title="Show only players with at least 3 matches"
+              className={`rounded-lg border px-2 py-1 text-[11px] font-bold transition ${
+                qualifiedOnly
+                  ? 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300'
+                  : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
+              }`}
+            >
+              {QUALIFIED_MIN_MATCHES}+ MP ({qualifiedCount})
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Admin Legacy Backfill Banner */}
@@ -468,7 +611,7 @@ export function LeaderboardPage() {
       )}
 
       {/* Personal Standing Quick-Card: only when you are far down the list */}
-      {!loading && myStanding && myStanding.rank > 10 && !playerSearch.trim() && (
+      {!isMahjong && !loading && myStanding && myStanding.rank > 10 && !playerSearch.trim() && (
         <button
           type="button"
           onClick={() => setSelectedPlayer(myStanding)}
@@ -497,8 +640,23 @@ export function LeaderboardPage() {
       )}
 
       <div className="px-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-        {rows.length} {rows.length === 1 ? 'player' : 'players'} ·{' '}
-        {completedCount} {completedCount === 1 ? 'match' : 'matches'}
+        {isMahjong ? (
+          <>
+            {mahjongFilteredRows.length}{' '}
+            {mahjongFilteredRows.length === 1 ? 'player' : 'players'} ·{' '}
+            {mahjongResult.totalSessions}{' '}
+            {mahjongResult.totalSessions === 1 ? 'session' : 'sessions'} ·{' '}
+            {mahjongResult.totalHands} hands
+            {mahjongResult.totalSessions > 0 && mahjongResult.isZeroSumValid
+              ? ' · Zero-sum ✓'
+              : ''}
+          </>
+        ) : (
+          <>
+            {rows.length} {rows.length === 1 ? 'player' : 'players'} ·{' '}
+            {completedCount} {completedCount === 1 ? 'match' : 'matches'}
+          </>
+        )}
       </div>
 
       {error && (
@@ -507,7 +665,39 @@ export function LeaderboardPage() {
         </div>
       )}
 
-      {loading ? (
+      {isMahjong ? (
+        <>
+          {showMahjongPodium && (
+            <MahjongLeaderboardPodium
+              topThree={mahjongFilteredRows.slice(0, 3)}
+              currentUserId={profile?.uid}
+              onSelectPlayer={(row, rank) =>
+                setSelectedMahjongPlayer({ row, rank })
+              }
+            />
+          )}
+
+          {(mahjongTableRows.length > 0 || !showMahjongPodium) && (
+            <MahjongLeaderboardTable
+              rows={mahjongTableRows}
+              startRank={mahjongTableStartRank}
+              currentUserId={profile?.uid}
+              onSelectPlayer={(row, rank) =>
+                setSelectedMahjongPlayer({ row, rank })
+              }
+              emptyMessage={`No ${
+                mahjongIncludeLive ? '' : 'completed '
+              }${
+                mahjongVariantFilter === 'all'
+                  ? 'Mahjong'
+                  : mahjongVariantFilter === 'hongkong'
+                  ? 'Hong Kong Mahjong'
+                  : 'Singapore Mahjong'
+              } sessions in ${seasonLabel} yet.`}
+            />
+          )}
+        </>
+      ) : loading ? (
         <div className="h-48 animate-pulse rounded-2xl bg-white dark:bg-slate-900" />
       ) : (
         <>
@@ -539,6 +729,15 @@ export function LeaderboardPage() {
             />
           )}
         </>
+      )}
+
+      {selectedMahjongPlayer && (
+        <MahjongPlayerStatsModal
+          row={selectedMahjongPlayer.row}
+          rank={selectedMahjongPlayer.rank}
+          seasonLabel={seasonLabel}
+          onClose={() => setSelectedMahjongPlayer(null)}
+        />
       )}
 
       {selectedPlayer && (

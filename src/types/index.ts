@@ -1,4 +1,4 @@
-export type Sport = 'table_tennis' | 'tennis' | 'padel';
+export type Sport = 'table_tennis' | 'tennis' | 'padel' | 'mahjong';
 
 export type ScoringPresetId =
   | 'tt_single_11'
@@ -9,7 +9,234 @@ export type ScoringPresetId =
   | 'ten_set_6'
   | 'pad_americano'
   | 'pad_set_6'
-  | 'pad_bo3_6';
+  | 'pad_bo3_6'
+  | 'mj_singapore'
+  | 'mj_hongkong';
+
+export type MahjongVariant = 'singapore' | 'hongkong';
+export type MahjongWind = 'east' | 'south' | 'west' | 'north';
+export type MahjongSeatIndex = 0 | 1 | 2 | 3;
+export type MahjongHkPayoutMode = 'full_shooter' | 'half_shooter';
+export type MahjongHkScaleMode = 'half_spicy' | 'full_spicy';
+export type MahjongDrawRule = 'stay' | 'rotate';
+export type MahjongWinMethod = 'self_draw' | 'discard' | 'bao';
+
+export type MahjongInstantKind =
+  | 'exposedKong'
+  | 'concealedKong'
+  | 'flowerPair'
+  | 'flowerSet'
+  | 'animalPair'
+  | 'animalSet';
+
+export type MahjongBaoReason =
+  | 'eighthFlower'
+  | 'thirdDragon'
+  | 'fourthWind'
+  | 'toCap'
+  | 'fullColour'
+  | 'finalWall'
+  | 'other';
+
+export type MahjongAnimalTile = 'cat' | 'mouse' | 'rooster' | 'centipede';
+
+export type MahjongTileCode =
+  | 'm1' | 'm2' | 'm3' | 'm4' | 'm5' | 'm6' | 'm7' | 'm8' | 'm9'
+  | 'p1' | 'p2' | 'p3' | 'p4' | 'p5' | 'p6' | 'p7' | 'p8' | 'p9'
+  | 's1' | 's2' | 's3' | 's4' | 's5' | 's6' | 's7' | 's8' | 's9'
+  | 'w1' | 'w2' | 'w3' | 'w4'
+  | 'd1' | 'd2' | 'd3';
+
+export interface MahjongInstantPayoutConfig {
+  exposedKong: number;
+  concealedKong: number;
+  flowerPair: number;
+  flowerSet: number;
+  animalPair: number;
+  animalSet: number;
+}
+
+export interface MahjongConfig {
+  variant: MahjongVariant;
+  startingScore: number;
+  minScore: number; // 0 = Chicken Hand allowed; 1+ = min Tai/Fan required
+  maxCap: number;
+  pointMultiplier: number; // default 1 (1x, 2x, 5x, 10x stakes multiplier)
+  hkPayoutMode?: MahjongHkPayoutMode; // HK only: 'full_shooter' | 'half_shooter'
+  hkScaleMode?: MahjongHkScaleMode; // HK only: 'half_spicy' | 'full_spicy'
+  drawRule: MahjongDrawRule;
+  doubleWindMode: '2x' | '1x';
+  baoMultiplier: number;
+  instantPayouts: MahjongInstantPayoutConfig;
+}
+
+export interface MahjongSeat {
+  seatIndex: MahjongSeatIndex;
+  playerId: string;
+  displayName: string;
+  isGuestWalkIn: boolean;
+}
+
+export interface MahjongMeld {
+  kind: 'chow' | 'pong' | 'kong';
+  tiles: MahjongTileCode[];
+  concealed?: boolean;
+}
+
+export interface MahjongHandComposition {
+  melds: MahjongMeld[];
+  pair?: MahjongTileCode | null;
+  freeTiles?: MahjongTileCode[];
+  flowers: number[]; // 1..4 (梅兰菊竹)
+  seasons: number[]; // 1..4 (春夏秋冬)
+  animals?: MahjongAnimalTile[];
+}
+
+export interface MahjongWinSelection {
+  primaryHandId: string;
+  suitId: 'none' | 'halfColour' | 'fullColour';
+  dragonPongs: number;
+  seatWindPong: boolean;
+  roundWindPong: boolean;
+  concealedHand: boolean;
+  pureStraight: boolean;
+  kongsInHand: number;
+  smallDragons: boolean;
+  smallWinds: boolean;
+  seatFlower: boolean;
+  seatSeason: boolean;
+  flowerSets: number;
+  noFlowers: boolean;
+  animals: number;
+  animalPairs: number;
+  kongWin: boolean;
+  lastTile: boolean;
+  robKong: boolean;
+}
+
+export interface MahjongBreakdownItem {
+  id: string;
+  label: string;
+  zh: string;
+  value: number;
+}
+
+export interface MahjongEvent {
+  id: string;
+  meetId: string;
+  seq: number;
+  type: 'win' | 'instant' | 'draw' | 'adjustment';
+  deltas: [number, number, number, number];
+  voided: boolean;
+  voidedAt?: number | null;
+  voidedBy?: string | null;
+  voidReason?: string | null;
+  roundNumber: number;
+  tableWind: MahjongWind;
+  dealerSeat: MahjongSeatIndex;
+  createdAt: number;
+  createdBy: string;
+  createdByName: string;
+  // Win fields
+  winnerSeat?: MahjongSeatIndex;
+  winMethod?: MahjongWinMethod;
+  shooterSeat?: MahjongSeatIndex | null;
+  baoSeat?: MahjongSeatIndex | null;
+  baoReason?: MahjongBaoReason | null;
+  selection?: MahjongWinSelection | null;
+  composition?: MahjongHandComposition | null;
+  breakdown?: MahjongBreakdownItem[] | null;
+  primaryHandName?: string | null;
+  calculatedScore?: number | null;
+  effectiveScore?: number | null;
+  overrideScore?: number | null;
+  overrideNote?: string | null;
+  basePoints?: number | null;
+  // Instant payout fields
+  instantKind?: MahjongInstantKind;
+  receiverSeat?: MahjongSeatIndex;
+  payerSeat?: MahjongSeatIndex | null;
+  fromDeal?: boolean;
+  unitAmount?: number;
+  // Draw / Adjustment note
+  note?: string | null;
+}
+
+export interface MahjongPlayerSummary {
+  seatIndex: MahjongSeatIndex;
+  playerId: string;
+  displayName: string;
+  isGuestWalkIn: boolean;
+  netPoints: number;
+  handsWon: number;
+  selfDraws: number;
+  discardWins: number;
+  baoWins: number;
+  dealIns: number;
+  kongs: number;
+  instantPoints: number;
+  highestHandScore: number;
+  highestHandName?: string | null;
+}
+
+export interface MahjongMeetSummary {
+  variant: MahjongVariant;
+  totalHands: number;
+  totalWins: number;
+  totalDraws: number;
+  totalInstants: number;
+  currentRound: number;
+  currentTableWind: MahjongWind;
+  currentDealerSeat: MahjongSeatIndex;
+  dealerStreak: number;
+  players: MahjongPlayerSummary[];
+  updatedAt: number;
+}
+
+export type MahjongLeaderboardSortKey =
+  | 'netPoints'
+  | 'handsWon'
+  | 'selfDraws'
+  | 'bestHand'
+  | 'gamesPlayed';
+
+export interface MahjongPlayerSessionRecord {
+  meetId: string;
+  meetTitle: string;
+  date: string;
+  variant: MahjongVariant;
+  netPoints: number;
+  handsWon: number;
+  selfDraws: number;
+  dealIns: number;
+  kongs: number;
+  highestHandScore: number;
+  highestHandName?: string | null;
+  rank: number;
+}
+
+export interface MahjongLeaderboardRow {
+  playerId: string;
+  displayName: string;
+  isWalkInGuest: boolean;
+  gamesPlayed: number;
+  totalHandsPlayed: number;
+  netPoints: number;
+  avgNetPerGame: number;
+  handsWon: number;
+  selfDraws: number;
+  discardWins: number;
+  baoWins: number;
+  dealIns: number;
+  kongs: number;
+  instantPoints: number;
+  firstPlaces: number;
+  bestHandScore: number;
+  bestHandName?: string | null;
+  sgGames: number;
+  hkGames: number;
+  recentSessions: MahjongPlayerSessionRecord[];
+}
 
 export interface UserProfile {
   uid: string;
@@ -91,6 +318,9 @@ export interface Meet {
   padelGoldenPoint?: boolean;
   padelTiebreak?: boolean;
   padelTargetPoints?: number;
+  mahjongConfig?: MahjongConfig;
+  mahjongSeats?: MahjongSeat[];
+  mahjongSummary?: MahjongMeetSummary | null;
   date: string; // YYYY-MM-DD
   startHour: number; // 0..23 integer only
   durationHours: 1 | 2 | 3 | 4;
@@ -491,6 +721,7 @@ export interface CloneMeetTemplate {
   padelGoldenPoint?: boolean;
   padelTiebreak?: boolean;
   padelTargetPoints?: number;
+  mahjongConfig?: MahjongConfig;
   date: string;
   startHour: number;
   durationHours: 1 | 2 | 3 | 4;

@@ -113,7 +113,7 @@ export function EditPlayerProfileModal({
           <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
             Sports Played
           </label>
-          <div className="mt-1.5 grid grid-cols-3 gap-2">
+          <div className="mt-1.5 grid grid-cols-2 gap-2">
             {SPORTS.map((s) => {
               const meta = SPORT_META[s];
               const active = preferredSports.includes(s);

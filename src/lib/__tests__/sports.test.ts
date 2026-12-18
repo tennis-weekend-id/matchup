@@ -22,7 +22,7 @@ import {
 describe('whole-hour time utilities', () => {
   it('places Tennis as the primary default sport first in SPORTS', () => {
     expect(SPORTS[0]).toBe('tennis');
-    expect(SPORTS).toEqual(['tennis', 'table_tennis', 'padel']);
+    expect(SPORTS).toEqual(['tennis', 'table_tennis', 'padel', 'mahjong']);
   });
 
   it('provides strictly 24 whole hours from 00:00 to 23:00', () => {
@@ -211,6 +211,15 @@ describe('evaluateMatchScore', () => {
       'pad_bo3_6',
     ]);
     expect(getDefaultPresetForSport('padel')).toBe('pad_set_6');
+  });
+
+  it('provides Singapore and Hong Kong scoring presets for Mahjong', () => {
+    const mjPresets = getPresetsForSport('mahjong');
+    expect(mjPresets).toHaveLength(2);
+    expect(mjPresets.map((p) => p.id)).toEqual(['mj_singapore', 'mj_hongkong']);
+    expect(getDefaultPresetForSport('mahjong')).toBe('mj_singapore');
+    expect(SPORT_META.mahjong.venueUnit).toBe('Table');
+    expect(SPORT_META.mahjong.activePillClass).toContain('emerald-');
   });
 
   it('supports draws in Padel Americano point totals', () => {

@@ -3,6 +3,8 @@ import { MessageCircle, X } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { MeetHeaderCard } from '../components/meet/MeetHeaderCard';
+import { MeetMahjongStandingsTab } from '../components/meet/MeetMahjongStandingsTab';
+import { MeetMahjongTab } from '../components/meet/MeetMahjongTab';
 import { MeetMatchesTab } from '../components/meet/MeetMatchesTab';
 import { MeetRosterTab } from '../components/meet/MeetRosterTab';
 import { MeetStandingsTab } from '../components/meet/MeetStandingsTab';
@@ -10,6 +12,12 @@ import { useAppData } from '../contexts/AppDataContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useChatReads } from '../contexts/ChatReadsContext';
 import { useCurrentTimeMs } from '../hooks/useCurrentTimeMs';
+import {
+  recordMahjongEvent,
+  saveMahjongSeats,
+  subscribeMahjongEvents,
+  voidMahjongEvent,
+} from '../lib/mahjongService';
 import { computeLeaderboard, getMatchFormat } from '../lib/leaderboard';
 import { hasUserJoinedMeet, isMeetPast } from '../lib/meetHistory';
 import {
@@ -71,6 +79,16 @@ import {
 import type {
   CloneMeetTemplate,
   LeaderboardRow,
+  MahjongBaoReason,
+  MahjongBreakdownItem,
+  MahjongEvent,
+  MahjongHandComposition,
+  MahjongInstantKind,
+  MahjongSeat,
+  MahjongSeatIndex,
+  MahjongWinMethod,
+  MahjongWinSelection,
+  MahjongWind,
   Match,
   MatchFormat,
   MatchScore,
@@ -132,6 +150,8 @@ export function MeetDetailPage() {
 
   const [meet, setMeet] = useState<Meet | null>(null);
   const [matches, setMatches] = useState<Match[]>([]);
+  const [mahjongEvents, setMahjongEvents] = useState<MahjongEvent[]>([]);
+  const [mahjongBusy, setMahjongBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<DetailTab>(() => {
     const param = searchParams.get('tab');
@@ -223,6 +243,11 @@ export function MeetDetailPage() {
     const unsubMatches = subscribeMeetMatches(meetId, setMatches, (err) =>
       setError(err.message)
     );
+    const unsubMahjong = subscribeMahjongEvents(
+      meetId,
+      setMahjongEvents,
+      (err) => setError(err.message)
+    );
 
     const refreshFromServer = () => {
       if (!navigator.onLine) return;
@@ -247,6 +272,7 @@ export function MeetDetailPage() {
     return () => {
       unsubMeet();
       unsubMatches();
+      unsubMahjong();
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('online', refreshFromServer);
     };
@@ -441,7 +467,7 @@ export function MeetDetailPage() {
 
   // Reconcile Auto-OOP on the host/co-host device if a non-host member starts or scores a match
   useEffect(() => {
-    if (!meet || !user?.uid) return;
+    if (!meet || !user?.uid || meet.sport === 'mahjong') return;
     if (!canManageMeet(meet, user.uid) || !autoAdjustOop || oopBusy) return;
     if (autoScheduledMatches.length === 0) return;
 
@@ -1138,6 +1164,7 @@ export function MeetDetailPage() {
         guestNames,
         userNames,
         standings,
+        mahjongEvents,
       });
       await copyTextToClipboard(text);
       setNotice('Copied WhatsApp match results & standings to clipboard.');
@@ -1156,6 +1183,7 @@ export function MeetDetailPage() {
       padelGoldenPoint: meet.padelGoldenPoint,
       padelTiebreak: meet.padelTiebreak,
       padelTargetPoints: meet.padelTargetPoints,
+      mahjongConfig: meet.mahjongConfig,
       date: meet.date,
       startHour: meet.startHour,
       durationHours: meet.durationHours,
@@ -1168,6 +1196,164 @@ export function MeetDetailPage() {
       })),
     };
     navigate('/create', { state: { cloneFrom: template } });
+  }
+
+  const isMahjongMeet = meet.sport === 'mahjong';
+  const activeMahjongEventsCount = mahjongEvents.filter((e) => !e.voided).length;
+
+  async function handleSaveMahjongSeats(nextSeats: MahjongSeat[]) {
+    if (!meet) return;
+    setMahjongBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await saveMahjongSeats(meet, nextSeats, mahjongEvents);
+      setNotice('Table seats saved (East, South, West, North).');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save seats.');
+      throw err;
+    } finally {
+      setMahjongBusy(false);
+    }
+  }
+
+  async function handleRecordMahjongWin(payload: {
+    winnerSeat: MahjongSeatIndex;
+    winMethod: MahjongWinMethod;
+    shooterSeat: MahjongSeatIndex | null;
+    baoSeat: MahjongSeatIndex | null;
+    baoReason: MahjongBaoReason | null;
+    selection: MahjongWinSelection;
+    composition: MahjongHandComposition | null;
+    breakdown: MahjongBreakdownItem[];
+    primaryHandName: string;
+    calculatedScore: number;
+    effectiveScore: number;
+    overrideScore: number | null;
+    overrideNote: string | null;
+    basePoints: number;
+    deltas: [number, number, number, number];
+    roundNumber: number;
+    tableWind: MahjongWind;
+    dealerSeat: MahjongSeatIndex;
+  }) {
+    if (!meet || !user || !profile) return;
+    setMahjongBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await recordMahjongEvent(meet, mahjongEvents, {
+        type: 'win',
+        deltas: payload.deltas,
+        roundNumber: payload.roundNumber,
+        tableWind: payload.tableWind,
+        dealerSeat: payload.dealerSeat,
+        createdBy: user.uid,
+        createdByName: profile.displayName,
+        winnerSeat: payload.winnerSeat,
+        winMethod: payload.winMethod,
+        shooterSeat: payload.shooterSeat,
+        baoSeat: payload.baoSeat,
+        baoReason: payload.baoReason,
+        selection: payload.selection,
+        composition: payload.composition,
+        breakdown: payload.breakdown,
+        primaryHandName: payload.primaryHandName,
+        calculatedScore: payload.calculatedScore,
+        effectiveScore: payload.effectiveScore,
+        overrideScore: payload.overrideScore,
+        overrideNote: payload.overrideNote,
+        basePoints: payload.basePoints,
+      });
+      setNotice(`Recorded Round ${payload.roundNumber} win.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to record win.');
+      throw err;
+    } finally {
+      setMahjongBusy(false);
+    }
+  }
+
+  async function handleRecordMahjongInstant(payload: {
+    instantKind: MahjongInstantKind;
+    receiverSeat: MahjongSeatIndex;
+    payerSeat: MahjongSeatIndex | null;
+    fromDeal: boolean;
+    unitAmount: number;
+    deltas: [number, number, number, number];
+    roundNumber: number;
+    tableWind: MahjongWind;
+    dealerSeat: MahjongSeatIndex;
+  }) {
+    if (!meet || !user || !profile) return;
+    setMahjongBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await recordMahjongEvent(meet, mahjongEvents, {
+        type: 'instant',
+        deltas: payload.deltas,
+        roundNumber: payload.roundNumber,
+        tableWind: payload.tableWind,
+        dealerSeat: payload.dealerSeat,
+        createdBy: user.uid,
+        createdByName: profile.displayName,
+        instantKind: payload.instantKind,
+        receiverSeat: payload.receiverSeat,
+        payerSeat: payload.payerSeat,
+        fromDeal: payload.fromDeal,
+        unitAmount: payload.unitAmount,
+      });
+      setNotice('Recorded instant payout.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to record payout.');
+      throw err;
+    } finally {
+      setMahjongBusy(false);
+    }
+  }
+
+  async function handleRecordMahjongDraw(payload: {
+    roundNumber: number;
+    tableWind: MahjongWind;
+    dealerSeat: MahjongSeatIndex;
+  }) {
+    if (!meet || !user || !profile) return;
+    setMahjongBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await recordMahjongEvent(meet, mahjongEvents, {
+        type: 'draw',
+        deltas: [0, 0, 0, 0],
+        roundNumber: payload.roundNumber,
+        tableWind: payload.tableWind,
+        dealerSeat: payload.dealerSeat,
+        createdBy: user.uid,
+        createdByName: profile.displayName,
+        note: 'Draw round',
+      });
+      setNotice(`Recorded Round ${payload.roundNumber} draw.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to record draw.');
+    } finally {
+      setMahjongBusy(false);
+    }
+  }
+
+  async function handleVoidMahjongEvent(eventId: string) {
+    if (!meet || !user) return;
+    setMahjongBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await voidMahjongEvent(meet, mahjongEvents, eventId, user.uid);
+      setNotice('Entry voided and scores recalculated.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to void entry.');
+    } finally {
+      setMahjongBusy(false);
+    }
   }
 
   return (
@@ -1187,7 +1373,11 @@ export function MeetDetailPage() {
         canExportPdf={canExportPdf}
         effectiveStatus={effectiveStatus}
         hasStartTimePassed={hasStartTimePassed}
-        hasCompletedMatches={completedMatches.length > 0}
+        hasCompletedMatches={
+          isMahjongMeet
+            ? activeMahjongEventsCount > 0
+            : completedMatches.length > 0
+        }
         busy={busy}
         onStatusChange={handleStatusChange}
         onOpenEdit={() => {
@@ -1228,7 +1418,16 @@ export function MeetDetailPage() {
         {(
           [
             { id: 'roster', label: `Roster (${joined.length})` },
-            { id: 'matches', label: `Matches (${matches.length})` },
+            {
+              id: 'matches',
+              label: isMahjongMeet
+                ? `Table${
+                    meet.mahjongSummary?.totalHands
+                      ? ` (${meet.mahjongSummary.totalHands})`
+                      : ''
+                  }`
+                : `Matches (${matches.length})`,
+            },
             { id: 'standings', label: 'Standings' },
             { id: 'chat', label: 'Chat' },
           ] as const
@@ -1282,52 +1481,72 @@ export function MeetDetailPage() {
         />
       )}
 
-      {activeTab === 'matches' && (
-        <MeetMatchesTab
-          meet={meet}
-          joined={joined}
-          matches={matches}
-          scheduledMatches={scheduledMatches}
-          inProgressMatches={inProgressMatches}
-          completedMatches={completedMatches}
-          matchesByRound={matchesByRound}
-          autoScheduledMatches={autoScheduledMatches}
-          scheduledIndexMap={scheduledIndexMap}
-          activeCourtsCount={activeCourtsCount}
-          autoAdjustOop={autoAdjustOop}
-          courtAvailabilities={courtAvailabilities}
-          availableCourts={availableCourts}
-          scheduleHistory={scheduleHistory}
-          nextReadyMatch={nextReadyMatch}
-          isHost={isHost}
-          isSuperAdmin={isSuperAdminUser}
-          canStartAndScore={canStartAndScore}
-          currentUserId={user?.uid ?? ''}
-          myPlayerIds={myPlayerIds}
-          oopBusy={oopBusy}
-          nowMs={nowMs}
-          onOpenGenerator={() => setShowGenerator(true)}
-          onToggleAutoOop={handleToggleAutoOop}
-          onManualRecalculateOop={handleManualRecalculateOop}
-          onStartMatch={handleStartMatch}
-          onReassignCourt={handleReassignCourt}
-          onReturnToQueue={handleReturnToQueue}
-          onSkipMatch={handleSkipMatch}
-          onMoveScheduledMatch={handleMoveScheduledMatch}
-          onCompleteMatch={handleCompleteMatch}
-        />
-      )}
+      {activeTab === 'matches' &&
+        (isMahjongMeet ? (
+          <MeetMahjongTab
+            meet={meet}
+            joined={joined}
+            events={mahjongEvents}
+            canScore={canStartAndScore}
+            isHost={isHost}
+            isCompleted={isRosterLocked}
+            busy={mahjongBusy}
+            onSaveSeats={handleSaveMahjongSeats}
+            onRecordWin={handleRecordMahjongWin}
+            onRecordInstant={handleRecordMahjongInstant}
+            onRecordDraw={handleRecordMahjongDraw}
+            onVoidEvent={handleVoidMahjongEvent}
+            onGoToRoster={() => selectTab('roster')}
+          />
+        ) : (
+          <MeetMatchesTab
+            meet={meet}
+            joined={joined}
+            matches={matches}
+            scheduledMatches={scheduledMatches}
+            inProgressMatches={inProgressMatches}
+            completedMatches={completedMatches}
+            matchesByRound={matchesByRound}
+            autoScheduledMatches={autoScheduledMatches}
+            scheduledIndexMap={scheduledIndexMap}
+            activeCourtsCount={activeCourtsCount}
+            autoAdjustOop={autoAdjustOop}
+            courtAvailabilities={courtAvailabilities}
+            availableCourts={availableCourts}
+            scheduleHistory={scheduleHistory}
+            nextReadyMatch={nextReadyMatch}
+            isHost={isHost}
+            isSuperAdmin={isSuperAdminUser}
+            canStartAndScore={canStartAndScore}
+            currentUserId={user?.uid ?? ''}
+            myPlayerIds={myPlayerIds}
+            oopBusy={oopBusy}
+            nowMs={nowMs}
+            onOpenGenerator={() => setShowGenerator(true)}
+            onToggleAutoOop={handleToggleAutoOop}
+            onManualRecalculateOop={handleManualRecalculateOop}
+            onStartMatch={handleStartMatch}
+            onReassignCourt={handleReassignCourt}
+            onReturnToQueue={handleReturnToQueue}
+            onSkipMatch={handleSkipMatch}
+            onMoveScheduledMatch={handleMoveScheduledMatch}
+            onCompleteMatch={handleCompleteMatch}
+          />
+        ))}
 
-      {activeTab === 'standings' && (
-        <MeetStandingsTab
-          standings={standings}
-          effectiveStandingsFormat={effectiveStandingsFormat}
-          singlesCompletedCount={singlesCompletedCount}
-          doublesCompletedCount={doublesCompletedCount}
-          onSelectFormat={setStandingsFormat}
-          onSelectPlayer={(row) => setSelectedStandingsPlayer(row)}
-        />
-      )}
+      {activeTab === 'standings' &&
+        (isMahjongMeet ? (
+          <MeetMahjongStandingsTab meet={meet} events={mahjongEvents} />
+        ) : (
+          <MeetStandingsTab
+            standings={standings}
+            effectiveStandingsFormat={effectiveStandingsFormat}
+            singlesCompletedCount={singlesCompletedCount}
+            doublesCompletedCount={doublesCompletedCount}
+            onSelectFormat={setStandingsFormat}
+            onSelectPlayer={(row) => setSelectedStandingsPlayer(row)}
+          />
+        ))}
 
       {activeTab === 'chat' && user && profile && (
         <Suspense
@@ -1384,7 +1603,9 @@ export function MeetDetailPage() {
         <Suspense fallback={null}>
           <EditMeetModal
             meet={meet}
-            matchCount={matches.length}
+            matchCount={
+              isMahjongMeet ? activeMahjongEventsCount : matches.length
+            }
             scheduledMatchCount={scheduledMatchCount}
             registeredUsers={users}
             onClose={() => setShowEditMeet(false)}

@@ -13,6 +13,10 @@ import { Link } from 'react-router-dom';
 import { ActionMenu, type ActionMenuItem } from '../ActionMenu';
 import { SportBadge } from '../SportBadge';
 import {
+  getScoreUnitLabel,
+  resolveMeetMahjongConfig,
+} from '../../lib/mahjong';
+import {
   SPORT_META,
   formatCompactTimeRange,
   formatTimeRange,
@@ -73,6 +77,11 @@ export function MeetHeaderCard({
 }) {
   const preset = getScoringPreset(meet.scoringPresetId);
   const padelMeta = SPORT_META.padel;
+  const mahjongMeta = SPORT_META.mahjong;
+  const mahjongCfg =
+    meet.sport === 'mahjong'
+      ? resolveMeetMahjongConfig(meet.scoringPresetId, meet.mahjongConfig)
+      : null;
 
   const menuItems: ActionMenuItem[] = [
     {
@@ -178,6 +187,31 @@ export function MeetHeaderCard({
                   {meet.padelTargetPoints ?? 24} pts
                 </span>
               )}
+            {mahjongCfg && (
+              <>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${mahjongMeta.softBadgeClass}`}
+                >
+                  {mahjongCfg.minScore === 0
+                    ? 'Chicken Hand'
+                    : `Min ${mahjongCfg.minScore} ${getScoreUnitLabel(mahjongCfg.variant)}`}
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${mahjongMeta.softBadgeClass}`}
+                >
+                  Cap {mahjongCfg.maxCap}
+                </span>
+                {mahjongCfg.variant === 'hongkong' && (
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${mahjongMeta.softBadgeClass}`}
+                  >
+                    {(mahjongCfg.hkPayoutMode ?? 'full_shooter') === 'full_shooter'
+                      ? 'Full-Shooter'
+                      : 'Half-Shooter'}
+                  </span>
+                )}
+              </>
+            )}
           </div>
           <span
             className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${

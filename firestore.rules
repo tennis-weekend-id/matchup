@@ -106,6 +106,25 @@ service cloud.firestore {
         );
     }
 
+    function isMemberMahjongTableUpdate() {
+      return resource.data.sport == 'mahjong'
+        && resource.data.status != 'completed'
+        && resource.data.participantUids is list
+        && request.auth.uid in resource.data.participantUids
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['mahjongSeats', 'mahjongSummary', 'updatedAt']);
+    }
+
+    function isValidMahjongDeltas(deltas) {
+      return deltas is list
+        && deltas.size() == 4
+        && deltas[0] is int
+        && deltas[1] is int
+        && deltas[2] is int
+        && deltas[3] is int
+        && (deltas[0] + deltas[1] + deltas[2] + deltas[3] == 0);
+    }
+
     function isGuestLinkUpdate() {
       let existingLinkedUid = resource.data.get('linkedUserId', null);
       let existingCreatedBy = resource.data.get('createdBy', '');
@@ -285,6 +304,7 @@ service cloud.firestore {
         || isSelfJoin()
         || isSelfLeave()
         || isChatPreviewUpdate()
+        || isMemberMahjongTableUpdate()
       ));
 
       allow delete: if isSuperAdmin()
@@ -313,6 +333,33 @@ service cloud.firestore {
           resource.data.senderId == request.auth.uid
           || isMeetManagerById(meetId)
         ));
+      }
+
+      match /mahjongEvents/{eventId} {
+        allow read: if isVerifiedOrGuest();
+
+        allow create: if isSuperAdmin() || (
+          isVerifiedOrGuest()
+          && (isMeetManagerById(meetId) || isMeetMemberById(meetId))
+          && request.resource.data.meetId == meetId
+          && request.resource.data.voided == false
+          && request.resource.data.type in ['win', 'instant', 'draw', 'adjustment']
+          && isValidMahjongDeltas(request.resource.data.deltas)
+        );
+
+        allow update: if isSuperAdmin() || (
+          isVerifiedOrGuest()
+          && (isMeetManagerById(meetId) || isMeetMemberById(meetId))
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['voided', 'voidedAt', 'voidedBy', 'voidReason'])
+          && request.resource.data.voided == true
+        );
+
+        allow delete: if isSuperAdmin() || (
+          isVerifiedOrGuest()
+          && isMeetHostById(meetId)
+          && !existsAfter(/databases/$(database)/documents/meets/$(meetId))
+        );
       }
     }
 

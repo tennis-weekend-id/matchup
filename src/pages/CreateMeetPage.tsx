@@ -2,11 +2,17 @@ import { useEffect, useMemo, useRef, useState, type SubmitEvent } from 'react';
 import { Calendar, Clock, CopyPlus, Sparkles, X } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { CourtBookingsField } from '../components/CourtBookingsField';
+import { MahjongConfigFields } from '../components/mahjong/MahjongConfigFields';
 import { MaxPlayersSlider } from '../components/MaxPlayersSlider';
 import { RegisteredUserPicker } from '../components/RegisteredUserPicker';
 import { VenueField } from '../components/VenueField';
 import { useAppData } from '../contexts/AppDataContext';
 import { useAuth } from '../contexts/AuthContext';
+import {
+  getDefaultMahjongConfig,
+  getVariantFromPresetId,
+  resolveMeetMahjongConfig,
+} from '../lib/mahjong';
 import { createMeet, type ParticipantInput } from '../lib/meetService';
 import {
   buildGmt7StartsAtMs,
@@ -28,6 +34,7 @@ import { findVenueByName, usesVenueDropdown } from '../lib/venues';
 import type {
   CloneMeetTemplate,
   CourtBooking,
+  MahjongConfig,
   ScoringPresetId,
   Sport,
 } from '../types';
@@ -66,6 +73,12 @@ export function CreateMeetPage() {
   );
   const [padelTargetPoints, setPadelTargetPoints] = useState(
     cloneFrom?.padelTargetPoints ?? 24
+  );
+  const [mahjongConfig, setMahjongConfig] = useState<MahjongConfig>(() =>
+    resolveMeetMahjongConfig(
+      cloneFrom?.scoringPresetId ?? 'mj_singapore',
+      cloneFrom?.mahjongConfig
+    )
   );
   const [date, setDate] = useState(() =>
     cloneFrom ? computeNextWeekOrTodayIsoDate(cloneFrom.date) : formatIsoDateInGmt7()
@@ -121,9 +134,34 @@ export function CreateMeetPage() {
   function handleSportChange(nextSport: Sport) {
     sportTouchedRef.current = true;
     setSport(nextSport);
-    setScoringPresetId(getDefaultPresetForSport(nextSport));
+    const nextPreset = getDefaultPresetForSport(nextSport);
+    setScoringPresetId(nextPreset);
+    if (nextSport === 'mahjong') {
+      setMaxPlayers(4);
+      setMahjongConfig(getDefaultMahjongConfig(getVariantFromPresetId(nextPreset)));
+    } else if (sport === 'mahjong' && maxPlayers === 4) {
+      setMaxPlayers(8);
+    }
     if (usesVenueDropdown(nextSport) && !findVenueByName(nextSport, clubName)) {
       setClubName('');
+    }
+  }
+
+  function handlePresetChange(nextPreset: ScoringPresetId) {
+    setScoringPresetId(nextPreset);
+    if (sport === 'mahjong') {
+      const nextVariant = getVariantFromPresetId(nextPreset);
+      if (mahjongConfig.variant !== nextVariant) {
+        const defaults = getDefaultMahjongConfig(nextVariant);
+        setMahjongConfig({
+          ...defaults,
+          startingScore: mahjongConfig.startingScore,
+          pointMultiplier: mahjongConfig.pointMultiplier,
+          drawRule: mahjongConfig.drawRule,
+          // Preserve Chicken Hand mode if host explicitly selected 0 min
+          minScore: mahjongConfig.minScore === 0 ? 0 : defaults.minScore,
+        });
+      }
     }
   }
 
@@ -152,6 +190,7 @@ export function CreateMeetPage() {
           padelGoldenPoint,
           padelTiebreak,
           padelTargetPoints,
+          ...(sport === 'mahjong' ? { mahjongConfig } : {}),
           date,
           startHour,
           durationHours,
@@ -197,7 +236,7 @@ export function CreateMeetPage() {
           <label className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             Sport
           </label>
-          <div className="mt-2 grid grid-cols-3 gap-2">
+          <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
             {SPORTS.map((s) => {
               const meta = SPORT_META[s];
               const active = sport === s;
@@ -344,7 +383,7 @@ export function CreateMeetPage() {
                 <button
                   key={p.id}
                   type="button"
-                  onClick={() => setScoringPresetId(p.id)}
+                  onClick={() => handlePresetChange(p.id)}
                   className={`w-full rounded-xl border p-3 text-left transition ${
                     selected
                       ? 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-500 dark:bg-emerald-950/50'
@@ -408,9 +447,14 @@ export function CreateMeetPage() {
               )}
             </div>
           )}
+          {sport === 'mahjong' && (
+            <MahjongConfigFields
+              config={mahjongConfig}
+              onChange={setMahjongConfig}
+              disabled={submitting}
+            />
+          )}
         </section>
-
-        {/* Capacity */}
         <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
           <MaxPlayersSlider
             id="create-max-players"

@@ -7,6 +7,14 @@ import {
 import { ITF_COURT } from './courtSightSchema';
 import { resolveLeaderboardIdentity } from './guestIdentity';
 import { computeLeaderboard, getMatchFormat } from './leaderboard';
+import {
+  INSTANT_KIND_META,
+  WIND_BY_ID,
+  computeMahjongMeetSummary,
+  getScoreUnitLabel,
+  resolveMeetMahjongConfig,
+} from './mahjong';
+import { getMahjongEvents } from './mahjongService';
 import { getMatchCourtSightAnalytics } from './matchAnalyticsService';
 import { splitRoster } from './meetService';
 import { getMeetStartsAtMs } from './meetStatus';
@@ -21,6 +29,7 @@ import type {
   CourtSightMatchAnalytics,
   GuestLinkTarget,
   LeaderboardRow,
+  MahjongEvent,
   Match,
   MatchFormat,
   Meet,
@@ -343,6 +352,7 @@ class PdfPageBuilder {
 export interface BuildMeetPdfParams {
   meet: Meet;
   matches: Match[];
+  mahjongEvents?: readonly MahjongEvent[];
   guestLinks?: ReadonlyMap<string, GuestLinkTarget>;
   guestNames?: ReadonlyMap<string, string>;
   userNames?: ReadonlyMap<string, string>;
@@ -1210,6 +1220,7 @@ function drawCourtAnalyticsAndHeatmapsSection(
 export function buildMeetScorePdfBytes({
   meet,
   matches,
+  mahjongEvents,
   guestLinks,
   guestNames,
   userNames,
@@ -1322,12 +1333,211 @@ export function buildMeetScorePdfBytes({
     { font: 'F1', size: 9, color: COLORS.slate700 }
   );
   builder.drawText(
-    `Completed Matches: ${completedMatches.length}`,
+    meet.sport === 'mahjong'
+      ? `Hands Played: ${meet.mahjongSummary?.totalHands ?? 0}`
+      : `Completed Matches: ${completedMatches.length}`,
     colRightX,
     cardBottom + 14,
     { font: 'F2', size: 9, color: COLORS.emerald700 }
   );
   builder.y = cardBottom - 20;
+
+  if (meet.sport === 'mahjong') {
+    const mjConfig = resolveMeetMahjongConfig(
+      meet.scoringPresetId,
+      meet.mahjongConfig
+    );
+    const unit = getScoreUnitLabel(mjConfig.variant);
+    const activeEvents = (mahjongEvents ?? []).filter((e) => !e.voided);
+    const summary =
+      meet.mahjongSeats && meet.mahjongSeats.length === 4 && mahjongEvents
+        ? computeMahjongMeetSummary(meet.mahjongSeats, mahjongEvents, mjConfig)
+        : meet.mahjongSummary;
+
+    builder.drawText(
+      `Mahjong Standings (${
+        mjConfig.variant === 'hongkong' ? 'Hong Kong Fan' : 'Singapore Tai'
+      })`,
+      MARGIN_X,
+      builder.y,
+      { font: 'F2', size: 11, color: COLORS.slate900 }
+    );
+    builder.y -= 14;
+
+    if (!summary || summary.players.length === 0) {
+      builder.drawText(
+        'No Mahjong hands recorded for this meet yet.',
+        MARGIN_X,
+        builder.y,
+        { font: 'F1', size: 9, color: COLORS.slate500 }
+      );
+      builder.y -= 16;
+    } else {
+      const ranked = [...summary.players].sort(
+        (a, b) => b.netPoints - a.netPoints || b.handsWon - a.handsWon
+      );
+      const headerHeight = 20;
+      const headerBottom = builder.y - headerHeight;
+      builder.drawRect(MARGIN_X, headerBottom, CONTENT_WIDTH, headerHeight, {
+        fill: COLORS.slate100,
+        stroke: COLORS.slate200,
+      });
+      builder.drawText('#', MARGIN_X + 8, headerBottom + 6.5, {
+        font: 'F2',
+        size: 8,
+        color: COLORS.slate700,
+      });
+      builder.drawText('Player', MARGIN_X + 26, headerBottom + 6.5, {
+        font: 'F2',
+        size: 8,
+        color: COLORS.slate700,
+      });
+      builder.drawText('Wins', MARGIN_X + 250, headerBottom + 6.5, {
+        font: 'F2',
+        size: 8,
+        color: COLORS.slate700,
+        align: 'right',
+      });
+      builder.drawText('Zimo', MARGIN_X + 300, headerBottom + 6.5, {
+        font: 'F2',
+        size: 8,
+        color: COLORS.slate700,
+        align: 'right',
+      });
+      builder.drawText('Deal-in', MARGIN_X + 360, headerBottom + 6.5, {
+        font: 'F2',
+        size: 8,
+        color: COLORS.slate700,
+        align: 'right',
+      });
+      builder.drawText(`Best ${unit}`, MARGIN_X + 430, headerBottom + 6.5, {
+        font: 'F2',
+        size: 8,
+        color: COLORS.slate700,
+        align: 'right',
+      });
+      builder.drawText('Net Pts', PAGE_WIDTH - MARGIN_X - 8, headerBottom + 6.5, {
+        font: 'F2',
+        size: 8,
+        color: COLORS.slate700,
+        align: 'right',
+      });
+      builder.y = headerBottom;
+
+      ranked.forEach((p, idx) => {
+        const rowHeight = 20;
+        const rowBottom = builder.y - rowHeight;
+        builder.drawRect(MARGIN_X, rowBottom, CONTENT_WIDTH, rowHeight, {
+          fill: idx % 2 === 1 ? COLORS.slate50 : COLORS.white,
+          stroke: COLORS.slate200,
+          lineWidth: 0.5,
+        });
+        const textY = rowBottom + 6.5;
+        const netStr = p.netPoints > 0 ? `+${p.netPoints}` : String(p.netPoints);
+        builder.drawText(String(idx + 1), MARGIN_X + 8, textY, {
+          font: 'F2',
+          size: 8.5,
+          color: COLORS.slate700,
+        });
+        builder.drawText(truncateText(p.displayName, 26), MARGIN_X + 26, textY, {
+          font: idx === 0 ? 'F2' : 'F1',
+          size: 8.5,
+          color: COLORS.slate900,
+        });
+        builder.drawText(String(p.handsWon), MARGIN_X + 250, textY, {
+          font: 'F1',
+          size: 8.5,
+          color: COLORS.slate700,
+          align: 'right',
+        });
+        builder.drawText(String(p.selfDraws), MARGIN_X + 300, textY, {
+          font: 'F1',
+          size: 8.5,
+          color: COLORS.slate700,
+          align: 'right',
+        });
+        builder.drawText(String(p.dealIns), MARGIN_X + 360, textY, {
+          font: 'F1',
+          size: 8.5,
+          color: COLORS.slate700,
+          align: 'right',
+        });
+        builder.drawText(
+          p.highestHandScore > 0 ? `${p.highestHandScore}` : '-',
+          MARGIN_X + 430,
+          textY,
+          { font: 'F1', size: 8.5, color: COLORS.slate700, align: 'right' }
+        );
+        builder.drawText(netStr, PAGE_WIDTH - MARGIN_X - 8, textY, {
+          font: 'F2',
+          size: 9,
+          color:
+            p.netPoints > 0
+              ? COLORS.emerald700
+              : p.netPoints < 0
+              ? COLORS.rose600
+              : COLORS.slate700,
+          align: 'right',
+        });
+        builder.y = rowBottom;
+      });
+      builder.y -= 16;
+    }
+
+    if (activeEvents.length > 0 && meet.mahjongSeats && meet.mahjongSeats.length === 4) {
+      const seats = [...meet.mahjongSeats].sort((a, b) => a.seatIndex - b.seatIndex);
+      builder.ensureSpace(40, drawContinuationHeader);
+      builder.drawText(
+        `Round Ledger (${activeEvents.length} entries)`,
+        MARGIN_X,
+        builder.y,
+        { font: 'F2', size: 11, color: COLORS.slate900 }
+      );
+      builder.y -= 14;
+
+      activeEvents.forEach((ev) => {
+        builder.ensureSpace(22, drawContinuationHeader);
+        const w = WIND_BY_ID[ev.tableWind];
+        let desc = `R${ev.roundNumber} (${w.label}): Draw round`;
+        if (ev.type === 'win' && ev.winnerSeat !== undefined) {
+          const winner = seats[ev.winnerSeat]?.displayName ?? 'Player';
+          const how =
+            ev.winMethod === 'self_draw'
+              ? 'Self-Draw'
+              : ev.winMethod === 'bao'
+              ? 'Pay-All'
+              : `off ${seats[ev.shooterSeat ?? 0]?.displayName ?? 'discard'}`;
+          desc = `R${ev.roundNumber} (${w.label}): ${winner} - ${
+            ev.primaryHandName ?? 'Win'
+          } (${ev.effectiveScore ?? 0} ${unit}, ${how}, +${
+            ev.deltas[ev.winnerSeat]
+          })`;
+        } else if (ev.type === 'instant' && ev.receiverSeat !== undefined && ev.instantKind) {
+          const receiver = seats[ev.receiverSeat]?.displayName ?? 'Player';
+          const meta = INSTANT_KIND_META[ev.instantKind];
+          desc = `R${ev.roundNumber} (${w.label}): ${receiver} - ${meta.label} (+${
+            ev.deltas[ev.receiverSeat]
+          })`;
+        }
+        builder.drawText(truncateText(desc, 92), MARGIN_X + 6, builder.y - 10, {
+          font: 'F1',
+          size: 8.5,
+          color: COLORS.slate800,
+        });
+        builder.y -= 16;
+      });
+    }
+
+    const exportedStamp = `${exportedAt.getFullYear()}-${String(
+      exportedAt.getMonth() + 1
+    ).padStart(2, '0')}-${String(exportedAt.getDate()).padStart(2, '0')} ${String(
+      exportedAt.getHours()
+    ).padStart(2, '0')}:${String(exportedAt.getMinutes()).padStart(2, '0')}`;
+
+    return builder.finalize(
+      `MatchUp by Tennis Weekend  \u00b7  Exported ${exportedStamp}`
+    );
+  }
 
   // Final Standings Section(s)
   const formatsPresent: MatchFormat[] = [];
@@ -1567,6 +1777,14 @@ export async function loadMeetCourtSightAnalyticsMap(
 export async function exportMeetScorePdfWithAnalytics(
   params: Omit<BuildMeetPdfParams, 'analyticsByMatchId'>
 ): Promise<string> {
+  if (params.meet.sport === 'mahjong') {
+    const mahjongEvents =
+      params.mahjongEvents ?? (await getMahjongEvents(params.meet.id).catch(() => []));
+    return downloadMeetScorePdf({
+      ...params,
+      mahjongEvents,
+    });
+  }
   const analyticsByMatchId = await loadMeetCourtSightAnalyticsMap(
     params.matches
   );

@@ -29,7 +29,7 @@ export interface SportMeta {
   checkboxClass: string;
 }
 
-export const SPORTS: Sport[] = ['tennis', 'table_tennis', 'padel'];
+export const SPORTS: Sport[] = ['tennis', 'table_tennis', 'padel', 'mahjong'];
 
 export function getDefaultPreferredSport(
   preferredSports?: readonly Sport[]
@@ -91,6 +91,23 @@ export const SPORT_META: Record<Sport, SportMeta> = {
       'bg-cyan-50 text-cyan-800 dark:bg-cyan-950/70 dark:text-cyan-300',
     activeOptionClass: 'border-cyan-700 bg-cyan-700 text-white',
     checkboxClass: 'text-cyan-700',
+  },
+  mahjong: {
+    id: 'mahjong',
+    label: 'Mahjong',
+    shortLabel: 'Mahjong',
+    venueUnit: 'Table',
+    venueUnitPlural: 'Tables',
+    badgeClass:
+      'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-800/80',
+    activePillClass: 'bg-emerald-700 text-white border-emerald-700',
+    dotClass: 'bg-emerald-500',
+    borderAccentClass: 'border-l-emerald-600',
+    softSurfaceClass: 'bg-emerald-50/70 dark:bg-emerald-950/40',
+    softBadgeClass:
+      'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300',
+    activeOptionClass: 'border-emerald-700 bg-emerald-700 text-white',
+    checkboxClass: 'text-emerald-700',
   },
 };
 
@@ -257,6 +274,32 @@ export const SCORING_PRESETS: Record<ScoringPresetId, ScoringPreset> = {
     allowDraw: false,
     estimatedMinutes: 45,
   },
+  mj_singapore: {
+    id: 'mj_singapore',
+    sport: 'mahjong',
+    label: 'Singapore Mahjong (Tai)',
+    description: '2^Tai scoring · Half-shooter (2×/1×/1×), self-draw 2× each, animals & flowers',
+    mode: 'total',
+    maxSets: 1,
+    setsToWin: 1,
+    defaultTarget: 5,
+    unitLabel: 'Tai',
+    allowDraw: true,
+    estimatedMinutes: 90,
+  },
+  mj_hongkong: {
+    id: 'mj_hongkong',
+    sport: 'mahjong',
+    label: 'Hong Kong Mahjong (Fan)',
+    description: 'HK Fan scoring · Full-shooter (全銃) or Half-shooter (半銃), Half/Full-spicy',
+    mode: 'total',
+    maxSets: 1,
+    setsToWin: 1,
+    defaultTarget: 8,
+    unitLabel: 'Fan',
+    allowDraw: true,
+    estimatedMinutes: 90,
+  },
 };
 
 const LEGACY_SCORING_PRESETS: Record<string, ScoringPreset> = {
@@ -338,6 +381,8 @@ export function getDefaultPresetForSport(sport: Sport): ScoringPresetId {
       return 'ten_set_6';
     case 'padel':
       return 'pad_set_6';
+    case 'mahjong':
+      return 'mj_singapore';
   }
 }
 

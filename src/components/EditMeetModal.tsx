@@ -2,9 +2,15 @@ import { useDialogA11y } from '../hooks/useDialogA11y';
 import { useMemo, useState, type SubmitEvent } from 'react';
 import { Calendar, Clock, Save, X } from 'lucide-react';
 import { CourtBookingsField } from './CourtBookingsField';
+import { MahjongConfigFields } from './mahjong/MahjongConfigFields';
 import { MaxPlayersSlider } from './MaxPlayersSlider';
 import { RegisteredUserPicker } from './RegisteredUserPicker';
 import { VenueField } from './VenueField';
+import {
+  getDefaultMahjongConfig,
+  getVariantFromPresetId,
+  resolveMeetMahjongConfig,
+} from '../lib/mahjong';
 import {
   addParticipantsToMeet,
   updateMeet,
@@ -25,6 +31,7 @@ import {
 import { findVenueByName, usesVenueDropdown } from '../lib/venues';
 import type {
   CourtBooking,
+  MahjongConfig,
   Meet,
   ScoringPresetId,
   Sport,
@@ -61,6 +68,9 @@ export function EditMeetModal({
   const [padelTargetPoints, setPadelTargetPoints] = useState<number>(
     meet.padelTargetPoints ?? 24
   );
+  const [mahjongConfig, setMahjongConfig] = useState<MahjongConfig>(() =>
+    resolveMeetMahjongConfig(meet.scoringPresetId, meet.mahjongConfig)
+  );
   const [date, setDate] = useState(meet.date);
   const [startHour, setStartHour] = useState<number>(meet.startHour);
   const [durationHours, setDurationHours] = useState<1 | 2 | 3 | 4>(
@@ -96,9 +106,30 @@ export function EditMeetModal({
   function handleSportChange(nextSport: Sport) {
     if (sportLocked) return;
     setSport(nextSport);
-    setScoringPresetId(getDefaultPresetForSport(nextSport));
+    const nextPreset = getDefaultPresetForSport(nextSport);
+    setScoringPresetId(nextPreset);
+    if (nextSport === 'mahjong') {
+      setMahjongConfig(getDefaultMahjongConfig(getVariantFromPresetId(nextPreset)));
+    }
     if (usesVenueDropdown(nextSport) && !findVenueByName(nextSport, clubName)) {
       setClubName('');
+    }
+  }
+
+  function handlePresetChange(nextPreset: ScoringPresetId) {
+    setScoringPresetId(nextPreset);
+    if (sport === 'mahjong') {
+      const nextVariant = getVariantFromPresetId(nextPreset);
+      if (mahjongConfig.variant !== nextVariant) {
+        const defaults = getDefaultMahjongConfig(nextVariant);
+        setMahjongConfig({
+          ...defaults,
+          startingScore: mahjongConfig.startingScore,
+          pointMultiplier: mahjongConfig.pointMultiplier,
+          drawRule: mahjongConfig.drawRule,
+          minScore: mahjongConfig.minScore === 0 ? 0 : defaults.minScore,
+        });
+      }
     }
   }
 
@@ -128,6 +159,7 @@ export function EditMeetModal({
           padelGoldenPoint,
           padelTiebreak,
           padelTargetPoints,
+          ...(sport === 'mahjong' ? { mahjongConfig } : {}),
           date,
           startHour,
           durationHours,
@@ -195,7 +227,7 @@ export function EditMeetModal({
                 </span>
               )}
             </div>
-            <div className="mt-2 grid grid-cols-3 gap-2">
+            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
               {SPORTS.map((s) => {
                 const meta = SPORT_META[s];
                 const active = sport === s;
@@ -358,7 +390,7 @@ export function EditMeetModal({
                   <button
                     key={p.id}
                     type="button"
-                    onClick={() => setScoringPresetId(p.id)}
+                    onClick={() => handlePresetChange(p.id)}
                     className={`w-full rounded-xl border p-2.5 text-left transition ${
                       selected
                         ? 'border-emerald-500 bg-emerald-50/80 ring-1 ring-emerald-500 dark:bg-emerald-950/50'
@@ -423,6 +455,13 @@ export function EditMeetModal({
                   </div>
                 )}
               </div>
+            )}
+            {sport === 'mahjong' && (
+              <MahjongConfigFields
+                config={mahjongConfig}
+                onChange={setMahjongConfig}
+                disabled={saving}
+              />
             )}
           </div>
 

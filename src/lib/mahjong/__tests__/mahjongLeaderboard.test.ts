@@ -1,0 +1,241 @@
+import { describe, expect, it } from 'vitest';
+import {
+  computeMahjongLeaderboard,
+  getAvailableMahjongSeasonYears,
+} from '../index';
+import type { GuestLinkTarget, Meet } from '../../../types';
+
+function makeMahjongMeet(overrides: Partial<Meet>): Meet {
+  return {
+    id: 'm1',
+    title: 'Friday SG Mahjong',
+    clubName: 'Home',
+    sport: 'mahjong',
+    scoringPresetId: 'mj_singapore',
+    date: '2026-06-15',
+    startHour: 20,
+    durationHours: 3,
+    startsAtMs: Date.parse('2026-06-15T13:00:00Z'),
+    maxPlayers: 4,
+    hostId: 'u1',
+    hostName: 'Alice',
+    status: 'completed',
+    participants: [],
+    participantUids: [],
+    createdAt: Date.parse('2026-06-15T12:00:00Z'),
+    updatedAt: Date.parse('2026-06-15T16:00:00Z'),
+    mahjongSummary: {
+      variant: 'singapore',
+      totalHands: 8,
+      totalWins: 7,
+      totalDraws: 1,
+      totalInstants: 2,
+      currentRound: 9,
+      currentTableWind: 'south',
+      currentDealerSeat: 1,
+      dealerStreak: 0,
+      updatedAt: Date.parse('2026-06-15T16:00:00Z'),
+      players: [
+        {
+          seatIndex: 0,
+          playerId: 'u1',
+          displayName: 'Alice',
+          isGuestWalkIn: false,
+          netPoints: 120,
+          handsWon: 3,
+          selfDraws: 2,
+          discardWins: 1,
+          baoWins: 0,
+          dealIns: 1,
+          kongs: 1,
+          instantPoints: 6,
+          highestHandScore: 5,
+          highestHandName: 'Full Flush',
+        },
+        {
+          seatIndex: 1,
+          playerId: 'guest_bob',
+          displayName: 'Bob',
+          isGuestWalkIn: true,
+          netPoints: -40,
+          handsWon: 2,
+          selfDraws: 0,
+          discardWins: 2,
+          baoWins: 0,
+          dealIns: 2,
+          kongs: 0,
+          instantPoints: -2,
+          highestHandScore: 3,
+          highestHandName: 'All Pong',
+        },
+        {
+          seatIndex: 2,
+          playerId: 'u3',
+          displayName: 'Carol',
+          isGuestWalkIn: false,
+          netPoints: -20,
+          handsWon: 1,
+          selfDraws: 1,
+          discardWins: 0,
+          baoWins: 0,
+          dealIns: 1,
+          kongs: 0,
+          instantPoints: -2,
+          highestHandScore: 2,
+          highestHandName: 'All Chow',
+        },
+        {
+          seatIndex: 3,
+          playerId: 'u4',
+          displayName: 'Dave',
+          isGuestWalkIn: false,
+          netPoints: -60,
+          handsWon: 1,
+          selfDraws: 0,
+          discardWins: 1,
+          baoWins: 0,
+          dealIns: 2,
+          kongs: 0,
+          instantPoints: -2,
+          highestHandScore: 2,
+          highestHandName: 'All Pong',
+        },
+      ],
+    },
+    ...overrides,
+  };
+}
+
+describe('Mahjong Season Leaderboard', () => {
+  const sgCompleted = makeMahjongMeet({ id: 'm-sg-2026', date: '2026-06-15', status: 'completed' });
+  const hkLive = makeMahjongMeet({
+    id: 'm-hk-2026',
+    title: 'Sunday HK Mahjong',
+    scoringPresetId: 'mj_hongkong',
+    date: '2026-07-01',
+    status: 'live',
+    mahjongSummary: {
+      variant: 'hongkong',
+      totalHands: 4,
+      totalWins: 4,
+      totalDraws: 0,
+      totalInstants: 0,
+      currentRound: 5,
+      currentTableWind: 'south',
+      currentDealerSeat: 0,
+      dealerStreak: 0,
+      updatedAt: Date.parse('2026-07-01T16:00:00Z'),
+      players: [
+        {
+          seatIndex: 0,
+          playerId: 'u2',
+          displayName: 'Bob Registered',
+          isGuestWalkIn: false,
+          netPoints: 96,
+          handsWon: 2,
+          selfDraws: 1,
+          discardWins: 1,
+          baoWins: 0,
+          dealIns: 0,
+          kongs: 0,
+          instantPoints: 0,
+          highestHandScore: 6,
+          highestHandName: 'Full Flush',
+        },
+        {
+          seatIndex: 1,
+          playerId: 'u1',
+          displayName: 'Alice',
+          isGuestWalkIn: false,
+          netPoints: -32,
+          handsWon: 1,
+          selfDraws: 0,
+          discardWins: 1,
+          baoWins: 0,
+          dealIns: 1,
+          kongs: 0,
+          instantPoints: 0,
+          highestHandScore: 3,
+          highestHandName: 'All Pong',
+        },
+        {
+          seatIndex: 2,
+          playerId: 'u3',
+          displayName: 'Carol',
+          isGuestWalkIn: false,
+          netPoints: -32,
+          handsWon: 1,
+          selfDraws: 0,
+          discardWins: 1,
+          baoWins: 0,
+          dealIns: 1,
+          kongs: 0,
+          instantPoints: 0,
+          highestHandScore: 3,
+          highestHandName: 'Half Flush',
+        },
+        {
+          seatIndex: 3,
+          playerId: 'u4',
+          displayName: 'Dave',
+          isGuestWalkIn: false,
+          netPoints: -32,
+          handsWon: 0,
+          selfDraws: 0,
+          discardWins: 0,
+          baoWins: 0,
+          dealIns: 1,
+          kongs: 0,
+          instantPoints: 0,
+          highestHandScore: 0,
+          highestHandName: null,
+        },
+      ],
+    },
+  });
+
+  it('defaults to completed meets only and ranks by Net Points zero-sum', () => {
+    const res = computeMahjongLeaderboard([sgCompleted, hkLive], {
+      seasonYear: 2026,
+    });
+    expect(res.totalSessions).toBe(1);
+    expect(res.isZeroSumValid).toBe(true);
+    expect(res.rows[0].displayName).toBe('Alice');
+    expect(res.rows[0].netPoints).toBe(120);
+    expect(res.rows[0].firstPlaces).toBe(1);
+  });
+
+  it('includes live meets when includeLive=true, merges linked guests, and filters SG/HK', () => {
+    const guestLinks = new Map<string, GuestLinkTarget>([
+      ['guest_bob', { userId: 'u2', displayName: 'Bob Registered' }],
+    ]);
+
+    const allRes = computeMahjongLeaderboard([sgCompleted, hkLive], {
+      seasonYear: 2026,
+      includeLive: true,
+      guestLinks,
+    });
+    expect(allRes.totalSessions).toBe(2);
+    expect(allRes.isZeroSumValid).toBe(true);
+    // Alice: 120 - 32 = +88, Bob merged: -40 + 96 = +56
+    expect(allRes.rows[0].playerId).toBe('u1');
+    expect(allRes.rows[0].netPoints).toBe(88);
+    expect(allRes.rows[1].playerId).toBe('u2');
+    expect(allRes.rows[1].netPoints).toBe(56);
+    expect(allRes.rows[1].gamesPlayed).toBe(2);
+    expect(allRes.rows[1].bestHandScore).toBe(6);
+
+    const hkOnly = computeMahjongLeaderboard([sgCompleted, hkLive], {
+      variantFilter: 'hongkong',
+      includeLive: true,
+    });
+    expect(hkOnly.totalSessions).toBe(1);
+    expect(hkOnly.rows[0].displayName).toBe('Bob Registered');
+  });
+
+  it('extracts available Mahjong season years', () => {
+    expect(getAvailableMahjongSeasonYears([sgCompleted, hkLive], false)).toEqual([2026]);
+    expect(getAvailableMahjongSeasonYears([hkLive], false)).toEqual([]);
+    expect(getAvailableMahjongSeasonYears([hkLive], true)).toEqual([2026]);
+  });
+});

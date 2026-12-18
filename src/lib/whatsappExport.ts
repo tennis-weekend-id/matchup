@@ -1,5 +1,12 @@
 import { resolveLeaderboardIdentity } from './guestIdentity';
 import { computeLeaderboard } from './leaderboard';
+import {
+  INSTANT_KIND_META,
+  WIND_BY_ID,
+  computeMahjongMeetSummary,
+  getScoreUnitLabel,
+  resolveMeetMahjongConfig,
+} from './mahjong';
 import { splitRoster } from './meetService';
 import {
   SPORT_META,
@@ -8,7 +15,13 @@ import {
   getCourtDisplayLabel,
   getScoringPreset,
 } from './sports';
-import type { GuestLinkTarget, LeaderboardRow, Match, Meet } from '../types';
+import type {
+  GuestLinkTarget,
+  LeaderboardRow,
+  MahjongEvent,
+  Match,
+  Meet,
+} from '../types';
 
 /**
  * Formats a meet's details, booked courts, joined roster, and waitlist into
@@ -89,9 +102,77 @@ export function formatMeetWhatsAppResults(
     guestNames?: ReadonlyMap<string, string>;
     userNames?: ReadonlyMap<string, string>;
     standings?: LeaderboardRow[];
+    mahjongEvents?: readonly MahjongEvent[];
   }
 ): string {
   const sportMeta = SPORT_META[meet.sport];
+
+  if (meet.sport === 'mahjong') {
+    const cfg = resolveMeetMahjongConfig(
+      meet.scoringPresetId,
+      meet.mahjongConfig
+    );
+    const unit = getScoreUnitLabel(cfg.variant);
+    const events = (options?.mahjongEvents ?? []).filter((e) => !e.voided);
+    const summary =
+      meet.mahjongSeats && meet.mahjongSeats.length === 4 && options?.mahjongEvents
+        ? computeMahjongMeetSummary(meet.mahjongSeats, options.mahjongEvents, cfg)
+        : meet.mahjongSummary;
+
+    const lines: string[] = [
+      `*${meet.title} — Mahjong Results*`,
+      `${cfg.variant === 'hongkong' ? 'Hong Kong (Fan)' : 'Singapore (Tai)'} · ${meet.date} · ${meet.clubName}`,
+    ];
+
+    if (summary && summary.players.length > 0) {
+      const ranked = [...summary.players].sort(
+        (a, b) => b.netPoints - a.netPoints || b.handsWon - a.handsWon
+      );
+      lines.push('');
+      lines.push(`*Standings (${summary.totalHands} hands):*`);
+      ranked.forEach((p, idx) => {
+        const netStr = p.netPoints > 0 ? `+${p.netPoints}` : String(p.netPoints);
+        const bestStr =
+          p.highestHandScore > 0 ? `, best ${p.highestHandScore} ${unit}` : '';
+        lines.push(
+          `${idx + 1}. ${p.displayName} — *${netStr}* (${p.handsWon}W, ${p.selfDraws} Zimo${bestStr})`
+        );
+      });
+    }
+
+    if (events.length > 0 && meet.mahjongSeats && meet.mahjongSeats.length === 4) {
+      const seats = [...meet.mahjongSeats].sort((a, b) => a.seatIndex - b.seatIndex);
+      lines.push('');
+      lines.push(`*Round Log (${events.length}):*`);
+      events.forEach((ev) => {
+        const w = WIND_BY_ID[ev.tableWind];
+        if (ev.type === 'win' && ev.winnerSeat !== undefined) {
+          const winner = seats[ev.winnerSeat]?.displayName ?? 'Player';
+          const gain = ev.deltas[ev.winnerSeat];
+          const how =
+            ev.winMethod === 'self_draw'
+              ? 'Self-Draw'
+              : ev.winMethod === 'bao'
+              ? 'Pay-All'
+              : `off ${seats[ev.shooterSeat ?? 0]?.displayName ?? 'discard'}`;
+          lines.push(
+            `• R${ev.roundNumber} ${w.label}: ${winner} — ${ev.primaryHandName ?? 'Win'} (${ev.effectiveScore ?? 0} ${unit}, ${how}, +${gain})`
+          );
+        } else if (ev.type === 'instant' && ev.receiverSeat !== undefined && ev.instantKind) {
+          const receiver = seats[ev.receiverSeat]?.displayName ?? 'Player';
+          const meta = INSTANT_KIND_META[ev.instantKind];
+          lines.push(
+            `• R${ev.roundNumber} ${w.label}: ${receiver} — ${meta.label} (+${ev.deltas[ev.receiverSeat]})`
+          );
+        } else if (ev.type === 'draw') {
+          lines.push(`• R${ev.roundNumber} ${w.label}: Draw round`);
+        }
+      });
+    }
+
+    return lines.join('\n');
+  }
+
   const completed = matches
     .filter((m) => m.status === 'completed' && m.score)
     .sort((a, b) => a.round - b.round || a.court - b.court);
