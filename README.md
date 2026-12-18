@@ -23,7 +23,7 @@ A mobile-first Progressive Web App (PWA) for organizing racket sports meets — 
 ## Local Setup
 
 ### Prerequisites
-- **Node.js `22+`** and npm
+- **Node.js `24+`** and npm
 - **Git `2.42+`** (this repository uses Git **SHA-256** object format: `extensions.objectformat = sha256`)
 
 ### Steps

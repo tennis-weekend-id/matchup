@@ -1,8 +1,11 @@
 {
   "name": "matchup",
   "private": true,
-  "version": "1.0.13",
+  "version": "1.0.14",
   "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
