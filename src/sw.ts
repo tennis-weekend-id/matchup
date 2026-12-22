@@ -77,7 +77,7 @@ self.addEventListener('push', (event) => {
   const tag = payload.tag?.trim() || undefined;
   const targetUrl = resolveNotificationUrl(payload.url);
   const iconUrl = new URL('./icons/icon-192.png', self.registration.scope).toString();
-  const badgeUrl = new URL('./icons/favicon.png', self.registration.scope).toString();
+  const badgeUrl = new URL('./icons/notification-badge.png', self.registration.scope).toString();
 
   const notificationOptions: NotificationOptions & { renotify?: boolean } = {
     body,
