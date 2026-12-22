@@ -19,6 +19,10 @@ import {
   formatIsoDateInGmt7,
 } from '../lib/meetStatus';
 import {
+  notifyPushEvent,
+  resolveNotificationRecipientUids,
+} from '../lib/pushService';
+import {
   DEFAULT_TIMEZONE_LABEL,
   DURATION_HOURS,
   SPORTS,
@@ -49,7 +53,7 @@ function computeNextWeekOrTodayIsoDate(sourceDate: string): string {
 
 export function CreateMeetPage() {
   const { user, profile } = useAuth();
-  const { users: registeredUsers } = useAppData();
+  const { users: registeredUsers, guestLinks } = useAppData();
   const navigate = useNavigate();
   const location = useLocation();
   const cloneFrom = (location.state as { cloneFrom?: CloneMeetTemplate } | null)
@@ -201,7 +205,32 @@ export function CreateMeetPage() {
         },
         { uid: user.uid, displayName: profile.displayName }
       );
-      navigate(`/meets/${meetId}`);
+      const initialIds = [
+        ...(autoJoinHost ? [user.uid] : []),
+        ...initialParticipants.map((p) => p.id),
+        ...clonedGuests.map((p) => p.id),
+      ];
+      void notifyPushEvent({
+        type: 'meet_created',
+        hostName: profile.displayName,
+        meet: {
+          meetId,
+          title: title.trim(),
+          clubName: clubName.trim(),
+          sport,
+          date,
+          startHour,
+          durationHours,
+          startsAtMs: buildGmt7StartsAtMs(date, startHour),
+          status: 'upcoming',
+          hostId: user.uid,
+          participantUids: resolveNotificationRecipientUids(
+            [user.uid, ...initialIds],
+            guestLinks
+          ),
+        },
+      });
+      navigate(`/meets/${meetId}`, { state: { justCreated: true } });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create meet.');
       setSubmitting(false);

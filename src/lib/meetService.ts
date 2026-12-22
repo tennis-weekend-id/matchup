@@ -212,6 +212,23 @@ export function splitRoster(meet: Pick<Meet, 'participants' | 'maxPlayers'>): {
   };
 }
 
+/**
+ * Determines which waitlisted participant (if any) will be automatically promoted
+ * into the joined roster when `removedUid` leaves or is removed.
+ */
+export function detectWaitlistPromotion(
+  participants: readonly Participant[],
+  maxPlayers: number,
+  removedUid: string
+): Participant | null {
+  const sorted = [...participants].sort((a, b) => a.joinedAt - b.joinedAt);
+  const removedIdx = sorted.findIndex((p) => p.id === removedUid);
+  if (removedIdx === -1 || removedIdx >= maxPlayers) {
+    return null;
+  }
+  return sorted[maxPlayers] ?? null;
+}
+
 export interface SnapshotMeta {
   fromCache: boolean;
   hasPendingWrites: boolean;
@@ -465,19 +482,25 @@ export async function leaveMeet(
   meetId: string,
   uid: string,
   options?: { stripCoHost?: boolean }
-): Promise<void> {
+): Promise<{ promotedParticipant: Participant | null }> {
   if (!db) throw new Error('Firestore is not configured.');
   const firestore = db;
   const meetRef = doc(firestore, 'meets', meetId);
 
-  await runTransaction(firestore, async (tx) => {
+  return runTransaction(firestore, async (tx) => {
     const snap = await tx.get(meetRef);
     if (!snap.exists()) throw new Error('Meet not found.');
     const meet = snap.data() as Omit<Meet, 'id'>;
     if (meet.status === 'completed') {
       throw new Error('This meet has already been completed.');
     }
-    const updated = (meet.participants ?? []).filter((p) => p.id !== uid);
+    const existing = meet.participants ?? [];
+    const promotedParticipant = detectWaitlistPromotion(
+      existing,
+      meet.maxPlayers,
+      uid
+    );
+    const updated = existing.filter((p) => p.id !== uid);
     const updateData: Record<string, unknown> = {
       participants: updated,
       participantUids: updated.map((p) => p.id),
@@ -492,6 +515,7 @@ export async function leaveMeet(
     }
 
     tx.update(meetRef, updateData);
+    return { promotedParticipant };
   });
 }
 
@@ -638,8 +662,8 @@ export async function removeParticipant(
   meetId: string,
   participantId: string,
   options?: { stripCoHost?: boolean }
-): Promise<void> {
-  await leaveMeet(meetId, participantId, options);
+): Promise<{ promotedParticipant: Participant | null }> {
+  return leaveMeet(meetId, participantId, options);
 }
 
 export async function toggleParticipantFlag(

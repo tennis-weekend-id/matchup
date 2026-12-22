@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { ActionMenu, type ActionMenuItem } from '../ActionMenu';
+import { AddToCalendarButton } from '../AddToCalendarModal';
+import { MeetShareMenu } from '../MeetShareMenu';
 import { SportBadge } from '../SportBadge';
 import {
   getScoreUnitLabel,
@@ -160,6 +162,7 @@ export function MeetHeaderCard({
               <option value="completed">Completed</option>
             </select>
           )}
+          <MeetShareMenu meet={meet} />
           <ActionMenu items={menuItems} ariaLabel="Meet actions" />
         </div>
       </div>
@@ -239,15 +242,20 @@ export function MeetHeaderCard({
             <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-slate-500" />
             <span>{meet.clubName}</span>
           </div>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="inline-flex items-center gap-1.5">
-              <Calendar className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
-              {meet.date}
-            </span>
-            <span className="text-slate-300 dark:text-slate-600">·</span>
-            <span className="font-semibold text-slate-800 dark:text-slate-200">
-              {formatTimeRange(meet.startHour, meet.durationHours)}
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="inline-flex items-center gap-1.5">
+                <Calendar className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
+                {meet.date}
+              </span>
+              <span className="text-slate-300 dark:text-slate-600">·</span>
+              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                {formatTimeRange(meet.startHour, meet.durationHours)}
+              </span>
+            </div>
+            {effectiveStatus !== 'completed' && (
+              <AddToCalendarButton meet={meet} variant="compact" />
+            )}
           </div>
           {meet.courtBookings && meet.courtBookings.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5 pt-1">

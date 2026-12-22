@@ -23,6 +23,7 @@ import {
   refreshMeetsFromServer,
   subscribeMeets,
 } from '../lib/meetService';
+import { syncAppBadge } from '../lib/pushService';
 import { setSyncRefreshHandler, setSyncStatus } from '../lib/syncStatus';
 import {
   getEffectiveMeetStatus,
@@ -211,6 +212,10 @@ export function ChatReadsProvider({ children }: { children: ReactNode }) {
       unreadHistoryCount: historyCount,
     };
   }, [meets, user, chatReads, nowMs, linkedGuestIds]);
+
+  useEffect(() => {
+    syncAppBadge(unreadActiveCount + unreadHistoryCount);
+  }, [unreadActiveCount, unreadHistoryCount]);
 
   return (
     <ChatReadsContext

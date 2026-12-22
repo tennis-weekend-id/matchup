@@ -16,6 +16,12 @@ import {
   updateMeet,
   type ParticipantInput,
 } from '../lib/meetService';
+import { buildGmt7StartsAtMs } from '../lib/meetStatus';
+import {
+  notifyPushEvent,
+  resolveNotificationRecipientUids,
+} from '../lib/pushService';
+import { useAppData } from '../contexts/AppDataContext';
 import {
   DEFAULT_TIMEZONE_LABEL,
   DURATION_HOURS,
@@ -83,6 +89,7 @@ export function EditMeetModal({
   const [playersToAdd, setPlayersToAdd] = useState<ParticipantInput[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { guestLinks } = useAppData();
   const { ref: dialogRef, dialogProps } = useDialogA11y(onClose, { disableClose: saving });
 
 
@@ -174,6 +181,56 @@ export function EditMeetModal({
         const res = await addParticipantsToMeet(meet.id, playersToAdd);
         addedCount = res.addedCount;
       }
+
+      const scheduleChanged =
+        date !== meet.date ||
+        startHour !== meet.startHour ||
+        durationHours !== meet.durationHours;
+      const venueChanged = clubName.trim() !== meet.clubName.trim();
+      const courtsChanged =
+        JSON.stringify(courtBookings) !==
+        JSON.stringify(meet.courtBookings ?? []);
+      const shouldNotify = scheduleChanged || venueChanged || courtsChanged;
+
+      const changeParts: string[] = [];
+      if (scheduleChanged) {
+        changeParts.push(`${date} · ${formatTimeRange(startHour, durationHours)}`);
+      }
+      if (venueChanged) {
+        changeParts.push(clubName.trim());
+      }
+      if (courtsChanged && !scheduleChanged) {
+        changeParts.push('court bookings updated');
+      }
+
+      const allParticipantIds = [
+        meet.hostId,
+        ...(meet.coHostIds ?? []),
+        ...(meet.participants ?? []).map((p) => p.id),
+        ...playersToAdd.map((p) => p.id),
+      ];
+
+      void notifyPushEvent({
+        type: 'meet_updated',
+        notifyParticipants: shouldNotify,
+        changeSummary: changeParts.join(' · ') || undefined,
+        meet: {
+          meetId: meet.id,
+          title: title.trim(),
+          clubName: clubName.trim(),
+          sport,
+          date,
+          startHour,
+          durationHours,
+          startsAtMs: buildGmt7StartsAtMs(date, startHour),
+          status: meet.status,
+          hostId: meet.hostId,
+          participantUids: resolveNotificationRecipientUids(
+            allParticipantIds,
+            guestLinks
+          ),
+        },
+      });
 
       onSaved?.(
         addedCount > 0

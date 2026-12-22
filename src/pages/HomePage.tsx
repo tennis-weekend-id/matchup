@@ -7,11 +7,16 @@ import {
   Users,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import {
+  AddToCalendarButton,
+  AddToCalendarModal,
+} from '../components/AddToCalendarModal';
 import { MeetShareMenu } from '../components/MeetShareMenu';
 import { useToast } from '../contexts/ToastContext';
 import { BrandLogo } from '../components/BrandLogo';
 import { InstallBanner } from '../components/InstallBanner';
 import { MeetSearchAndDateFilter } from '../components/MeetSearchAndDateFilter';
+import { NotificationPromptBanner } from '../components/NotificationPromptBanner';
 import { SportBadge } from '../components/SportBadge';
 import { useAppData } from '../contexts/AppDataContext';
 import { useAuth } from '../contexts/AuthContext';
@@ -26,6 +31,11 @@ import {
 } from '../lib/meetStatus';
 import { isMeetRosterLocked } from '../lib/permissions';
 import {
+  buildPushMeetSnapshot,
+  notifyPushEvent,
+  resolveNotificationRecipientUids,
+} from '../lib/pushService';
+import {
   SPORT_META,
   formatCompactTimeRange,
   formatTimeRange,
@@ -36,7 +46,7 @@ import type { Meet, Sport } from '../types';
 export function HomePage() {
   const { user, profile } = useAuth();
   const toast = useToast();
-  const { guests } = useAppData();
+  const { guests, guestLinks } = useAppData();
   const { meets, meetsLoading, meetsError, isMeetUnread } = useChatReads();
   const [actionError, setActionError] = useState<string | null>(null);
   const [joinedOnly, setJoinedOnly] = useState(false);
@@ -45,6 +55,7 @@ export function HomePage() {
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [busyMeetId, setBusyMeetId] = useState<string | null>(null);
+  const [calendarModalMeet, setCalendarModalMeet] = useState<Meet | null>(null);
   const nowMs = useCurrentTimeMs(meets);
 
   const linkedGuestIds = useMemo(() => {
@@ -121,7 +132,40 @@ export function HomePage() {
     try {
       const isIn = meet.participants.some((p) => p.id === user.uid);
       if (isIn) {
-        await leaveMeet(meet.id, user.uid);
+        const { promotedParticipant } = await leaveMeet(meet.id, user.uid);
+        const remainingParticipants = meet.participants.filter(
+          (p) => p.id !== user.uid
+        );
+        const snapshot = buildPushMeetSnapshot(
+          {
+            ...meet,
+            participants: remainingParticipants,
+            participantUids: remainingParticipants.map((p) => p.id),
+          },
+          guestLinks
+        );
+        const promotedUid = promotedParticipant
+          ? resolveNotificationRecipientUids(
+              [promotedParticipant.id],
+              guestLinks
+            )[0]
+          : undefined;
+        if (promotedParticipant && promotedUid) {
+          void notifyPushEvent({
+            type: 'waitlist_promoted',
+            meet: snapshot,
+            promotedUid,
+            promotedName: promotedParticipant.displayName,
+          });
+        } else {
+          void notifyPushEvent({
+            type: 'roster_changed',
+            meet: snapshot,
+            action: 'left',
+            playerName: profile.displayName,
+            recipientUids: [],
+          });
+        }
         toast.info(`Left "${meet.title}"`, {
           actionLabel: 'Undo',
           onAction: () => {
@@ -134,11 +178,50 @@ export function HomePage() {
           },
         });
       } else {
-        await joinMeet(meet.id, {
+        const outcome = await joinMeet(meet.id, {
           uid: user.uid,
           displayName: profile.displayName,
         });
-        toast.success(`Joined "${meet.title}"`);
+        if (outcome === 'joined' || outcome === 'waitlist') {
+          const nextParticipants = [
+            ...meet.participants,
+            {
+              id: user.uid,
+              displayName: profile.displayName,
+              isGuestWalkIn: false,
+              joinedAt: Date.now(),
+            },
+          ];
+          const snapshot = buildPushMeetSnapshot(
+            {
+              ...meet,
+              participants: nextParticipants,
+              participantUids: nextParticipants.map((p) => p.id),
+            },
+            guestLinks
+          );
+          const managerUids = resolveNotificationRecipientUids(
+            [meet.hostId, ...(meet.coHostIds ?? [])],
+            guestLinks,
+            user.uid
+          );
+          void notifyPushEvent({
+            type: 'roster_changed',
+            meet: snapshot,
+            action: outcome,
+            playerName: profile.displayName,
+            recipientUids: managerUids,
+          });
+        }
+        if (outcome === 'waitlist') {
+          toast.info(`Joined waitlist for "${meet.title}"`);
+        } else {
+          toast.success(`Joined "${meet.title}"`, {
+            actionLabel: 'Add to Calendar',
+            durationMs: 6000,
+            onAction: () => setCalendarModalMeet(meet),
+          });
+        }
       }
     } catch (err) {
       setActionError(
@@ -183,23 +266,30 @@ export function HomePage() {
       {/* PWA Install Instructions Banner at Top of Home Screen */}
       <InstallBanner />
 
+      {/* Subtle Push Notification Opt-in Banner (when installed / supported) */}
+      <NotificationPromptBanner />
+
       {nextMeet && !hasActiveFilters && (
-        <Link
-          to={`/meets/${nextMeet.id}`}
-          className="block rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 dark:border-emerald-800/70 dark:bg-emerald-950/50"
-        >
-          <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-            {getEffectiveMeetStatus(nextMeet, nowMs) === 'live'
-              ? 'Happening now'
-              : 'Your next meet'}
-          </p>
-          <p className="mt-0.5 truncate text-sm font-extrabold text-slate-900 dark:text-slate-100">
-            {nextMeet.title}
-          </p>
-          <p className="truncate text-xs text-slate-600 dark:text-slate-400">
-            {nextMeet.date} · {formatTimeRange(nextMeet.startHour, nextMeet.durationHours)} · {nextMeet.clubName}
-          </p>
-        </Link>
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 dark:border-emerald-800/70 dark:bg-emerald-950/50">
+          <Link to={`/meets/${nextMeet.id}`} className="min-w-0 flex-1">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+              {getEffectiveMeetStatus(nextMeet, nowMs) === 'live'
+                ? 'Happening now'
+                : 'Your next meet'}
+            </p>
+            <p className="mt-0.5 truncate text-sm font-extrabold text-slate-900 dark:text-slate-100">
+              {nextMeet.title}
+            </p>
+            <p className="truncate text-xs text-slate-600 dark:text-slate-400">
+              {nextMeet.date} · {formatTimeRange(nextMeet.startHour, nextMeet.durationHours)} · {nextMeet.clubName}
+            </p>
+          </Link>
+          <AddToCalendarButton
+            meet={nextMeet}
+            variant="compact"
+            className="shrink-0"
+          />
+        </div>
       )}
 
       {/* Unified Search, Sport, Joined & Date Range Filter */}
@@ -488,6 +578,13 @@ export function HomePage() {
             );
           })}
         </div>
+      )}
+
+      {calendarModalMeet && (
+        <AddToCalendarModal
+          meet={calendarModalMeet}
+          onClose={() => setCalendarModalMeet(null)}
+        />
       )}
     </div>
   );

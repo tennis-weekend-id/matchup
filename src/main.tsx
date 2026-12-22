@@ -11,6 +11,15 @@ const updateSW = registerSW({
 });
 setPwaUpdater(updateSW);
 
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('message', (event) => {
+    const data = event.data as { type?: string; hash?: string } | null;
+    if (data?.type === 'MATCHUP_NAVIGATE' && typeof data.hash === 'string') {
+      window.location.hash = data.hash;
+    }
+  });
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />

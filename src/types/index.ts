@@ -744,3 +744,83 @@ export interface CloneMeetTemplate {
     isGuestWalkIn: boolean;
   }>;
 }
+
+export interface NotificationPreferences {
+  meetReminders: boolean;
+  chatMessages: boolean;
+  rosterAndMeetChanges: boolean;
+  matchUpdates: boolean;
+  newMeets: boolean;
+}
+
+export interface PushMeetScheduleSnapshot {
+  meetId: string;
+  title: string;
+  clubName: string;
+  sport: Sport;
+  date: string;
+  startHour: number;
+  durationHours: 1 | 2 | 3 | 4;
+  startsAtMs: number;
+  status: MeetStatus;
+  hostId: string;
+  participantUids: string[];
+}
+
+export type PushEventPayload =
+  | {
+      type: 'meet_created';
+      meet: PushMeetScheduleSnapshot;
+      hostName: string;
+    }
+  | {
+      type: 'meet_updated';
+      meet: PushMeetScheduleSnapshot;
+      notifyParticipants: boolean;
+      changeSummary?: string;
+    }
+  | {
+      type: 'meet_cancelled';
+      meetId: string;
+      title: string;
+      recipientUids: string[];
+    }
+  | {
+      type: 'roster_changed';
+      meet: PushMeetScheduleSnapshot;
+      action: 'joined' | 'waitlist' | 'left';
+      playerName: string;
+      recipientUids: string[];
+    }
+  | {
+      type: 'waitlist_promoted';
+      meet: PushMeetScheduleSnapshot;
+      promotedUid: string;
+      promotedName: string;
+    }
+  | {
+      type: 'chat_message';
+      meetId: string;
+      meetTitle: string;
+      senderName: string;
+      preview: string;
+      recipientUids: string[];
+    }
+  | {
+      type: 'match_started';
+      meetId: string;
+      meetTitle: string;
+      courtLabel: string;
+      matchSummary: string;
+      recipientUids: string[];
+    }
+  | {
+      type: 'match_completed';
+      meetId: string;
+      meetTitle: string;
+      matchSummary: string;
+      scoreSummary: string;
+      recipientUids: string[];
+      nextUpMatchSummary?: string;
+      nextUpRecipientUids?: string[];
+    };

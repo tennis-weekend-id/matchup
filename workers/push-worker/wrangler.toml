@@ -1,0 +1,19 @@
+name = "matchup-push"
+main = "src/index.ts"
+compatibility_date = "2025-05-01"
+
+[vars]
+# Replace with your Firebase project ID (public, non-secret)
+FIREBASE_PROJECT_ID = "your-firebase-project-id"
+# Comma-separated allowed frontend origins
+ALLOWED_ORIGINS = "https://tennis-weekend-id.github.io,http://localhost:5173"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "matchup-push"
+# Replace with the database_id output by: npx wrangler d1 create matchup-push
+database_id = "00000000-0000-0000-0000-000000000000"
+
+[triggers]
+# Check upcoming meets for 24h and 1h reminders every 15 minutes
+crons = ["*/15 * * * *"]

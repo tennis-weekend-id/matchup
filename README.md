@@ -10,7 +10,9 @@ A mobile-first Progressive Web App (PWA) for organizing racket sports meets — 
 - **Matchmaking & Court Scheduler:** Singles (`1v1`) and Doubles (`2v2`) supporting Manual assignment, Rotating-Partner Round Robin, and Fixed-Partner Round Robin with fair sit-out balancing, multi-court caps (up to 6 courts for Tennis/Padel), and busy-player / occupied-court conflict awareness.
 - **Live Score Tracking & Leaderboards:** Real-time Firestore sync, host score unlock/edit, and Meet + Overall Leaderboards ranked by Win Rate %, Total Wins, and Point/Game Differential (`+/-`).
 - **Meet Chat & Photo Sharing:** Real-time per-meet chat with unread counters and client-side compressed photo uploads (Standard / Full HD WebP or JPEG).
-- **PWA + GitHub Pages Ready:** Installable on iOS Safari and Android Chrome with offline asset caching via `vite-plugin-pwa` and automated deployment via GitHub Actions.
+- **Add to Calendar:** One-tap export from Meet Detail, Home, and post-join toasts to Apple / Device Calendar (`.ics` with built-in 1-hour `VALARM` reminders & iOS PWA share sheet support), Google Calendar, and Outlook Calendar.
+- **PWA Push Notifications (Optional Free Cloudflare Worker):** True background Web Push alerts for iOS 16.4+ Home Screen PWAs and Android Chrome (24h/1h meet reminders, chat messages, waitlist promotions & schedule edits, match updates, and new club meets) with per-category toggles in Profile while keeping Firebase on the Spark free plan.
+- **PWA + GitHub Pages Ready:** Installable on iOS Safari and Android Chrome with custom Workbox + Push Service Worker (`src/sw.ts`) and automated deployment via GitHub Actions.
 
 ## Tech Stack
 
@@ -50,6 +52,9 @@ A mobile-first Progressive Web App (PWA) for organizing racket sports meets — 
    VITE_FIREBASE_APP_ID=...
    # Optional:
    VITE_FIREBASE_MEASUREMENT_ID=G-XXXXXXXXXX
+   # Optional (for background PWA push notifications — see workers/push-worker/README.md):
+   VITE_PUSH_WORKER_URL=https://matchup-push.your-subdomain.workers.dev
+   VITE_VAPID_PUBLIC_KEY=...
    ```
    In Firebase Console, configure:
    - **Authentication:** Enable Email/Password, Google, Apple (if used), and Anonymous sign-in providers.

@@ -1,0 +1,19 @@
+{
+  "name": "matchup-push-worker",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "generate:vapid": "node scripts/generate-vapid.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250501.0",
+    "typescript": "^5.7.3",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.14.0"
+  }
+}

@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { MessageCircle, X } from 'lucide-react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { AddToCalendarModal } from '../components/AddToCalendarModal';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { MeetHeaderCard } from '../components/meet/MeetHeaderCard';
 import { MeetMahjongStandingsTab } from '../components/meet/MeetMahjongStandingsTab';
@@ -11,6 +12,7 @@ import { MeetStandingsTab } from '../components/meet/MeetStandingsTab';
 import { useAppData } from '../contexts/AppDataContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useChatReads } from '../contexts/ChatReadsContext';
+import { useToast } from '../contexts/ToastContext';
 import { useCurrentTimeMs } from '../hooks/useCurrentTimeMs';
 import {
   recordMahjongEvent,
@@ -59,6 +61,11 @@ import {
   isMeetRosterLocked,
   isSuperAdmin,
 } from '../lib/permissions';
+import {
+  buildPushMeetSnapshot,
+  notifyPushEvent,
+  resolveNotificationRecipientUids,
+} from '../lib/pushService';
 import {
   buildCourtScheduleContext,
   buildScheduleHistory,
@@ -146,6 +153,8 @@ export function MeetDetailPage() {
   const { meetId } = useParams<{ meetId: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const toast = useToast();
   const { user, profile } = useAuth();
   const { users, guests, guestLinks, guestNames, userNames } = useAppData();
   const { isMeetUnread } = useChatReads();
@@ -174,6 +183,7 @@ export function MeetDetailPage() {
   const [showGenerator, setShowGenerator] = useState(false);
   const [showPlayerPicker, setShowPlayerPicker] = useState(false);
   const [showEditMeet, setShowEditMeet] = useState(false);
+  const [showCalendarModal, setShowCalendarModal] = useState(false);
   const [confirmDeleteMeet, setConfirmDeleteMeet] = useState(false);
   const [confirmRemoveTarget, setConfirmRemoveTarget] =
     useState<Participant | null>(null);
@@ -200,6 +210,19 @@ export function MeetDetailPage() {
     if (user?.uid) ids.add(user.uid);
     return ids;
   }, [linkedGuestIds, user?.uid]);
+
+  const justCreatedHandledRef = useRef(false);
+  useEffect(() => {
+    const state = location.state as { justCreated?: boolean } | null;
+    if (!state?.justCreated || !meet || justCreatedHandledRef.current) return;
+    justCreatedHandledRef.current = true;
+    toast.success(`Created "${meet.title}"`, {
+      actionLabel: 'Add to Calendar',
+      durationMs: 6500,
+      onAction: () => setShowCalendarModal(true),
+    });
+    navigate(location.pathname + location.search, { replace: true, state: null });
+  }, [location.pathname, location.search, location.state, meet, navigate, toast]);
 
   useEffect(() => {
     if (!notice) return;
@@ -585,12 +608,86 @@ export function MeetDetailPage() {
     setError(null);
     try {
       if (isJoined || isWaitlisted) {
-        await leaveMeet(meet.id, user.uid);
+        const { promotedParticipant } = await leaveMeet(meet.id, user.uid);
+        const remainingParticipants = (meet.participants ?? []).filter(
+          (p) => p.id !== user.uid
+        );
+        const snapshot = buildPushMeetSnapshot(
+          {
+            ...meet,
+            participants: remainingParticipants,
+            participantUids: remainingParticipants.map((p) => p.id),
+          },
+          guestLinks
+        );
+        const promotedUid = promotedParticipant
+          ? resolveNotificationRecipientUids(
+              [promotedParticipant.id],
+              guestLinks
+            )[0]
+          : undefined;
+        if (promotedParticipant && promotedUid) {
+          void notifyPushEvent({
+            type: 'waitlist_promoted',
+            meet: snapshot,
+            promotedUid,
+            promotedName: promotedParticipant.displayName,
+          });
+        } else {
+          void notifyPushEvent({
+            type: 'roster_changed',
+            meet: snapshot,
+            action: 'left',
+            playerName: profile.displayName,
+            recipientUids: [],
+          });
+        }
+        toast.info(`Left "${meet.title}"`);
       } else {
-        await joinMeet(meet.id, {
+        const outcome = await joinMeet(meet.id, {
           uid: user.uid,
           displayName: profile.displayName,
         });
+        if (outcome === 'joined' || outcome === 'waitlist') {
+          const nextParticipants = [
+            ...(meet.participants ?? []),
+            {
+              id: user.uid,
+              displayName: profile.displayName,
+              isGuestWalkIn: false,
+              joinedAt: Date.now(),
+            },
+          ];
+          const snapshot = buildPushMeetSnapshot(
+            {
+              ...meet,
+              participants: nextParticipants,
+              participantUids: nextParticipants.map((p) => p.id),
+            },
+            guestLinks
+          );
+          const managerUids = resolveNotificationRecipientUids(
+            [meet.hostId, ...(meet.coHostIds ?? [])],
+            guestLinks,
+            user.uid
+          );
+          void notifyPushEvent({
+            type: 'roster_changed',
+            meet: snapshot,
+            action: outcome,
+            playerName: profile.displayName,
+            recipientUids: managerUids,
+          });
+        }
+        if (outcome === 'waitlist') {
+          toast.info(`Joined waitlist for "${meet.title}"`);
+        } else if (outcome === 'joined') {
+          toast.success(`Joined "${meet.title}"`, {
+            actionLabel: 'Add to Calendar',
+            durationMs: 6000,
+            onAction: () => setShowCalendarModal(true),
+          });
+        }
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update roster.');
@@ -665,9 +762,49 @@ export function MeetDetailPage() {
     setError(null);
     setNotice(null);
     try {
-      await removeParticipant(meet.id, participantId, {
-        stripCoHost: canDeleteMeet,
-      });
+      const { promotedParticipant } = await removeParticipant(
+        meet.id,
+        participantId,
+        {
+          stripCoHost: canDeleteMeet,
+        }
+      );
+
+      const remainingParticipants = (meet.participants ?? []).filter(
+        (p) => p.id !== participantId
+      );
+      const snapshot = buildPushMeetSnapshot(
+        {
+          ...meet,
+          participants: remainingParticipants,
+          participantUids: remainingParticipants.map((p) => p.id),
+        },
+        guestLinks
+      );
+      const promotedUid = promotedParticipant
+        ? resolveNotificationRecipientUids(
+            [promotedParticipant.id],
+            guestLinks
+          )[0]
+        : undefined;
+      if (promotedParticipant && promotedUid) {
+        void notifyPushEvent({
+          type: 'waitlist_promoted',
+          meet: snapshot,
+          promotedUid,
+          promotedName: promotedParticipant.displayName,
+        });
+      } else {
+        void notifyPushEvent({
+          type: 'roster_changed',
+          meet: snapshot,
+          action: 'left',
+          playerName:
+            (meet.participants ?? []).find((p) => p.id === participantId)
+              ?.displayName ?? 'Player',
+          recipientUids: [],
+        });
+      }
 
       const wasInScheduled = scheduledMatches.some((m) =>
         getMatchPlayerIds(m).includes(participantId)
@@ -769,6 +906,11 @@ export function MeetDetailPage() {
     setNotice(null);
     try {
       await updateMeetStatus(meet.id, status);
+      void notifyPushEvent({
+        type: 'meet_updated',
+        notifyParticipants: false,
+        meet: buildPushMeetSnapshot({ ...meet, status }, guestLinks),
+      });
       const label =
         status === 'completed'
           ? 'Completed'
@@ -785,7 +927,22 @@ export function MeetDetailPage() {
     if (!meet || !canDeleteMeet) return;
     setBusy(true);
     try {
+      const recipientUids = resolveNotificationRecipientUids(
+        [
+          meet.hostId,
+          ...(meet.coHostIds ?? []),
+          ...(meet.participants ?? []).map((p) => p.id),
+        ],
+        guestLinks,
+        user?.uid
+      );
       await deleteMeet(meet.id);
+      void notifyPushEvent({
+        type: 'meet_cancelled',
+        meetId: meet.id,
+        title: meet.title,
+        recipientUids,
+      });
       navigate('/');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete meet.');
@@ -944,6 +1101,23 @@ export function MeetDetailPage() {
       const startedOutOfOrder = scheduledMatches[0]?.id !== match.id;
       await startMatchOnCourt(match.id, court);
 
+      const matchSummary = `${match.teamA.playerNames.join(' / ')} vs ${match.teamB.playerNames.join(' / ')}`;
+      const matchRecipientUids = resolveNotificationRecipientUids(
+        [...match.teamA.playerIds, ...match.teamB.playerIds],
+        guestLinks,
+        user?.uid
+      );
+      if (matchRecipientUids.length > 0) {
+        void notifyPushEvent({
+          type: 'match_started',
+          meetId: meet.id,
+          meetTitle: meet.title,
+          courtLabel,
+          matchSummary,
+          recipientUids: matchRecipientUids,
+        });
+      }
+
       const now = Date.now();
       const nextMatches = matches.map((m) =>
         m.id === match.id
@@ -1086,6 +1260,47 @@ export function MeetDetailPage() {
     if (!meet || !user) return;
     setError(null);
     await submitMatchScore(match.id, score, user.uid);
+
+    const scoreSummary =
+      score.sets.length > 0
+        ? score.sets.map((s) => `${s.a}-${s.b}`).join(', ')
+        : `${score.teamATotal}-${score.teamBTotal}`;
+    const completedSummary = `${match.teamA.playerNames.join(' / ')} vs ${match.teamB.playerNames.join(' / ')}`;
+    const completedRecipients = resolveNotificationRecipientUids(
+      [...match.teamA.playerIds, ...match.teamB.playerIds],
+      guestLinks,
+      user.uid
+    );
+    const nextReady = scheduledMatches.find((m) => m.id !== match.id);
+    const nextUpSummary = nextReady
+      ? `${nextReady.teamA.playerNames.join(' / ')} vs ${nextReady.teamB.playerNames.join(' / ')}`
+      : undefined;
+    const nextUpRecipients = nextReady
+      ? resolveNotificationRecipientUids(
+          [...nextReady.teamA.playerIds, ...nextReady.teamB.playerIds],
+          guestLinks,
+          user.uid
+        )
+      : undefined;
+    if (
+      completedRecipients.length > 0 ||
+      (nextUpRecipients && nextUpRecipients.length > 0)
+    ) {
+      void notifyPushEvent({
+        type: 'match_completed',
+        meetId: meet.id,
+        meetTitle: meet.title,
+        matchSummary: completedSummary,
+        scoreSummary,
+        recipientUids: completedRecipients,
+        ...(nextUpSummary && nextUpRecipients && nextUpRecipients.length > 0
+          ? {
+              nextUpMatchSummary: nextUpSummary,
+              nextUpRecipientUids: nextUpRecipients,
+            }
+          : {}),
+      });
+    }
 
     if (!isHost || !autoAdjustOop) return;
 
@@ -1649,6 +1864,13 @@ export function MeetDetailPage() {
             onSaved={(msg) => setNotice(msg)}
           />
         </Suspense>
+      )}
+
+      {showCalendarModal && (
+        <AddToCalendarModal
+          meet={meet}
+          onClose={() => setShowCalendarModal(false)}
+        />
       )}
 
       <ConfirmModal

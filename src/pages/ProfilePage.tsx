@@ -19,6 +19,7 @@ import {
   InstallBanner,
   resetInstallBannerDismissal,
 } from '../components/InstallBanner';
+import { NotificationSettingsCard } from '../components/NotificationSettingsCard';
 import { PlayerStatsModal } from '../components/PlayerStatsModal';
 import { useAppData } from '../contexts/AppDataContext';
 import { useAuth } from '../contexts/AuthContext';
@@ -519,6 +520,14 @@ export function ProfilePage() {
           })}
         </div>
       </section>
+
+      {/* Push Notifications */}
+      <NotificationSettingsCard
+        onShowInstallGuide={() => {
+          resetInstallBannerDismissal();
+          setShowInstallGuide(true);
+        }}
+      />
 
       {/* Link Past Guest Account (Registered Users Only, Collapsible) */}
       {profile && !profile.isAnonymous && (

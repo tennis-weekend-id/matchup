@@ -20,6 +20,7 @@ vi.mock('firebase/firestore', async (importOriginal) => {
 
 import {
   buildInitialParticipants,
+  detectWaitlistPromotion,
   promoteMeetToLiveIfUpcoming,
   validateMeetFields,
 } from '../meetService';
@@ -201,5 +202,27 @@ describe('promoteMeetToLiveIfUpcoming', () => {
       expect(promoted).toBe(false);
       expect(txUpdate).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe('detectWaitlistPromotion', () => {
+  const roster = [
+    { id: 'u1', displayName: 'A', isGuestWalkIn: false, joinedAt: 10 },
+    { id: 'u2', displayName: 'B', isGuestWalkIn: false, joinedAt: 20 },
+    { id: 'u3', displayName: 'C', isGuestWalkIn: false, joinedAt: 30 },
+    { id: 'u4', displayName: 'D', isGuestWalkIn: false, joinedAt: 40 },
+  ];
+
+  it('returns the first waitlisted player when a joined player leaves', () => {
+    const promoted = detectWaitlistPromotion(roster, 2, 'u1');
+    expect(promoted?.id).toBe('u3');
+  });
+
+  it('returns null when a waitlisted player leaves', () => {
+    expect(detectWaitlistPromotion(roster, 2, 'u3')).toBeNull();
+  });
+
+  it('returns null when there is no waitlist', () => {
+    expect(detectWaitlistPromotion(roster.slice(0, 2), 2, 'u1')).toBeNull();
   });
 });

@@ -11,13 +11,19 @@ import {
   X,
 } from 'lucide-react';
 import { ConfirmModal } from './ConfirmModal';
+import { useAppData } from '../contexts/AppDataContext';
 import { useChatReads } from '../contexts/ChatReadsContext';
 import {
   DEFAULT_CHAT_PAGE_SIZE,
+  buildChatPreviewText,
   deleteMeetMessage,
   sendMeetMessage,
   subscribeMeetMessages,
 } from '../lib/chatService';
+import {
+  notifyPushEvent,
+  resolveNotificationRecipientUids,
+} from '../lib/pushService';
 import {
   PHOTO_QUALITY_PRESETS,
   encodeChatPhoto,
@@ -65,6 +71,7 @@ export function MeetChatPanel({
   currentUser: { uid: string; displayName: string };
   isHost: boolean;
 }) {
+  const { guestLinks } = useAppData();
   const { markRead } = useChatReads();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(true);
@@ -192,12 +199,36 @@ export function MeetChatPanel({
 
     setSending(true);
     setError(null);
+    const preview = buildChatPreviewText(
+      text,
+      Boolean(encodedPhoto),
+      encodedPhoto?.quality ?? photoQuality
+    );
     try {
       await sendMeetMessage(meet.id, currentUser, {
         text,
         encodedPhoto,
         photoQuality,
       });
+      const recipientUids = resolveNotificationRecipientUids(
+        [
+          meet.hostId,
+          ...(meet.coHostIds ?? []),
+          ...(meet.participants ?? []).map((p) => p.id),
+        ],
+        guestLinks,
+        currentUser.uid
+      );
+      if (recipientUids.length > 0) {
+        void notifyPushEvent({
+          type: 'chat_message',
+          meetId: meet.id,
+          meetTitle: meet.title,
+          senderName: currentUser.displayName,
+          preview,
+          recipientUids,
+        });
+      }
       setText('');
       if (composerRef.current) {
         composerRef.current.style.height = 'auto';
