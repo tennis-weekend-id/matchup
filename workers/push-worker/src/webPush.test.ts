@@ -23,15 +23,18 @@ function concatBytes(...arrays: Uint8Array[]): Uint8Array<ArrayBuffer> {
 
 describe('webPush crypto (RFC 8291 + RFC 8292)', () => {
   it('signs a valid ES256 VAPID Authorization header verifiable with the public key', async () => {
-    const keyPair = await crypto.subtle.generateKey(
+    const keyPair = (await crypto.subtle.generateKey(
       { name: 'ECDSA', namedCurve: 'P-256' },
       true,
       ['sign', 'verify']
-    );
+    )) as CryptoKeyPair;
     const rawPub = new Uint8Array(
-      await crypto.subtle.exportKey('raw', keyPair.publicKey)
+      (await crypto.subtle.exportKey('raw', keyPair.publicKey)) as ArrayBuffer
     );
-    const privJwk = await crypto.subtle.exportKey('jwk', keyPair.privateKey);
+    const privJwk = (await crypto.subtle.exportKey(
+      'jwk',
+      keyPair.privateKey
+    )) as JsonWebKey;
 
     const vapid = {
       publicKey: toBase64Url(rawPub),
@@ -68,13 +71,13 @@ describe('webPush crypto (RFC 8291 + RFC 8292)', () => {
 
   it('encrypts payload with RFC 8291 aes128gcm that decrypts cleanly with receiver private key', async () => {
     // Receiver browser subscription keypair + 16-byte auth secret
-    const uaKeyPair = await crypto.subtle.generateKey(
+    const uaKeyPair = (await crypto.subtle.generateKey(
       { name: 'ECDH', namedCurve: 'P-256' },
       true,
       ['deriveBits']
-    );
+    )) as CryptoKeyPair;
     const uaPubBytes = new Uint8Array(
-      await crypto.subtle.exportKey('raw', uaKeyPair.publicKey)
+      (await crypto.subtle.exportKey('raw', uaKeyPair.publicKey)) as ArrayBuffer
     );
     const authSecret = new Uint8Array(16);
     crypto.getRandomValues(authSecret);
@@ -115,7 +118,9 @@ describe('webPush crypto (RFC 8291 + RFC 8292)', () => {
     );
     const sharedSecret = new Uint8Array(
       await crypto.subtle.deriveBits(
-        { name: 'ECDH', public: asPublicKey },
+        { name: 'ECDH', public: asPublicKey } as unknown as Parameters<
+          SubtleCrypto['deriveBits']
+        >[0],
         uaKeyPair.privateKey,
         256
       )

@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
+    "setup": "node scripts/setup-cloudflare.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "generate:vapid": "node scripts/generate-vapid.mjs"

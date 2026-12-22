@@ -133,13 +133,13 @@ export async function encryptWebPushPayload(
   }
 
   // 1. Ephemeral application server ECDH keypair
-  const asKeyPair = await crypto.subtle.generateKey(
+  const asKeyPair = (await crypto.subtle.generateKey(
     { name: 'ECDH', namedCurve: 'P-256' },
     true,
     ['deriveBits']
-  );
+  )) as CryptoKeyPair;
   const asPublicBytes = new Uint8Array(
-    await crypto.subtle.exportKey('raw', asKeyPair.publicKey)
+    (await crypto.subtle.exportKey('raw', asKeyPair.publicKey)) as ArrayBuffer
   );
 
   // 2. ECDH shared secret with subscriber public key
@@ -152,7 +152,9 @@ export async function encryptWebPushPayload(
   );
   const ecdhSecret = new Uint8Array(
     await crypto.subtle.deriveBits(
-      { name: 'ECDH', public: uaPublicKey },
+      { name: 'ECDH', public: uaPublicKey } as unknown as Parameters<
+        SubtleCrypto['deriveBits']
+      >[0],
       asKeyPair.privateKey,
       256
     )

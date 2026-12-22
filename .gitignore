@@ -15,6 +15,11 @@ dist-ssr/
 .env.*.local
 !.env.example
 
+# Cloudflare Wrangler local cache & secrets
+.wrangler/
+.dev.vars
+.dev.vars.*
+
 # Testing & coverage
 coverage/
 .vitest/
