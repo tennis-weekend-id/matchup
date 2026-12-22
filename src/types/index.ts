@@ -11,9 +11,10 @@ export type ScoringPresetId =
   | 'pad_set_6'
   | 'pad_bo3_6'
   | 'mj_singapore'
-  | 'mj_hongkong';
+  | 'mj_hongkong'
+  | 'mj_mcr';
 
-export type MahjongVariant = 'singapore' | 'hongkong';
+export type MahjongVariant = 'singapore' | 'hongkong' | 'mcr';
 export type MahjongWind = 'east' | 'south' | 'west' | 'north';
 export type MahjongSeatIndex = 0 | 1 | 2 | 3;
 export type MahjongHkPayoutMode = 'full_shooter' | 'half_shooter';
@@ -117,6 +118,10 @@ export interface MahjongWinSelection {
   kongWin: boolean;
   lastTile: boolean;
   robKong: boolean;
+  /** MCR: total flower/season tiles (0..8, +1 Pt each, excluded from 8-pt min) */
+  flowersCount?: number;
+  /** MCR: additional additive official MCR fan IDs */
+  mcrExtraFans?: string[];
 }
 
 export interface MahjongBreakdownItem {
@@ -246,6 +251,7 @@ export interface MahjongLeaderboardRow {
   bestHandName?: string | null;
   sgGames: number;
   hkGames: number;
+  mcrGames?: number;
   recentSessions: MahjongPlayerSessionRecord[];
 }
 

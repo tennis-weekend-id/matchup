@@ -22,6 +22,7 @@ import {
   computeMahjongMeetSummary,
   computeMahjongTableState,
   formatTileLabel,
+  getMahjongVariantLabel,
   getScoreUnitLabel,
   getSeatWind,
   isMahjongSeatReplaceEvent,
@@ -126,6 +127,7 @@ export function MeetMahjongTab({
     () => resolveMeetMahjongConfig(meet.scoringPresetId, meet.mahjongConfig),
     [meet.scoringPresetId, meet.mahjongConfig]
   );
+  const isMcr = config.variant === 'mcr';
   const unit = getScoreUnitLabel(config.variant);
   const seats = useMemo(
     () =>
@@ -272,21 +274,26 @@ export function MeetMahjongTab({
 
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-emerald-100 pt-2 text-[10px] font-bold text-slate-600 dark:border-emerald-900/50 dark:text-slate-400">
           <span className="rounded-md bg-white px-2 py-0.5 ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700">
-            {config.variant === 'hongkong' ? 'Hong Kong (Fan)' : 'Singapore (Tai)'}
+            {getMahjongVariantLabel(config.variant)}
           </span>
           <span className="rounded-md bg-white px-2 py-0.5 ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700">
             {config.minScore === 0
-              ? 'Chicken Hand (0 Min)'
+              ? '0 Min Allowed'
               : `Min ${config.minScore} ${unit}`}
           </span>
           <span className="rounded-md bg-white px-2 py-0.5 ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700">
-            Cap {config.maxCap} {unit}
+            {config.maxCap > 0 ? `Cap ${config.maxCap} ${unit}` : 'No Cap'}
           </span>
           {config.variant === 'hongkong' && (
             <span className="rounded-md bg-white px-2 py-0.5 ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700">
               {(config.hkPayoutMode ?? 'full_shooter') === 'full_shooter'
                 ? 'Full-Shooter (全銃)'
                 : 'Half-Shooter (半銃)'}
+            </span>
+          )}
+          {isMcr && (
+            <span className="rounded-md bg-white px-2 py-0.5 ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700">
+              Fixed Rotation · Fan + 8
             </span>
           )}
           {config.pointMultiplier > 1 && (
@@ -372,7 +379,9 @@ export function MeetMahjongTab({
                 </span>
               </div>
               <div className="mt-0.5 text-[10px] text-slate-400 dark:text-slate-500">
-                Flower #{sw.flowerNum} ({sw.flowerZh}/{sw.seasonZh})
+                {isMcr
+                  ? `Seat Wind: ${sw.label} (${sw.zh})`
+                  : `Flower #${sw.flowerNum} (${sw.flowerZh}/${sw.seasonZh})`}
               </div>
             </div>
           );
@@ -416,20 +425,24 @@ export function MeetMahjongTab({
             type="button"
             disabled={busy}
             onClick={() => setShowWinModal(true)}
-            className="col-span-3 flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 text-sm font-extrabold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50 sm:col-span-1"
+            className={`flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 text-sm font-extrabold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50 ${
+              isMcr ? 'col-span-2' : 'col-span-3 sm:col-span-1'
+            }`}
           >
             <Trophy className="h-4 w-4" />
             Record Win (胡)
           </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => setShowInstantModal(true)}
-            className="col-span-2 flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-amber-300 bg-amber-50 px-3 text-xs font-extrabold text-amber-900 transition hover:bg-amber-100 disabled:opacity-50 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200 sm:col-span-1"
-          >
-            <Zap className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-            Kong / Bonus
-          </button>
+          {!isMcr && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setShowInstantModal(true)}
+              className="col-span-2 flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-amber-300 bg-amber-50 px-3 text-xs font-extrabold text-amber-900 transition hover:bg-amber-100 disabled:opacity-50 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200 sm:col-span-1"
+            >
+              <Zap className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+              Kong / Bonus
+            </button>
+          )}
           <button
             type="button"
             disabled={busy}
@@ -607,6 +620,14 @@ export function MeetMahjongTab({
                               {formatTileLabel(ev.composition.pair)}
                             </span>
                           )}
+                          {ev.composition.freeTiles &&
+                            ev.composition.freeTiles.length > 0 && (
+                              <span className="rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] font-bold text-sky-800 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-200">
+                                {ev.composition.freeTiles
+                                  .map(formatTileLabel)
+                                  .join(' ')}
+                              </span>
+                            )}
                           {ev.composition.flowers.map((f) => (
                             <span
                               key={`fl-${f}`}
@@ -733,7 +754,7 @@ export function MeetMahjongTab({
         open={confirmDraw}
         title={`Record Draw Round (R${tableState.roundNumber})?`}
         message={
-          config.drawRule === 'stay'
+          !isMcr && config.drawRule === 'stay'
             ? `No points change. Round advances to R${
                 tableState.roundNumber + 1
               } and ${dealerInfo.displayName} stays as East dealer (连庄).`

@@ -89,6 +89,8 @@ export interface MahjongPatternDef {
   value: number;
   selfDrawValue?: number; // e.g. SG Seven Pairs: 2 discard -> 4 self-draw
   maxCount?: number;
+  /** MCR: marks additive fans shown in the Additional MCR Fans picker */
+  mcrExtra?: boolean;
   description: string;
 }
 
@@ -708,6 +710,676 @@ export const HK_PATTERNS: readonly MahjongPatternDef[] = [
   },
 ] as const;
 
+export const MCR_PATTERNS: readonly MahjongPatternDef[] = [
+  // Base hands (selectable in Winning Hand dropdown)
+  {
+    id: 'standardMcr',
+    category: 'base',
+    name: 'Standard / Composite Hand',
+    zh: '基本和',
+    value: 0,
+    description: 'Combine additive MCR fans below to reach at least 8 Pts',
+  },
+  {
+    id: 'allChow',
+    category: 'base',
+    name: 'All Chows',
+    zh: '平和',
+    value: 2,
+    description: '4 chows + non-honor pair (excludes No Honors)',
+  },
+  {
+    id: 'allPong',
+    category: 'base',
+    name: 'All Pungs',
+    zh: '碰碰和',
+    value: 6,
+    description: '4 pungs/kongs + 1 pair',
+  },
+  {
+    id: 'chicken',
+    category: 'base',
+    name: 'Chicken Hand',
+    zh: '无番和',
+    value: 8,
+    description: 'Official MCR 8-Pt hand: 0 points from all other fans (flowers allowed)',
+  },
+  {
+    id: 'knittedStraight',
+    category: 'base',
+    name: 'Knitted Straight',
+    zh: '组合龙',
+    value: 12,
+    description: '1-4-7, 2-5-8, 3-6-9 across all 3 suits (9 tiles) + 1 meld + 1 pair',
+  },
+  {
+    id: 'lesserHonorsKnitted',
+    category: 'base',
+    name: 'Lesser Honors & Knitted Tiles',
+    zh: '全不靠',
+    value: 12,
+    description: '14 distinct single tiles (no pair): 5–6 honors + 8–9 knitted suit tiles',
+  },
+  {
+    id: 'greaterHonorsKnitted',
+    category: 'base',
+    name: 'Greater Honors & Knitted Tiles',
+    zh: '七星不靠',
+    value: 24,
+    description: 'All 7 distinct honor tiles + 7 single knitted suit tiles (no pair)',
+  },
+  {
+    id: 'sevenPairs',
+    category: 'base',
+    name: 'Seven Pairs',
+    zh: '七对',
+    value: 24,
+    description: '7 pairs (concealed; implies Concealed Hand & Single Wait)',
+  },
+  {
+    id: 'allEvenPungs',
+    category: 'base',
+    name: 'All Even Pungs',
+    zh: '全双刻',
+    value: 24,
+    description: '4 pungs/kongs + pair using only 2, 4, 6, 8 tiles',
+  },
+  {
+    id: 'lowerTiles',
+    category: 'base',
+    name: 'Lower Tiles (1–3)',
+    zh: '全小',
+    value: 24,
+    description: 'All tiles are 1, 2, or 3 across any suits',
+  },
+  {
+    id: 'middleTiles',
+    category: 'base',
+    name: 'Middle Tiles (4–6)',
+    zh: '全中',
+    value: 24,
+    description: 'All tiles are 4, 5, or 6 across any suits',
+  },
+  {
+    id: 'upperTiles',
+    category: 'base',
+    name: 'Upper Tiles (7–9)',
+    zh: '全大',
+    value: 24,
+    description: 'All tiles are 7, 8, or 9 across any suits',
+  },
+  {
+    id: 'halfTerminals',
+    category: 'base',
+    name: 'All Terminals & Honors',
+    zh: '混幺九',
+    value: 32,
+    description: 'Only 1s, 9s, and honors (all pungs/kongs)',
+  },
+
+  // High-value 64–88 Pt Special Hands
+  {
+    id: 'allTerminals',
+    category: 'limit',
+    name: 'All Terminals',
+    zh: '清幺九',
+    value: 64,
+    description: 'Only 1s and 9s, no honors (64 Pts)',
+  },
+  {
+    id: 'littleFourWinds',
+    category: 'limit',
+    name: 'Little Four Winds',
+    zh: '小四喜',
+    value: 64,
+    description: '3 wind pungs/kongs + 4th wind pair (64 Pts)',
+  },
+  {
+    id: 'littleThreeDragons',
+    category: 'limit',
+    name: 'Little Three Dragons',
+    zh: '小三元',
+    value: 64,
+    description: '2 dragon pungs/kongs + 3rd dragon pair (64 Pts)',
+  },
+  {
+    id: 'allHonours',
+    category: 'limit',
+    name: 'All Honors',
+    zh: '字一色',
+    value: 64,
+    description: 'Winds and dragons only (64 Pts)',
+  },
+  {
+    id: 'fourConcealed',
+    category: 'limit',
+    name: 'Four Concealed Pungs',
+    zh: '四暗刻',
+    value: 64,
+    description: '4 concealed pungs/kongs + pair (64 Pts)',
+  },
+  {
+    id: 'pureTerminalChows',
+    category: 'limit',
+    name: 'Pure Terminal Chows',
+    zh: '一色双龙会',
+    value: 64,
+    description: 'Two 1-2-3s, two 7-8-9s, and a pair of 5s in one suit (64 Pts)',
+  },
+  {
+    id: 'bigWinds',
+    category: 'limit',
+    name: 'Big Four Winds',
+    zh: '大四喜',
+    value: 88,
+    description: '4 wind pungs/kongs (88 Pts)',
+  },
+  {
+    id: 'bigDragons',
+    category: 'limit',
+    name: 'Big Three Dragons',
+    zh: '大三元',
+    value: 88,
+    description: '3 dragon pungs/kongs (88 Pts)',
+  },
+  {
+    id: 'pureGreen',
+    category: 'limit',
+    name: 'All Green',
+    zh: '绿一色',
+    value: 88,
+    description: 'Only bamboo 2, 3, 4, 6, 8 and Green Dragon (88 Pts)',
+  },
+  {
+    id: 'nineGates',
+    category: 'limit',
+    name: 'Nine Gates',
+    zh: '九莲宝灯',
+    value: 88,
+    description: 'Concealed single suit 1112345678999 + same-suit tile (88 Pts)',
+  },
+  {
+    id: 'allKongs',
+    category: 'limit',
+    name: 'Four Kongs',
+    zh: '四杠',
+    value: 88,
+    description: '4 kongs + pair (88 Pts)',
+  },
+  {
+    id: 'sevenShiftedPairs',
+    category: 'limit',
+    name: 'Seven Shifted Pairs',
+    zh: '连七对',
+    value: 88,
+    description: '7 consecutive pairs in a single suit (88 Pts)',
+  },
+  {
+    id: 'thirteen',
+    category: 'limit',
+    name: 'Thirteen Orphans',
+    zh: '十三幺',
+    value: 88,
+    description: 'All 13 terminal & honor tiles + 1 duplicate (88 Pts)',
+  },
+
+  // Suits (stack with non-knitted base hands)
+  {
+    id: 'halfColour',
+    category: 'suit',
+    name: 'Half Flush',
+    zh: '混一色',
+    value: 6,
+    description: '1 numbered suit + winds and/or dragons',
+  },
+  {
+    id: 'fullColour',
+    category: 'suit',
+    name: 'Full Flush',
+    zh: '清一色',
+    value: 24,
+    description: '1 numbered suit only, no honors',
+  },
+
+  // Core Additive MCR Bonuses
+  {
+    id: 'selfDraw',
+    category: 'bonus',
+    name: 'Self-Draw',
+    zh: '自摸',
+    value: 1,
+    description: 'Automatically awarded on self-draw (unless Fully Concealed)',
+  },
+  {
+    id: 'concealed',
+    category: 'bonus',
+    name: 'Concealed Hand',
+    zh: '门前清',
+    value: 2,
+    description: 'No claimed melds, won by discard (+2 Pts)',
+  },
+  {
+    id: 'fullyConcealed',
+    category: 'bonus',
+    name: 'Fully Concealed Hand',
+    zh: '不求人',
+    value: 4,
+    description: 'No claimed melds, won by self-draw (+4 Pts; implies Self-Draw)',
+  },
+  {
+    id: 'dragonPung',
+    category: 'bonus',
+    name: 'Dragon Pung',
+    zh: '箭刻',
+    value: 2,
+    maxCount: 2,
+    description: '1 Dragon pung/kong (+2 Pts); 2 Dragon pungs = Two Dragon Pungs (+6 Pts)',
+  },
+  {
+    id: 'twoDragonPungs',
+    category: 'bonus',
+    name: 'Two Dragon Pungs',
+    zh: '双箭刻',
+    value: 6,
+    description: '2 dragon pungs/kongs (+6 Pts; replaces single Dragon Pung)',
+  },
+  {
+    id: 'seatWind',
+    category: 'bonus',
+    name: 'Seat Wind',
+    zh: '门风刻',
+    value: 2,
+    description: 'Pung/kong of winner’s seat wind (+2 Pts)',
+  },
+  {
+    id: 'roundWind',
+    category: 'bonus',
+    name: 'Prevalent Wind',
+    zh: '圈风刻',
+    value: 2,
+    description: 'Pung/kong of current prevalent/table wind (+2 Pts)',
+  },
+  {
+    id: 'pureStraight',
+    category: 'bonus',
+    name: 'Pure Straight',
+    zh: '清龙',
+    value: 16,
+    description: 'Chows 1-2-3, 4-5-6, and 7-8-9 in the same suit (+16 Pts)',
+  },
+  {
+    id: 'flowerTile',
+    category: 'bonus',
+    name: 'Flower Tiles',
+    zh: '花牌',
+    value: 1,
+    maxCount: 8,
+    description: 'Each flower or season tile (+1 Pt; excluded from 8-Pt minimum)',
+  },
+
+  // Additional Selectable Official MCR Fans (mcrExtra: true)
+  {
+    id: 'threeKongs',
+    category: 'bonus',
+    name: 'Three Kongs',
+    zh: '三杠',
+    value: 32,
+    mcrExtra: true,
+    description: '3 exposed or concealed kongs',
+  },
+  {
+    id: 'pureTripleChow',
+    category: 'bonus',
+    name: 'Pure Triple Chow',
+    zh: '一色三同顺',
+    value: 24,
+    mcrExtra: true,
+    description: '3 identical chows in the same suit',
+  },
+  {
+    id: 'pureShiftedPungs',
+    category: 'bonus',
+    name: 'Pure Shifted Pungs',
+    zh: '一色三节高',
+    value: 24,
+    mcrExtra: true,
+    description: '3 pungs/kongs shifted up by 1 in the same suit',
+  },
+  {
+    id: 'pureShiftedChows',
+    category: 'bonus',
+    name: 'Pure Shifted Chows',
+    zh: '一色三步高',
+    value: 16,
+    mcrExtra: true,
+    description: '3 chows shifted up by 1 or 2 in the same suit',
+  },
+  {
+    id: 'threeSuitedTerminalChows',
+    category: 'bonus',
+    name: 'Three-Suited Terminal Chows',
+    zh: '三色双龙会',
+    value: 16,
+    mcrExtra: true,
+    description: '123 & 789 in two suits + pair of 5s in the third suit',
+  },
+  {
+    id: 'threeConcealedPungs',
+    category: 'bonus',
+    name: 'Three Concealed Pungs',
+    zh: '三暗刻',
+    value: 16,
+    mcrExtra: true,
+    description: '3 concealed pungs/kongs',
+  },
+  {
+    id: 'allFives',
+    category: 'bonus',
+    name: 'All Fives',
+    zh: '全带五',
+    value: 16,
+    mcrExtra: true,
+    description: 'Every meld and the pair contains a 5',
+  },
+  {
+    id: 'triplePung',
+    category: 'bonus',
+    name: 'Triple Pung',
+    zh: '三同刻',
+    value: 16,
+    mcrExtra: true,
+    description: 'Same-rank pung/kong in all 3 suits',
+  },
+  {
+    id: 'upperFour',
+    category: 'bonus',
+    name: 'Upper Four (6–9)',
+    zh: '大于五',
+    value: 12,
+    mcrExtra: true,
+    description: 'All tiles are 6, 7, 8, or 9',
+  },
+  {
+    id: 'lowerFour',
+    category: 'bonus',
+    name: 'Lower Four (1–4)',
+    zh: '小于五',
+    value: 12,
+    mcrExtra: true,
+    description: 'All tiles are 1, 2, 3, or 4',
+  },
+  {
+    id: 'bigThreeWinds',
+    category: 'bonus',
+    name: 'Big Three Winds',
+    zh: '三风刻',
+    value: 12,
+    mcrExtra: true,
+    description: '3 wind pungs/kongs',
+  },
+  {
+    id: 'mixedStraight',
+    category: 'bonus',
+    name: 'Mixed Straight',
+    zh: '花龙',
+    value: 8,
+    mcrExtra: true,
+    description: '1-2-3, 4-5-6, 7-8-9 across the 3 different suits',
+  },
+  {
+    id: 'reversibleTiles',
+    category: 'bonus',
+    name: 'Reversible Tiles',
+    zh: '推不倒',
+    value: 8,
+    mcrExtra: true,
+    description: 'Only symmetric tiles (1234589p, 245689s, White Dragon)',
+  },
+  {
+    id: 'mixedTripleChow',
+    category: 'bonus',
+    name: 'Mixed Triple Chow',
+    zh: '三色三同顺',
+    value: 8,
+    mcrExtra: true,
+    description: 'Same-rank chow in all 3 suits',
+  },
+  {
+    id: 'mixedShiftedPungs',
+    category: 'bonus',
+    name: 'Mixed Shifted Pungs',
+    zh: '三色三节高',
+    value: 8,
+    mcrExtra: true,
+    description: '3 pungs shifted up by 1 across the 3 suits',
+  },
+  {
+    id: 'twoConcealedKongs',
+    category: 'bonus',
+    name: 'Two Concealed Kongs',
+    zh: '双暗杠',
+    value: 8,
+    mcrExtra: true,
+    description: '2 concealed kongs',
+  },
+  {
+    id: 'allTypes',
+    category: 'bonus',
+    name: 'All Types',
+    zh: '五门齐',
+    value: 6,
+    mcrExtra: true,
+    description: 'Contains all 5 tile types: Wan, Dot, Bam, Wind, Dragon',
+  },
+  {
+    id: 'meldedHand',
+    category: 'bonus',
+    name: 'Melded Hand',
+    zh: '全求人',
+    value: 6,
+    mcrExtra: true,
+    description: '4 exposed melds + won off discard on single pair wait',
+  },
+  {
+    id: 'mixedShiftedChows',
+    category: 'bonus',
+    name: 'Mixed Shifted Chows',
+    zh: '三色三步高',
+    value: 6,
+    mcrExtra: true,
+    description: '3 chows shifted up by 1 across the 3 suits',
+  },
+  {
+    id: 'outsideHand',
+    category: 'bonus',
+    name: 'Outside Hand',
+    zh: '全带幺',
+    value: 4,
+    mcrExtra: true,
+    description: 'Every meld and the pair includes a 1, 9, or honor',
+  },
+  {
+    id: 'twoMeldedKongs',
+    category: 'bonus',
+    name: 'Two Melded Kongs',
+    zh: '双明杠',
+    value: 4,
+    mcrExtra: true,
+    description: '2 melded kongs',
+  },
+  {
+    id: 'allSimples',
+    category: 'bonus',
+    name: 'All Simples',
+    zh: '断幺',
+    value: 2,
+    mcrExtra: true,
+    description: 'No terminals (1/9) or honors',
+  },
+  {
+    id: 'allChowsBonus',
+    category: 'bonus',
+    name: 'All Chows (w/ Knitted)',
+    zh: '平和',
+    value: 2,
+    mcrExtra: true,
+    description: 'Knitted Straight + 1 chow + numbered pair (+2 Pts)',
+  },
+  {
+    id: 'twoConcealedPungs',
+    category: 'bonus',
+    name: 'Two Concealed Pungs',
+    zh: '双暗刻',
+    value: 2,
+    mcrExtra: true,
+    description: '2 concealed pungs/kongs',
+  },
+  {
+    id: 'concealedKong',
+    category: 'bonus',
+    name: 'Concealed Kong',
+    zh: '暗杠',
+    value: 2,
+    mcrExtra: true,
+    description: '1 concealed kong',
+  },
+  {
+    id: 'pureDoubleChow',
+    category: 'bonus',
+    name: 'Pure Double Chow',
+    zh: '一般高',
+    value: 1,
+    mcrExtra: true,
+    description: '2 identical chows in the same suit',
+  },
+  {
+    id: 'mixedDoubleChow',
+    category: 'bonus',
+    name: 'Mixed Double Chow',
+    zh: '喜相逢',
+    value: 1,
+    mcrExtra: true,
+    description: '2 same-rank chows in 2 different suits',
+  },
+  {
+    id: 'shortStraight',
+    category: 'bonus',
+    name: 'Short Straight',
+    zh: '连六',
+    value: 1,
+    mcrExtra: true,
+    description: '6 consecutive tiles (2 chows) in the same suit',
+  },
+  {
+    id: 'twoTerminalChows',
+    category: 'bonus',
+    name: 'Two Terminal Chows',
+    zh: '老少副',
+    value: 1,
+    mcrExtra: true,
+    description: '1-2-3 and 7-8-9 chows in the same suit',
+  },
+  {
+    id: 'pungOfTerminals',
+    category: 'bonus',
+    name: 'Pung of Terminals/Honors',
+    zh: '幺九刻',
+    value: 1,
+    mcrExtra: true,
+    description: 'Pung/kong of 1s, 9s, or non-scoring wind',
+  },
+  {
+    id: 'meldedKong',
+    category: 'bonus',
+    name: 'Melded Kong',
+    zh: '明杠',
+    value: 1,
+    mcrExtra: true,
+    description: '1 exposed kong',
+  },
+  {
+    id: 'oneVoidedSuit',
+    category: 'bonus',
+    name: 'One Voided Suit',
+    zh: '缺一门',
+    value: 1,
+    mcrExtra: true,
+    description: 'Hand is missing 1 of the 3 numbered suits',
+  },
+  {
+    id: 'noHonors',
+    category: 'bonus',
+    name: 'No Honors',
+    zh: '无字',
+    value: 1,
+    mcrExtra: true,
+    description: 'No wind or dragon tiles in hand',
+  },
+  {
+    id: 'edgeWait',
+    category: 'bonus',
+    name: 'Edge Wait',
+    zh: '边张',
+    value: 1,
+    mcrExtra: true,
+    description: 'Waiting solely on 3 for 1-2 or 7 for 8-9',
+  },
+  {
+    id: 'closedWait',
+    category: 'bonus',
+    name: 'Closed Wait',
+    zh: '坎张',
+    value: 1,
+    mcrExtra: true,
+    description: 'Waiting solely on middle tile of a chow',
+  },
+  {
+    id: 'singleWait',
+    category: 'bonus',
+    name: 'Single Wait',
+    zh: '单钓将',
+    value: 1,
+    mcrExtra: true,
+    description: 'Waiting solely on a tile to complete the pair',
+  },
+
+  // Win Circumstances (8 Pts each in MCR)
+  {
+    id: 'kongWin',
+    category: 'special',
+    name: 'Out with Replacement Tile',
+    zh: '杠上开花',
+    value: 8,
+    description: 'Self-draw on replacement tile after kong (8 Pts)',
+  },
+  {
+    id: 'lastTile',
+    category: 'special',
+    name: 'Last Tile Draw / Claim',
+    zh: '妙手回春 / 海底捞月',
+    value: 8,
+    description: 'Won on the final tile of the wall or final discard (8 Pts)',
+  },
+  {
+    id: 'robKong',
+    category: 'special',
+    name: 'Robbing the Kong',
+    zh: '抢杠和',
+    value: 8,
+    description: 'Claimed another player’s added kong tile to win (8 Pts)',
+  },
+] as const;
+
+export const MCR_EXTRA_FANS: readonly MahjongPatternDef[] = MCR_PATTERNS.filter(
+  (p) => p.mcrExtra
+);
+
+export const MCR_KNITTED_HAND_IDS: ReadonlySet<string> = new Set([
+  'knittedStraight',
+  'lesserHonorsKnitted',
+  'greaterHonorsKnitted',
+]);
+
 export const BAO_REASONS: readonly {
   id: MahjongBaoReason;
   label: string;
@@ -798,7 +1470,9 @@ export const ANIMAL_TILES: readonly {
 export function getMahjongCatalog(
   variant: MahjongVariant
 ): readonly MahjongPatternDef[] {
-  return variant === 'hongkong' ? HK_PATTERNS : SG_PATTERNS;
+  if (variant === 'hongkong') return HK_PATTERNS;
+  if (variant === 'mcr') return MCR_PATTERNS;
+  return SG_PATTERNS;
 }
 
 export function getPatternById(
@@ -808,19 +1482,56 @@ export function getPatternById(
   return getMahjongCatalog(variant).find((p) => p.id === id);
 }
 
-export function getScoreUnitLabel(variant: MahjongVariant): 'Tai' | 'Fan' {
-  return variant === 'hongkong' ? 'Fan' : 'Tai';
+export function getScoreUnitLabel(variant: MahjongVariant): 'Tai' | 'Fan' | 'Pts' {
+  if (variant === 'hongkong') return 'Fan';
+  if (variant === 'mcr') return 'Pts';
+  return 'Tai';
+}
+
+export function getMahjongVariantLabel(variant: MahjongVariant): string {
+  if (variant === 'hongkong') return 'Hong Kong (Fan)';
+  if (variant === 'mcr') return 'Chinese Official (MCR)';
+  return 'Singapore (Tai)';
+}
+
+export function getMahjongVariantShortLabel(variant: MahjongVariant): 'SG' | 'HK' | 'MCR' {
+  if (variant === 'hongkong') return 'HK';
+  if (variant === 'mcr') return 'MCR';
+  return 'SG';
 }
 
 export function getVariantFromPresetId(
   presetId: ScoringPresetId | string
 ): MahjongVariant {
-  return presetId === 'mj_hongkong' ? 'hongkong' : 'singapore';
+  if (presetId === 'mj_hongkong') return 'hongkong';
+  if (presetId === 'mj_mcr') return 'mcr';
+  return 'singapore';
 }
 
 export function getDefaultMahjongConfig(
   variant: MahjongVariant = 'singapore'
 ): MahjongConfig {
+  if (variant === 'mcr') {
+    return {
+      variant: 'mcr',
+      startingScore: 0,
+      minScore: 8, // Official MCR 8-point minimum (excluding flower tiles)
+      maxCap: 0, // Uncapped in official MCR (0 = No Cap)
+      pointMultiplier: 1,
+      drawRule: 'rotate', // Official MCR rotates dealer every hand (win or draw)
+      doubleWindMode: '2x', // Seat Wind (+2) + Prevalent Wind (+2) always stack in MCR
+      baoMultiplier: 3,
+      instantPayouts: {
+        exposedKong: 2,
+        concealedKong: 4,
+        flowerPair: 2,
+        flowerSet: 4,
+        animalPair: 2,
+        animalSet: 4,
+      },
+    };
+  }
+
   if (variant === 'hongkong') {
     return {
       variant: 'hongkong',
@@ -887,7 +1598,12 @@ export function createEmptyWinSelection(
   variant: MahjongVariant
 ): MahjongWinSelection {
   return {
-    primaryHandId: variant === 'hongkong' ? 'allPong' : 'allChow',
+    primaryHandId:
+      variant === 'hongkong'
+        ? 'allPong'
+        : variant === 'mcr'
+        ? 'standardMcr'
+        : 'allChow',
     suitId: 'none',
     dragonPongs: 0,
     seatWindPong: false,
@@ -906,5 +1622,6 @@ export function createEmptyWinSelection(
     kongWin: false,
     lastTile: false,
     robKong: false,
+    ...(variant === 'mcr' ? { flowersCount: 0, mcrExtraFans: [] } : {}),
   };
 }

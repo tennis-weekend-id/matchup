@@ -16,14 +16,18 @@ import {
   ANIMAL_TILES,
   BAO_REASONS,
   MAHJONG_WINDS,
+  MCR_EXTRA_FANS,
+  MCR_KNITTED_HAND_IDS,
   WIND_BY_ID,
   buildChowTiles,
+  buildKnittedStraightTiles,
   computeWinDeltas,
   createEmptyWinSelection,
   detectSelectionFromComposition,
   evaluateMahjongHand,
   formatTileLabel,
   getMahjongCatalog,
+  getMahjongVariantLabel,
   getScoreUnitLabel,
   getSeatWind,
   hasCompositionData,
@@ -163,6 +167,7 @@ export function MahjongWinModal({
   onClose: () => void;
 }) {
   const isSg = config.variant === 'singapore';
+  const isMcr = config.variant === 'mcr';
   const unit = getScoreUnitLabel(config.variant);
   const catalog = useMemo(() => getMahjongCatalog(config.variant), [config.variant]);
   const baseHands = useMemo(
@@ -175,6 +180,7 @@ export function MahjongWinModal({
   );
   const halfFlushDef = catalog.find((p) => p.id === 'halfColour');
   const fullFlushDef = catalog.find((p) => p.id === 'fullColour');
+  const maxOverrideScore = config.maxCap > 0 ? config.maxCap : 200;
 
   const orderedSeats = useMemo(
     () => [...seats].sort((a, b) => a.seatIndex - b.seatIndex),
@@ -190,15 +196,19 @@ export function MahjongWinModal({
   const [selection, setSelection] = useState<MahjongWinSelection>(() =>
     createEmptyWinSelection(config.variant)
   );
+  const [showMcrExtras, setShowMcrExtras] = useState(false);
 
   // Optional Tile & Flower Composition state
   const [showComposition, setShowComposition] = useState(false);
   const [melds, setMelds] = useState<MahjongMeld[]>([]);
   const [pairTile, setPairTile] = useState<MahjongTileCode | null>(null);
+  const [freeTiles, setFreeTiles] = useState<MahjongTileCode[]>([]);
   const [flowers, setFlowers] = useState<number[]>([]);
   const [seasons, setSeasons] = useState<number[]>([]);
   const [animals, setAnimals] = useState<MahjongAnimalTile[]>([]);
-  const [builderAction, setBuilderAction] = useState<'chow' | 'pong' | 'kong' | 'pair'>('pong');
+  const [builderAction, setBuilderAction] = useState<
+    'chow' | 'pong' | 'kong' | 'pair' | 'single'
+  >('pong');
   const [tileGroupTab, setTileGroupTab] = useState<'m' | 'p' | 's' | 'honour'>('m');
   const [detectMsg, setDetectMsg] = useState<string | null>(null);
 
@@ -229,7 +239,7 @@ export function MahjongWinModal({
   );
 
   const finalEffectiveScore = useOverride
-    ? Math.max(0, Math.min(config.maxCap, overrideScore))
+    ? Math.max(0, Math.min(maxOverrideScore, overrideScore))
     : evaluation.effectiveScore;
 
   const payoutPreview = useMemo(() => {
@@ -251,12 +261,16 @@ export function MahjongWinModal({
     () => ({
       melds,
       pair: pairTile,
+      ...(freeTiles.length > 0 ? { freeTiles } : {}),
       flowers,
       seasons,
       ...(isSg ? { animals } : {}),
     }),
-    [melds, pairTile, flowers, seasons, animals, isSg]
+    [melds, pairTile, freeTiles, flowers, seasons, animals, isSg]
   );
+
+  const totalSlotCount =
+    melds.length * 3 + (pairTile ? 2 : 0) + freeTiles.length;
 
   const filteredPickerTiles = useMemo(
     () =>
@@ -279,14 +293,48 @@ export function MahjongWinModal({
     }
   }
 
+  function toggleMcrExtra(fanId: string) {
+    setSelection((prev) => {
+      const current = prev.mcrExtraFans ?? [];
+      const exists = current.includes(fanId);
+      return {
+        ...prev,
+        mcrExtraFans: exists
+          ? current.filter((id) => id !== fanId)
+          : [...current, fanId],
+      };
+    });
+  }
+
   function handleTapTile(code: MahjongTileCode) {
     setDetectMsg(null);
+    if (builderAction === 'single') {
+      if (totalSlotCount >= 14) {
+        setDetectMsg('Hand already has 14 tiles — remove a tile or meld first.');
+        return;
+      }
+      const existingCount = [
+        ...melds.flatMap((m) => m.tiles),
+        ...(pairTile ? [pairTile, pairTile] : []),
+        ...freeTiles,
+      ].filter((t) => t === code).length;
+      if (existingCount >= 4) {
+        setDetectMsg(`Tile ${formatTileLabel(code)} already appears 4 times (max 4).`);
+        return;
+      }
+      setFreeTiles((prev) => [...prev, code]);
+      return;
+    }
     if (builderAction === 'pair') {
+      if (totalSlotCount + (pairTile ? 0 : 2) > 14) {
+        setDetectMsg('Remove extra single tiles before setting a pair.');
+        return;
+      }
       setPairTile(code);
       return;
     }
-    if (melds.length >= 4) {
-      setDetectMsg('Already have 4 melds — remove one to replace.');
+    if (melds.length >= 4 || totalSlotCount + 3 > 14) {
+      setDetectMsg('Not enough remaining tile slots (14 max) — remove a meld or single tiles first.');
       return;
     }
     if (builderAction === 'chow') {
@@ -304,6 +352,15 @@ export function MahjongWinModal({
         { kind: 'kong', tiles: [code, code, code, code] },
       ]);
     }
+  }
+
+  function handleQuickAddKnitted() {
+    setDetectMsg(null);
+    if (melds.length > 1) {
+      setDetectMsg('Knitted Straight uses 9 tiles + 1 meld + 1 pair — keep at most 1 meld.');
+      return;
+    }
+    setFreeTiles(buildKnittedStraightTiles(['m', 'p', 's']));
   }
 
   function handleAutoDetect() {
@@ -385,11 +442,11 @@ export function MahjongWinModal({
             </h2>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
               Table Wind: {tableWindMeta.label} ({tableWindMeta.zh}) ·{' '}
-              {isSg ? 'Singapore Tai' : 'Hong Kong Fan'} ·{' '}
+              {getMahjongVariantLabel(config.variant)} ·{' '}
               {config.minScore === 0
-                ? 'Chicken Hand Allowed'
+                ? '0 Min Allowed'
                 : `Min ${config.minScore} ${unit}`}{' '}
-              · Cap {config.maxCap}
+              · {config.maxCap > 0 ? `Cap ${config.maxCap}` : 'No Cap'}
             </p>
           </div>
           <button
@@ -438,13 +495,25 @@ export function MahjongWinModal({
               })}
             </div>
 
-            <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+            <div
+              className={`grid gap-1.5 rounded-xl bg-slate-100 p-1 dark:bg-slate-800 ${
+                isMcr ? 'grid-cols-2' : 'grid-cols-3'
+              }`}
+            >
               {(
-                [
-                  { id: 'discard', label: isSg ? 'Discard (点炮)' : 'Discard (出銃)' },
-                  { id: 'self_draw', label: 'Self-Draw (自摸)' },
-                  { id: 'bao', label: 'Pay-All (包赔)' },
-                ] as { id: MahjongWinMethod; label: string }[]
+                isMcr
+                  ? ([
+                      { id: 'discard', label: 'Discard (点炮)' },
+                      { id: 'self_draw', label: 'Self-Draw (自摸)' },
+                    ] as { id: MahjongWinMethod; label: string }[])
+                  : ([
+                      {
+                        id: 'discard',
+                        label: isSg ? 'Discard (点炮)' : 'Discard (出銃)',
+                      },
+                      { id: 'self_draw', label: 'Self-Draw (自摸)' },
+                      { id: 'bao', label: 'Pay-All (包赔)' },
+                    ] as { id: MahjongWinMethod; label: string }[])
               ).map((m) => (
                 <button
                   key={m.id}
@@ -518,14 +587,20 @@ export function MahjongWinModal({
               onChange={(e) => {
                 const nextId = e.target.value;
                 const isLimit = limitHands.some((p) => p.id === nextId);
+                const clearsSuit =
+                  isLimit ||
+                  (isMcr &&
+                    (MCR_KNITTED_HAND_IDS.has(nextId) || nextId === 'chicken'));
                 updateSel({
                   primaryHandId: nextId,
-                  ...(isLimit ? { suitId: 'none' } : {}),
+                  ...(clearsSuit ? { suitId: 'none' } : {}),
                 });
               }}
               className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
             >
-              <optgroup label="Standard / Base Hands">
+              <optgroup
+                label={isMcr ? 'Base & Knitted Hands' : 'Standard / Base Hands'}
+              >
                 {baseHands.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name} ({p.zh}) — +{p.value}
@@ -533,7 +608,9 @@ export function MahjongWinModal({
                   </option>
                 ))}
               </optgroup>
-              <optgroup label="Limit / Special Hands">
+              <optgroup
+                label={isMcr ? '64–88 Pt Special Hands' : 'Limit / Special Hands'}
+              >
                 {limitHands.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name} ({p.zh}) — {p.value} {unit}
@@ -543,7 +620,12 @@ export function MahjongWinModal({
             </select>
 
             {/* Suit / Flush stacking */}
-            {!evaluation.primaryIsLimit && (
+            {!evaluation.primaryIsLimit &&
+              !(
+                isMcr &&
+                (MCR_KNITTED_HAND_IDS.has(selection.primaryHandId) ||
+                  selection.primaryHandId === 'chicken')
+              ) && (
               <div>
                 <div className="mb-1 text-[11px] font-semibold text-slate-600 dark:text-slate-400">
                   Suit / Flush Bonus (Stacks with Base Hand)
@@ -594,176 +676,307 @@ export function MahjongWinModal({
           {/* 3. Additional Bonuses (Dragons, Winds, Flowers, Circumstances) */}
           <div className="space-y-2.5">
             <label className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              3. Additional Bonuses (Honors, Winds &amp; Flowers)
+              {isMcr
+                ? '3. MCR Fans, Honors & Flowers'
+                : '3. Additional Bonuses (Honors, Winds & Flowers)'}
             </label>
 
-            <div className="space-y-2">
-              <StepperRow
-                label="Dragon Pong / Kong (箭刻)"
-                sublabel={`Red 中 / Green 發 / White 白 (+1 ${unit} each)`}
-                value={selection.dragonPongs}
-                max={3}
-                onChange={(v) => updateSel({ dragonPongs: v })}
-              />
+            {isMcr ? (
+              <div className="space-y-2">
+                <StepperRow
+                  label="Dragon Pung / Kong (箭刻 / 双箭刻)"
+                  sublabel="1 Dragon = +2 Pts · 2 Dragons = +6 Pts"
+                  value={Math.min(2, selection.dragonPongs)}
+                  max={2}
+                  onChange={(v) => updateSel({ dragonPongs: v })}
+                />
 
-              <div className="grid grid-cols-2 gap-2">
-                <ToggleChip
-                  label={`Seat Wind (${winnerWindMeta.label} ${winnerWindMeta.zh})`}
-                  sublabel={`门风刻 · +1 ${unit}`}
-                  active={selection.seatWindPong}
-                  onClick={() =>
-                    updateSel({ seatWindPong: !selection.seatWindPong })
-                  }
-                />
-                <ToggleChip
-                  label={`Table Wind (${tableWindMeta.label} ${tableWindMeta.zh})`}
-                  sublabel={
-                    isDoubleWind
-                      ? `Double Wind · ${config.doubleWindMode === '2x' ? '+2' : '+1'} total`
-                      : `圈风刻 · +1 ${unit}`
-                  }
-                  active={selection.roundWindPong}
-                  onClick={() =>
-                    updateSel({ roundWindPong: !selection.roundWindPong })
-                  }
-                />
-                <ToggleChip
-                  label={`Seat Flower (${winnerWindMeta.flowerZh} #${winnerWindMeta.flowerNum})`}
-                  sublabel={`正花 · +1 ${unit}`}
-                  active={selection.seatFlower}
-                  onClick={() =>
-                    updateSel({
-                      seatFlower: !selection.seatFlower,
-                      noFlowers: false,
-                    })
-                  }
-                />
-                <ToggleChip
-                  label={`Seat Season (${winnerWindMeta.seasonZh} #${winnerWindMeta.flowerNum})`}
-                  sublabel={`正季 · +1 ${unit}`}
-                  active={selection.seatSeason}
-                  onClick={() =>
-                    updateSel({
-                      seatSeason: !selection.seatSeason,
-                      noFlowers: false,
-                    })
-                  }
-                />
-                <ToggleChip
-                  label="Concealed Hand (门清)"
-                  sublabel={`No claimed melds · +1 ${unit}`}
-                  active={selection.concealedHand}
-                  onClick={() =>
-                    updateSel({ concealedHand: !selection.concealedHand })
-                  }
-                />
-                {!isSg ? (
+                <div className="grid grid-cols-2 gap-2">
                   <ToggleChip
-                    label="No Flowers (無花)"
-                    sublabel="Zero flowers/seasons · +1 Fan"
-                    active={selection.noFlowers}
+                    label={`Seat Wind (${winnerWindMeta.label} ${winnerWindMeta.zh})`}
+                    sublabel="门风刻 · +2 Pts"
+                    active={selection.seatWindPong}
                     onClick={() =>
-                      updateSel({
-                        noFlowers: !selection.noFlowers,
-                        seatFlower: false,
-                        seatSeason: false,
-                        flowerSets: 0,
-                      })
+                      updateSel({ seatWindPong: !selection.seatWindPong })
                     }
                   />
-                ) : (
                   <ToggleChip
-                    label="Pure Straight (一条龙)"
-                    sublabel="1-2-3, 4-5-6, 7-8-9 · +2 Tai"
+                    label={`Prevalent Wind (${tableWindMeta.label} ${tableWindMeta.zh})`}
+                    sublabel="圈风刻 · +2 Pts"
+                    active={selection.roundWindPong}
+                    onClick={() =>
+                      updateSel({ roundWindPong: !selection.roundWindPong })
+                    }
+                  />
+                  <ToggleChip
+                    label="Concealed Hand (门前清 / 不求人)"
+                    sublabel={
+                      winMethod === 'self_draw'
+                        ? 'Fully Concealed · +4 Pts (incl. Zimo)'
+                        : 'Concealed Discard · +2 Pts'
+                    }
+                    active={selection.concealedHand}
+                    onClick={() =>
+                      updateSel({ concealedHand: !selection.concealedHand })
+                    }
+                  />
+                  <ToggleChip
+                    label="Pure Straight (清龙)"
+                    sublabel="1-2-3, 4-5-6, 7-8-9 same suit · +16 Pts"
                     active={selection.pureStraight}
+                    disabled={MCR_KNITTED_HAND_IDS.has(selection.primaryHandId)}
                     onClick={() =>
                       updateSel({ pureStraight: !selection.pureStraight })
                     }
                   />
-                )}
-              </div>
+                </div>
 
-              <StepperRow
-                label="Complete 4-Flower / Season Set (一堂花)"
-                sublabel={isSg ? '+1 Tai per full set (max 2)' : '+2 Fan per full set (max 2)'}
-                value={selection.flowerSets}
-                max={2}
-                onChange={(v) =>
-                  updateSel({
-                    flowerSets: v,
-                    ...(v > 0 ? { noFlowers: false } : {}),
-                  })
-                }
-              />
+                <StepperRow
+                  label="Flower / Season Tiles (花牌)"
+                  sublabel="+1 Pt each (excluded from 8-Pt minimum)"
+                  value={selection.flowersCount ?? 0}
+                  max={8}
+                  onChange={(v) => updateSel({ flowersCount: v })}
+                />
 
-              {isSg && (
-                <>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    <StepperRow
-                      label="Animal Bonus Tile"
-                      sublabel="动物花牌 · +1 Tai each"
-                      value={selection.animals}
-                      max={4}
-                      onChange={(v) => updateSel({ animals: v })}
-                    />
-                    <StepperRow
-                      label="Matched Animal Pair"
-                      sublabel="猫鼠 / 鸡蜈蚣 · +2 Tai"
-                      value={selection.animalPairs}
-                      max={2}
-                      onChange={(v) => updateSel({ animalPairs: v })}
-                    />
-                  </div>
-                  <StepperRow
-                    label="Kong in Hand (杠牌)"
-                    sublabel="+1 Tai per exposed/concealed kong"
-                    value={selection.kongsInHand}
-                    max={4}
-                    onChange={(v) => updateSel({ kongsInHand: v })}
+                {/* MCR Win Circumstances (+8 Pts each) */}
+                <div className="grid grid-cols-3 gap-1.5">
+                  <ToggleChip
+                    label="Kong Repl."
+                    sublabel="杠上开花 +8"
+                    active={selection.kongWin}
+                    onClick={() => updateSel({ kongWin: !selection.kongWin })}
                   />
-                  <div className="grid grid-cols-2 gap-2">
-                    <ToggleChip
-                      label="Small 3 Dragons (小三元)"
-                      sublabel="+1 Tai on top of dragon pongs"
-                      active={selection.smallDragons}
-                      onClick={() =>
-                        updateSel({ smallDragons: !selection.smallDragons })
-                      }
-                    />
-                    <ToggleChip
-                      label="Small 4 Winds (小四喜)"
-                      sublabel="+2 Tai on top of wind pongs"
-                      active={selection.smallWinds}
-                      onClick={() =>
-                        updateSel({ smallWinds: !selection.smallWinds })
-                      }
-                    />
-                  </div>
-                </>
-              )}
+                  <ToggleChip
+                    label="Last Tile"
+                    sublabel="海底/妙手 +8"
+                    active={selection.lastTile}
+                    onClick={() => updateSel({ lastTile: !selection.lastTile })}
+                  />
+                  <ToggleChip
+                    label="Rob Kong"
+                    sublabel="抢杠和 +8"
+                    active={selection.robKong}
+                    onClick={() => updateSel({ robKong: !selection.robKong })}
+                  />
+                </div>
 
-              {/* Special Win Circumstances */}
-              <div className="grid grid-cols-3 gap-1.5">
-                <ToggleChip
-                  label="Kong Win"
-                  sublabel="杠上开花 +1"
-                  active={selection.kongWin}
-                  onClick={() => updateSel({ kongWin: !selection.kongWin })}
-                />
-                <ToggleChip
-                  label="Last Tile"
-                  sublabel="海底捞月 +1"
-                  active={selection.lastTile}
-                  onClick={() => updateSel({ lastTile: !selection.lastTile })}
-                />
-                <ToggleChip
-                  label="Rob Kong"
-                  sublabel="抢杠 +1"
-                  active={selection.robKong}
-                  onClick={() => updateSel({ robKong: !selection.robKong })}
-                />
+                {/* Collapsible Additional Official MCR Fans */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 dark:border-slate-800 dark:bg-slate-800/40">
+                  <button
+                    type="button"
+                    onClick={() => setShowMcrExtras((prev) => !prev)}
+                    className="flex w-full items-center justify-between gap-2 text-left"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                        <span>Additional MCR Fans</span>
+                        {(selection.mcrExtraFans?.length ?? 0) > 0 && (
+                          <span className="rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-black text-white">
+                            {selection.mcrExtraFans!.length}
+                          </span>
+                        )}
+                      </div>
+                      <div className="truncate text-[10px] text-slate-500 dark:text-slate-400">
+                        All Types, Mixed Straight, All Simples, Shifted Chows, Kongs, Waits…
+                      </div>
+                    </div>
+                    {showMcrExtras ? (
+                      <ChevronUp className="h-4 w-4 shrink-0 text-slate-500" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4 shrink-0 text-slate-500" />
+                    )}
+                  </button>
+
+                  {showMcrExtras && (
+                    <div className="mt-2.5 grid grid-cols-2 gap-1.5 border-t border-slate-200/80 pt-2.5 dark:border-slate-700/80">
+                      {MCR_EXTRA_FANS.map((fan) => {
+                        const active = Boolean(
+                          selection.mcrExtraFans?.includes(fan.id)
+                        );
+                        return (
+                          <ToggleChip
+                            key={fan.id}
+                            label={`${fan.name} (+${fan.value})`}
+                            sublabel={fan.zh}
+                            active={active}
+                            onClick={() => toggleMcrExtra(fan.id)}
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="space-y-2">
+                <StepperRow
+                  label="Dragon Pong / Kong (箭刻)"
+                  sublabel={`Red 中 / Green 發 / White 白 (+1 ${unit} each)`}
+                  value={selection.dragonPongs}
+                  max={3}
+                  onChange={(v) => updateSel({ dragonPongs: v })}
+                />
+
+                <div className="grid grid-cols-2 gap-2">
+                  <ToggleChip
+                    label={`Seat Wind (${winnerWindMeta.label} ${winnerWindMeta.zh})`}
+                    sublabel={`门风刻 · +1 ${unit}`}
+                    active={selection.seatWindPong}
+                    onClick={() =>
+                      updateSel({ seatWindPong: !selection.seatWindPong })
+                    }
+                  />
+                  <ToggleChip
+                    label={`Table Wind (${tableWindMeta.label} ${tableWindMeta.zh})`}
+                    sublabel={
+                      isDoubleWind
+                        ? `Double Wind · ${config.doubleWindMode === '2x' ? '+2' : '+1'} total`
+                        : `圈风刻 · +1 ${unit}`
+                    }
+                    active={selection.roundWindPong}
+                    onClick={() =>
+                      updateSel({ roundWindPong: !selection.roundWindPong })
+                    }
+                  />
+                  <ToggleChip
+                    label={`Seat Flower (${winnerWindMeta.flowerZh} #${winnerWindMeta.flowerNum})`}
+                    sublabel={`正花 · +1 ${unit}`}
+                    active={selection.seatFlower}
+                    onClick={() =>
+                      updateSel({
+                        seatFlower: !selection.seatFlower,
+                        noFlowers: false,
+                      })
+                    }
+                  />
+                  <ToggleChip
+                    label={`Seat Season (${winnerWindMeta.seasonZh} #${winnerWindMeta.flowerNum})`}
+                    sublabel={`正季 · +1 ${unit}`}
+                    active={selection.seatSeason}
+                    onClick={() =>
+                      updateSel({
+                        seatSeason: !selection.seatSeason,
+                        noFlowers: false,
+                      })
+                    }
+                  />
+                  <ToggleChip
+                    label="Concealed Hand (门清)"
+                    sublabel={`No claimed melds · +1 ${unit}`}
+                    active={selection.concealedHand}
+                    onClick={() =>
+                      updateSel({ concealedHand: !selection.concealedHand })
+                    }
+                  />
+                  {!isSg ? (
+                    <ToggleChip
+                      label="No Flowers (無花)"
+                      sublabel="Zero flowers/seasons · +1 Fan"
+                      active={selection.noFlowers}
+                      onClick={() =>
+                        updateSel({
+                          noFlowers: !selection.noFlowers,
+                          seatFlower: false,
+                          seatSeason: false,
+                          flowerSets: 0,
+                        })
+                      }
+                    />
+                  ) : (
+                    <ToggleChip
+                      label="Pure Straight (一条龙)"
+                      sublabel="1-2-3, 4-5-6, 7-8-9 · +2 Tai"
+                      active={selection.pureStraight}
+                      onClick={() =>
+                        updateSel({ pureStraight: !selection.pureStraight })
+                      }
+                    />
+                  )}
+                </div>
+
+                <StepperRow
+                  label="Complete 4-Flower / Season Set (一堂花)"
+                  sublabel={isSg ? '+1 Tai per full set (max 2)' : '+2 Fan per full set (max 2)'}
+                  value={selection.flowerSets}
+                  max={2}
+                  onChange={(v) =>
+                    updateSel({
+                      flowerSets: v,
+                      ...(v > 0 ? { noFlowers: false } : {}),
+                    })
+                  }
+                />
+
+                {isSg && (
+                  <>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <StepperRow
+                        label="Animal Bonus Tile"
+                        sublabel="动物花牌 · +1 Tai each"
+                        value={selection.animals}
+                        max={4}
+                        onChange={(v) => updateSel({ animals: v })}
+                      />
+                      <StepperRow
+                        label="Matched Animal Pair"
+                        sublabel="猫鼠 / 鸡蜈蚣 · +2 Tai"
+                        value={selection.animalPairs}
+                        max={2}
+                        onChange={(v) => updateSel({ animalPairs: v })}
+                      />
+                    </div>
+                    <StepperRow
+                      label="Kong in Hand (杠牌)"
+                      sublabel="+1 Tai per exposed/concealed kong"
+                      value={selection.kongsInHand}
+                      max={4}
+                      onChange={(v) => updateSel({ kongsInHand: v })}
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <ToggleChip
+                        label="Small 3 Dragons (小三元)"
+                        sublabel="+1 Tai on top of dragon pongs"
+                        active={selection.smallDragons}
+                        onClick={() =>
+                          updateSel({ smallDragons: !selection.smallDragons })
+                        }
+                      />
+                      <ToggleChip
+                        label="Small 4 Winds (小四喜)"
+                        sublabel="+2 Tai on top of wind pongs"
+                        active={selection.smallWinds}
+                        onClick={() =>
+                          updateSel({ smallWinds: !selection.smallWinds })
+                        }
+                      />
+                    </div>
+                  </>
+                )}
+
+                {/* Special Win Circumstances */}
+                <div className="grid grid-cols-3 gap-1.5">
+                  <ToggleChip
+                    label="Kong Win"
+                    sublabel="杠上开花 +1"
+                    active={selection.kongWin}
+                    onClick={() => updateSel({ kongWin: !selection.kongWin })}
+                  />
+                  <ToggleChip
+                    label="Last Tile"
+                    sublabel="海底捞月 +1"
+                    active={selection.lastTile}
+                    onClick={() => updateSel({ lastTile: !selection.lastTile })}
+                  />
+                  <ToggleChip
+                    label="Rob Kong"
+                    sublabel="抢杠 +1"
+                    active={selection.robKong}
+                    onClick={() => updateSel({ robKong: !selection.robKong })}
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           {/* 4. Optional Tile & Flower Composition Accordion */}
@@ -780,9 +993,9 @@ export function MahjongWinModal({
                 </div>
                 <div className="text-[10px] text-slate-500 dark:text-slate-400">
                   {hasCompositionData(composition)
-                    ? `${melds.length} melds${pairTile ? ' + pair' : ''} · ${
-                        flowers.length + seasons.length
-                      } flowers/seasons${
+                    ? `${melds.length} melds${pairTile ? ' + pair' : ''}${
+                        freeTiles.length > 0 ? ` + ${freeTiles.length} single` : ''
+                      } · ${flowers.length + seasons.length} flowers/seasons${
                         isSg && animals.length > 0 ? ` · ${animals.length} animals` : ''
                       }`
                     : 'Expand to record exact tiles & flowers or auto-detect hand'}
@@ -800,13 +1013,16 @@ export function MahjongWinModal({
                 {/* Current Built Hand */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                    <span>Melds ({melds.length}/4) &amp; Pair</span>
-                    {(melds.length > 0 || pairTile) && (
+                    <span>
+                      Tiles ({totalSlotCount}/14) · Melds ({melds.length}/4)
+                    </span>
+                    {(melds.length > 0 || pairTile || freeTiles.length > 0) && (
                       <button
                         type="button"
                         onClick={() => {
                           setMelds([]);
                           setPairTile(null);
+                          setFreeTiles([]);
                           setDetectMsg(null);
                         }}
                         className="text-[10px] font-semibold text-rose-600 hover:underline dark:text-rose-400"
@@ -853,23 +1069,38 @@ export function MahjongWinModal({
                         </button>
                       </span>
                     )}
-                    {melds.length === 0 && !pairTile && (
+                    {freeTiles.map((code, idx) => (
+                      <button
+                        key={`ft-${idx}-${code}`}
+                        type="button"
+                        onClick={() =>
+                          setFreeTiles((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        title="Tap to remove single tile"
+                        className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2 py-1 text-[11px] font-extrabold text-sky-900 hover:border-rose-300 hover:bg-rose-50 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-200"
+                      >
+                        <span>{formatTileLabel(code)}</span>
+                        <X className="h-2.5 w-2.5 opacity-60" />
+                      </button>
+                    ))}
+                    {melds.length === 0 && !pairTile && freeTiles.length === 0 && (
                       <span className="text-[11px] italic text-slate-400">
-                        Tap a meld type and tile below to add
+                        Tap a meld type or + Single and choose tiles below
                       </span>
                     )}
                   </div>
                 </div>
 
-                {/* Add Meld / Pair Controls */}
+                {/* Add Meld / Pair / Single Controls */}
                 <div className="space-y-2">
-                  <div className="grid grid-cols-4 gap-1 rounded-xl bg-white p-1 ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700">
+                  <div className="grid grid-cols-5 gap-1 rounded-xl bg-white p-1 ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700">
                     {(
                       [
                         { id: 'chow', label: '+ Chow' },
                         { id: 'pong', label: '+ Pong' },
                         { id: 'kong', label: '+ Kong' },
-                        { id: 'pair', label: 'Set Pair' },
+                        { id: 'pair', label: 'Pair' },
+                        { id: 'single', label: '+ Single' },
                       ] as const
                     ).map((a) => (
                       <button
@@ -886,6 +1117,21 @@ export function MahjongWinModal({
                       </button>
                     ))}
                   </div>
+
+                  {builderAction === 'single' && isMcr && (
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg bg-sky-50/80 px-2.5 py-1.5 text-[10px] text-sky-900 dark:bg-sky-950/40 dark:text-sky-200">
+                      <span>
+                        Use <strong>+ Single</strong> for Knitted Straight, Honors &amp; Knitted, Seven Pairs, or 13 Orphans.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleQuickAddKnitted}
+                        className="shrink-0 rounded-md bg-sky-600 px-2 py-1 font-extrabold text-white hover:bg-sky-700"
+                      >
+                        + 147·258·369
+                      </button>
+                    </div>
+                  )}
 
                   <div className="grid grid-cols-4 gap-1">
                     {(
@@ -1103,7 +1349,7 @@ export function MahjongWinModal({
                     <button
                       type="button"
                       onClick={() =>
-                        setOverrideScore((s) => Math.min(config.maxCap, s + 1))
+                        setOverrideScore((s) => Math.min(maxOverrideScore, s + 1))
                       }
                       className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                     >
@@ -1121,6 +1367,12 @@ export function MahjongWinModal({
               )}
             </div>
 
+            {evaluation.warnings.length > 0 && (
+              <div className="rounded-xl bg-amber-50 px-2.5 py-2 text-[11px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                {evaluation.warnings[0]}
+              </div>
+            )}
+
             {!useOverride && evaluation.errors.length > 0 && (
               <div className="rounded-xl bg-rose-50 px-2.5 py-2 text-[11px] font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
                 {evaluation.errors[0]}
@@ -1130,7 +1382,11 @@ export function MahjongWinModal({
             {payoutPreview && (
               <div className="space-y-1.5 border-t border-emerald-200/70 pt-2 dark:border-emerald-800/60">
                 <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                  <span>Base Unit: {payoutPreview.basePoints} pts</span>
+                  <span>
+                    {isMcr
+                      ? `Base Pay: ${payoutPreview.basePoints} pts (Fan + 8)`
+                      : `Base Unit: ${payoutPreview.basePoints} pts`}
+                  </span>
                   <span className="font-bold text-emerald-700 dark:text-emerald-400">
                     Zero-Sum ✓
                   </span>

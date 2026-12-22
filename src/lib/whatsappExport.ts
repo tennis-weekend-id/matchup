@@ -4,6 +4,7 @@ import {
   INSTANT_KIND_META,
   WIND_BY_ID,
   computeMahjongMeetSummary,
+  getMahjongVariantLabel,
   getScoreUnitLabel,
   isMahjongSeatReplaceEvent,
   resolveMahjongEventSeatTimeline,
@@ -123,7 +124,7 @@ export function formatMeetWhatsAppResults(
 
     const lines: string[] = [
       `*${meet.title} — Mahjong Results*`,
-      `${cfg.variant === 'hongkong' ? 'Hong Kong (Fan)' : 'Singapore (Tai)'} · ${meet.date} · ${meet.clubName}`,
+      `${getMahjongVariantLabel(cfg.variant)} · ${meet.date} · ${meet.clubName}`,
     ];
 
     if (summary && summary.players.length > 0) {

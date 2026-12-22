@@ -384,12 +384,13 @@ export function LeaderboardPage() {
         {/* Format toggle (or Mahjong Variant toggle) + search icon */}
         <div className="flex items-center gap-1.5">
           {isMahjong ? (
-            <div className="grid flex-1 grid-cols-3 gap-1 rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800">
+            <div className="grid flex-1 grid-cols-4 gap-1 rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800">
               {(
                 [
                   { id: 'all', label: 'All' },
                   { id: 'singapore', label: 'Singapore' },
                   { id: 'hongkong', label: 'Hong Kong' },
+                  { id: 'mcr', label: 'MCR' },
                 ] as const
               ).map((v) => (
                 <button
@@ -692,6 +693,8 @@ export function LeaderboardPage() {
                   ? 'Mahjong'
                   : mahjongVariantFilter === 'hongkong'
                   ? 'Hong Kong Mahjong'
+                  : mahjongVariantFilter === 'mcr'
+                  ? 'Chinese Official (MCR) Mahjong'
                   : 'Singapore Mahjong'
               } sessions in ${seasonLabel} yet.`}
             />

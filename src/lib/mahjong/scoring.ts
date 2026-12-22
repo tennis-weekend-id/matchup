@@ -1,4 +1,5 @@
 import {
+  MCR_KNITTED_HAND_IDS,
   getPatternById,
   getScoreUnitLabel,
 } from './catalog';
@@ -36,9 +37,20 @@ export function computeBasePoints(
   effectiveScore: number,
   config: Pick<MahjongConfig, 'variant' | 'maxCap' | 'hkScaleMode' | 'pointMultiplier'>
 ): number {
+  const mult = Math.max(1, Math.trunc(config.pointMultiplier || 1));
+
+  if (config.variant === 'mcr') {
+    const rawCap = Math.max(0, Math.trunc(config.maxCap || 0));
+    const fan =
+      rawCap > 0
+        ? Math.max(0, Math.min(rawCap, Math.floor(effectiveScore)))
+        : Math.max(0, Math.floor(effectiveScore));
+    // Official MCR base payment = Fan + 8
+    return (fan + 8) * mult;
+  }
+
   const cap = Math.max(0, Math.min(13, Math.trunc(config.maxCap)));
   const clamped = Math.max(0, Math.min(cap, Math.floor(effectiveScore)));
-  const mult = Math.max(1, Math.trunc(config.pointMultiplier || 1));
 
   if (config.variant === 'hongkong') {
     const scale: MahjongHkScaleMode = config.hkScaleMode ?? 'half_spicy';
@@ -64,6 +76,330 @@ export interface HandEvaluationResult {
   capped: boolean;
 }
 
+const MCR_UNRELATED_KNITTED_IDS = new Set([
+  'lesserHonorsKnitted',
+  'greaterHonorsKnitted',
+]);
+
+const MCR_IMPLIED_CONCEALED_IDS = new Set([
+  'lesserHonorsKnitted',
+  'greaterHonorsKnitted',
+  'sevenPairs',
+  'sevenShiftedPairs',
+  'thirteen',
+  'nineGates',
+  'fourConcealed',
+]);
+
+const MCR_IMPLIED_NO_HONORS_PRIMARY_IDS = new Set([
+  'allChow',
+  'allEvenPungs',
+  'lowerTiles',
+  'middleTiles',
+  'upperTiles',
+  'allTerminals',
+  'pureTerminalChows',
+  'nineGates',
+  'sevenShiftedPairs',
+]);
+
+function evaluateMcrHand(
+  selection: MahjongWinSelection,
+  config: MahjongConfig,
+  context: {
+    winMethod: MahjongWinMethod;
+    winnerSeatWind: MahjongWind;
+    tableWind: MahjongWind;
+  }
+): HandEvaluationResult {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const breakdown: MahjongBreakdownItem[] = [];
+
+  const primary = getPatternById('mcr', selection.primaryHandId);
+  if (!primary || (primary.category !== 'base' && primary.category !== 'limit')) {
+    return {
+      valid: false,
+      errors: ['Select a valid MCR winning hand.'],
+      warnings: [],
+      breakdown: [],
+      primaryHandName: 'Unknown Hand',
+      primaryIsLimit: false,
+      calculatedScore: 0,
+      effectiveScore: 0,
+      capped: false,
+    };
+  }
+
+  const primaryIsLimit = primary.category === 'limit';
+  const isSelfDraw = context.winMethod === 'self_draw';
+  const isKnitted = MCR_KNITTED_HAND_IDS.has(primary.id);
+  const isUnrelatedKnitted = MCR_UNRELATED_KNITTED_IDS.has(primary.id);
+  const flowerPoints = Math.max(0, Math.min(8, Math.trunc(selection.flowersCount ?? 0)));
+  const extraIds = Array.from(new Set(selection.mcrExtraFans ?? []));
+
+  // Official MCR Chicken Hand (无番和 — 8 Pts): valid ONLY when 0 points from all other fans (flowers allowed)
+  if (primary.id === 'chicken') {
+    const hasOtherFans =
+      isSelfDraw ||
+      selection.suitId !== 'none' ||
+      selection.dragonPongs > 0 ||
+      selection.seatWindPong ||
+      selection.roundWindPong ||
+      selection.concealedHand ||
+      selection.pureStraight ||
+      selection.kongWin ||
+      selection.lastTile ||
+      selection.robKong ||
+      extraIds.length > 0;
+
+    if (isSelfDraw) {
+      errors.push(
+        'Chicken Hand (无番和) cannot be won by Self-Draw — Self-Draw itself scores 1 Pt. Select Standard / Composite Hand instead.'
+      );
+    } else if (hasOtherFans) {
+      errors.push(
+        'Chicken Hand (无番和) applies only when no other fans (except flowers) are present — select Standard / Composite Hand instead.'
+      );
+    }
+
+    breakdown.push({
+      id: primary.id,
+      label: primary.name,
+      zh: primary.zh,
+      value: primary.value,
+    });
+  } else {
+    if (primary.value > 0) {
+      breakdown.push({
+        id: primary.id,
+        label: primary.name,
+        zh: primary.zh,
+        value: primary.value,
+      });
+    }
+
+    // Suit stacking (disallowed for knitted hands and 64-88 Pt limit hands)
+    if (!primaryIsLimit && !isKnitted && selection.suitId !== 'none') {
+      const suitDef = getPatternById('mcr', selection.suitId);
+      if (suitDef) {
+        breakdown.push({
+          id: suitDef.id,
+          label: suitDef.name,
+          zh: suitDef.zh,
+          value: suitDef.value,
+        });
+      }
+    } else if (selection.suitId !== 'none') {
+      warnings.push(
+        isKnitted
+          ? 'Knitted hands use all 3 suits and cannot combine with Half/Full Flush.'
+          : 'Suit bonus does not stack with this special hand.'
+      );
+    }
+
+    // Concealed / Fully Concealed / Self-Draw (official MCR implication rules)
+    const impliesSelfDrawViaCircumstance =
+      isSelfDraw && (selection.kongWin || selection.lastTile);
+    const impliesConcealed = MCR_IMPLIED_CONCEALED_IDS.has(primary.id);
+
+    if (impliesConcealed) {
+      if (isSelfDraw && !impliesSelfDrawViaCircumstance) {
+        const zimo = getPatternById('mcr', 'selfDraw');
+        if (zimo) {
+          breakdown.push({
+            id: zimo.id,
+            label: zimo.name,
+            zh: zimo.zh,
+            value: zimo.value,
+          });
+        }
+      }
+    } else if (selection.concealedHand && isSelfDraw && !impliesSelfDrawViaCircumstance) {
+      const fully = getPatternById('mcr', 'fullyConcealed');
+      if (fully) {
+        breakdown.push({
+          id: fully.id,
+          label: fully.name,
+          zh: fully.zh,
+          value: fully.value,
+        });
+      }
+    } else if (selection.concealedHand && !isSelfDraw) {
+      const conc = getPatternById('mcr', 'concealed');
+      if (conc) {
+        breakdown.push({
+          id: conc.id,
+          label: conc.name,
+          zh: conc.zh,
+          value: conc.value,
+        });
+      }
+    } else if (isSelfDraw && !impliesSelfDrawViaCircumstance) {
+      const zimo = getPatternById('mcr', 'selfDraw');
+      if (zimo) {
+        breakdown.push({
+          id: zimo.id,
+          label: zimo.name,
+          zh: zimo.zh,
+          value: zimo.value,
+        });
+      }
+    }
+
+    // Dragon pungs (1 = +2 Dragon Pung, 2 = +6 Two Dragon Pungs)
+    if (
+      !isUnrelatedKnitted &&
+      primary.id !== 'bigDragons' &&
+      primary.id !== 'littleThreeDragons'
+    ) {
+      const dCount = Math.max(0, Math.min(3, Math.trunc(selection.dragonPongs || 0)));
+      if (dCount === 1) {
+        const def = getPatternById('mcr', 'dragonPung');
+        if (def) {
+          breakdown.push({ id: def.id, label: def.name, zh: def.zh, value: def.value });
+        }
+      } else if (dCount >= 2) {
+        const def = getPatternById('mcr', 'twoDragonPungs');
+        if (def) {
+          breakdown.push({ id: def.id, label: def.name, zh: def.zh, value: def.value });
+        }
+        if (dCount === 3) {
+          warnings.push('3 Dragon Pungs qualifies for Big Three Dragons (88 Pts).');
+        }
+      }
+    }
+
+    // Seat Wind (+2) & Prevalent Wind (+2) — always stack in 100% MCR (except Big Four Winds)
+    if (!isUnrelatedKnitted && primary.id !== 'bigWinds') {
+      if (selection.seatWindPong) {
+        const seatDef = getPatternById('mcr', 'seatWind');
+        if (seatDef) {
+          breakdown.push({
+            id: seatDef.id,
+            label: seatDef.name,
+            zh: seatDef.zh,
+            value: seatDef.value,
+          });
+        }
+      }
+      if (selection.roundWindPong) {
+        const roundDef = getPatternById('mcr', 'roundWind');
+        if (roundDef) {
+          breakdown.push({
+            id: roundDef.id,
+            label: roundDef.name,
+            zh: roundDef.zh,
+            value: roundDef.value,
+          });
+        }
+      }
+    }
+
+    // Pure Straight (+16) — only valid with standard meld hands
+    if (
+      selection.pureStraight &&
+      !isKnitted &&
+      primary.id !== 'allPong' &&
+      primary.id !== 'sevenPairs' &&
+      primary.id !== 'thirteen'
+    ) {
+      const ps = getPatternById('mcr', 'pureStraight');
+      if (ps) {
+        breakdown.push({ id: ps.id, label: ps.name, zh: ps.zh, value: ps.value });
+      }
+    }
+
+    // Additional selectable official MCR fans (with non-overlap exclusions)
+    const impliesNoHonors =
+      MCR_IMPLIED_NO_HONORS_PRIMARY_IDS.has(primary.id) ||
+      selection.suitId === 'fullColour' ||
+      extraIds.includes('allSimples') ||
+      extraIds.includes('upperFour') ||
+      extraIds.includes('lowerFour') ||
+      extraIds.includes('allFives') ||
+      extraIds.includes('threeSuitedTerminalChows') ||
+      extraIds.includes('allChowsBonus');
+
+    const excludesVoidedSuit =
+      isKnitted ||
+      selection.suitId !== 'none' ||
+      primary.id === 'allHonours' ||
+      primary.id === 'nineGates' ||
+      primary.id === 'sevenShiftedPairs' ||
+      primary.id === 'pureTerminalChows' ||
+      primary.id === 'thirteen' ||
+      extraIds.includes('allTypes');
+
+    for (const id of extraIds) {
+      const def = getPatternById('mcr', id);
+      if (!def || !def.mcrExtra) continue;
+      if (isUnrelatedKnitted) {
+        // Unrelated knitted hands have no melds/pair and imply All Types & Single Wait
+        continue;
+      }
+      if (id === 'noHonors' && impliesNoHonors) continue;
+      if (id === 'oneVoidedSuit' && excludesVoidedSuit) continue;
+      if (id === 'allChowsBonus' && primary.id !== 'knittedStraight') continue;
+      if (id === 'meldedHand' && (selection.concealedHand || isSelfDraw)) continue;
+      breakdown.push({
+        id: def.id,
+        label: def.name,
+        zh: def.zh,
+        value: def.value,
+      });
+    }
+
+    // Win circumstances (+8 Pts each in MCR)
+    const pushSpecial = (id: string, active: boolean) => {
+      if (!active) return;
+      const def = getPatternById('mcr', id);
+      if (!def) return;
+      breakdown.push({ id: def.id, label: def.name, zh: def.zh, value: def.value });
+    };
+    pushSpecial('kongWin', selection.kongWin);
+    pushSpecial('lastTile', selection.lastTile);
+    pushSpecial('robKong', selection.robKong);
+  }
+
+  // Flower / Season tiles (+1 Pt each, excluded from 8-point minimum)
+  if (flowerPoints > 0) {
+    breakdown.push({
+      id: 'flowerTile',
+      label: flowerPoints > 1 ? `Flower Tiles ×${flowerPoints}` : 'Flower Tile',
+      zh: flowerPoints > 1 ? `花牌 ×${flowerPoints}` : '花牌',
+      value: flowerPoints,
+    });
+  }
+
+  const calculatedScore = breakdown.reduce((sum, item) => sum + item.value, 0);
+  const nonFlowerScore = calculatedScore - flowerPoints;
+  const rawCap = Math.max(0, Math.trunc(config.maxCap || 0));
+  const effectiveScore = rawCap > 0 ? Math.min(calculatedScore, rawCap) : calculatedScore;
+  const capped = rawCap > 0 && calculatedScore > rawCap;
+
+  const minReq = Math.max(0, Math.trunc(config.minScore));
+  if (nonFlowerScore < minReq) {
+    errors.push(
+      `Minimum ${minReq} Pts required excluding flowers (current hand is ${nonFlowerScore} Pts${
+        flowerPoints > 0 ? ` + ${flowerPoints} flower bonus` : ''
+      }).`
+    );
+  }
+
+  return {
+    valid: errors.length === 0,
+    errors,
+    warnings,
+    breakdown,
+    primaryHandName: primary.name,
+    primaryIsLimit,
+    calculatedScore,
+    effectiveScore,
+    capped,
+  };
+}
+
 export function evaluateMahjongHand(
   selection: MahjongWinSelection,
   config: MahjongConfig,
@@ -73,6 +409,10 @@ export function evaluateMahjongHand(
     tableWind: MahjongWind;
   }
 ): HandEvaluationResult {
+  if (config.variant === 'mcr') {
+    return evaluateMcrHand(selection, config, context);
+  }
+
   const variant = config.variant;
   const unit = getScoreUnitLabel(variant);
   const errors: string[] = [];
@@ -298,6 +638,46 @@ export function computeWinDeltas(params: {
     params;
   const base = computeBasePoints(effectiveScore, config);
   const deltas: [number, number, number, number] = [0, 0, 0, 0];
+
+  if (config.variant === 'mcr') {
+    const mult = Math.max(1, Math.trunc(config.pointMultiplier || 1));
+    const mainPay = base; // (Fan + 8) * mult
+    const sidePay = 8 * mult;
+
+    if (winMethod === 'bao') {
+      if (baoSeat === undefined || baoSeat === null || baoSeat === winnerSeat) {
+        throw new Error('Select a responsible player (other than winner) for Pay-All.');
+      }
+      const total = mainPay * 3;
+      deltas[baoSeat] = -total;
+      deltas[winnerSeat] = total;
+      return { deltas, basePoints: mainPay };
+    }
+
+    if (winMethod === 'self_draw') {
+      for (let i = 0; i < 4; i++) {
+        if (i === winnerSeat) continue;
+        deltas[i] = -mainPay;
+      }
+      deltas[winnerSeat] = mainPay * 3;
+      return { deltas, basePoints: mainPay };
+    }
+
+    // MCR Discard win: discarder pays (Fan + 8) * mult, other two pay 8 * mult each
+    if (
+      shooterSeat === undefined ||
+      shooterSeat === null ||
+      shooterSeat === winnerSeat
+    ) {
+      throw new Error('Select the discarder (other than winner) for a discard win.');
+    }
+    for (let i = 0; i < 4; i++) {
+      if (i === winnerSeat) continue;
+      deltas[i] = i === shooterSeat ? -mainPay : -sidePay;
+    }
+    deltas[winnerSeat] = mainPay + sidePay * 2;
+    return { deltas, basePoints: mainPay };
+  }
 
   const isHkFullShooter =
     config.variant === 'hongkong' &&

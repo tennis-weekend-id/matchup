@@ -11,6 +11,7 @@ import {
   INSTANT_KIND_META,
   WIND_BY_ID,
   computeMahjongMeetSummary,
+  getMahjongVariantLabel,
   getScoreUnitLabel,
   isMahjongSeatReplaceEvent,
   resolveMahjongEventSeatTimeline,
@@ -1357,9 +1358,7 @@ export function buildMeetScorePdfBytes({
         : meet.mahjongSummary;
 
     builder.drawText(
-      `Mahjong Standings (${
-        mjConfig.variant === 'hongkong' ? 'Hong Kong Fan' : 'Singapore Tai'
-      })`,
+      `Mahjong Standings (${getMahjongVariantLabel(mjConfig.variant)})`,
       MARGIN_X,
       builder.y,
       { font: 'F2', size: 11, color: COLORS.slate900 }

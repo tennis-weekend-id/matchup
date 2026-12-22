@@ -11,6 +11,7 @@ import type {
 
 const SG_CAP_OPTIONS = [3, 4, 5, 6, 8, 10, 13] as const;
 const HK_CAP_OPTIONS = [5, 6, 8, 10, 13] as const;
+const MCR_CAP_OPTIONS = [0, 88, 128] as const;
 const STARTING_SCORE_OPTIONS = [0, 100, 500, 1000] as const;
 const POINT_MULTIPLIERS = [1, 2, 5, 10] as const;
 
@@ -26,10 +27,17 @@ export function MahjongConfigFields({
   const [showAdvanced, setShowAdvanced] = useState(false);
   const meta = SPORT_META.mahjong;
   const isHk = config.variant === 'hongkong';
+  const isMcr = config.variant === 'mcr';
   const unit = getScoreUnitLabel(config.variant);
   const isChickenMode = config.minScore === 0;
-  const capOptions = isHk ? HK_CAP_OPTIONS : SG_CAP_OPTIONS;
-  const minPointOptions = isHk ? ([1, 2, 3] as const) : ([1, 2, 3] as const);
+  const capOptions = isMcr
+    ? MCR_CAP_OPTIONS
+    : isHk
+    ? HK_CAP_OPTIONS
+    : SG_CAP_OPTIONS;
+  const minPointOptions = isMcr
+    ? ([4, 6, 8] as const)
+    : ([1, 2, 3] as const);
 
   function update(patch: Partial<MahjongConfig>) {
     onChange({ ...config, ...patch });
@@ -62,7 +70,13 @@ export function MahjongConfigFields({
             disabled={disabled}
             onClick={() =>
               update({
-                minScore: isChickenMode ? (isHk ? 3 : 1) : config.minScore,
+                minScore: isChickenMode
+                  ? isMcr
+                    ? 8
+                    : isHk
+                    ? 3
+                    : 1
+                  : config.minScore,
               })
             }
             className={`min-h-[42px] rounded-xl border px-2.5 py-1.5 text-left transition disabled:opacity-50 ${
@@ -71,7 +85,9 @@ export function MahjongConfigFields({
                 : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
             }`}
           >
-            <div className="text-xs font-bold">Points ({unit} Min)</div>
+            <div className="text-xs font-bold">
+              {isMcr ? 'Official MCR (8 Pts Min)' : `Points (${unit} Min)`}
+            </div>
             <div
               className={`text-[10px] ${
                 !isChickenMode
@@ -79,7 +95,9 @@ export function MahjongConfigFields({
                   : 'text-slate-500 dark:text-slate-400'
               }`}
             >
-              Require min {isHk ? 'Fan (起糊)' : 'Tai (起台)'}
+              {isMcr
+                ? 'Min 8 Pts excl. flowers (无番和 = 8 Pts)'
+                : `Require min ${isHk ? 'Fan (起糊)' : 'Tai (起台)'}`}
             </div>
           </button>
 
@@ -93,7 +111,9 @@ export function MahjongConfigFields({
                 : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
             }`}
           >
-            <div className="text-xs font-bold">Chicken Hand (鸡糊)</div>
+            <div className="text-xs font-bold">
+              {isMcr ? 'Casual (0 Min)' : 'Chicken Hand (鸡糊)'}
+            </div>
             <div
               className={`text-[10px] ${
                 isChickenMode
@@ -251,10 +271,11 @@ export function MahjongConfigFields({
           >
             {capOptions.map((c) => (
               <option key={c} value={c}>
-                {c} {unit}
-                {c === 5 && !isHk ? ' (SG Default)' : ''}
-                {c === 8 && isHk ? ' (HK Default)' : ''}
-                {c === 13 ? ' (No Cap)' : ''}
+                {isMcr && c === 0
+                  ? 'No Cap (MCR Official)'
+                  : `${c} ${unit}${c === 5 && !isHk && !isMcr ? ' (SG Default)' : ''}${
+                      c === 8 && isHk ? ' (HK Default)' : ''
+                    }${c === 13 && !isMcr ? ' (No Cap)' : ''}`}
               </option>
             ))}
           </select>
@@ -308,37 +329,49 @@ export function MahjongConfigFields({
           </div>
         </div>
 
-        <div>
-          <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-            On Draw Round (流局)
-          </label>
-          <div className="mt-1 grid grid-cols-2 gap-1.5">
-            {(
-              [
-                { id: 'stay', label: 'Dealer Stays' },
-                { id: 'rotate', label: 'Rotate East' },
-              ] as { id: MahjongDrawRule; label: string }[]
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                disabled={disabled}
-                onClick={() => update({ drawRule: opt.id })}
-                className={`min-h-[36px] rounded-lg border text-[11px] font-bold transition disabled:opacity-50 ${
-                  config.drawRule === opt.id
-                    ? meta.activeOptionClass
-                    : 'border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
+        {isMcr ? (
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Official MCR Table Rules
+            </label>
+            <div className="mt-1 rounded-lg border border-emerald-200 bg-white/80 px-2.5 py-2 text-[11px] font-semibold text-slate-700 dark:border-emerald-800/70 dark:bg-slate-800/80 dark:text-slate-200">
+              Fixed rotation every hand (win or draw) · Linear Fan + 8 payouts · No instant Kong/flower payouts
+            </div>
           </div>
-        </div>
+        ) : (
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+              On Draw Round (流局)
+            </label>
+            <div className="mt-1 grid grid-cols-2 gap-1.5">
+              {(
+                [
+                  { id: 'stay', label: 'Dealer Stays' },
+                  { id: 'rotate', label: 'Rotate East' },
+                ] as { id: MahjongDrawRule; label: string }[]
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => update({ drawRule: opt.id })}
+                  className={`min-h-[36px] rounded-lg border text-[11px] font-bold transition disabled:opacity-50 ${
+                    config.drawRule === opt.id
+                      ? meta.activeOptionClass
+                      : 'border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* Collapsible Instant Payouts & Double Wind */}
-      <div className="border-t border-emerald-200/70 pt-2 dark:border-emerald-800/60">
+      {/* Collapsible Instant Payouts & Double Wind (SG & HK only; official MCR has no instant payouts) */}
+      {!isMcr && (
+        <div className="border-t border-emerald-200/70 pt-2 dark:border-emerald-800/60">
         <button
           type="button"
           onClick={() => setShowAdvanced((prev) => !prev)}
@@ -481,7 +514,8 @@ export function MahjongConfigFields({
             </div>
           </div>
         )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

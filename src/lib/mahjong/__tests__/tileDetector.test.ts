@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildChowTiles,
+  buildKnittedStraightTiles,
   detectSelectionFromComposition,
   evaluateMahjongHand,
   getDefaultMahjongConfig,
@@ -89,5 +90,144 @@ describe('Optional Tile & Flower auto-detection', () => {
     });
     expect(res.selection.primaryHandId).toBe('bigDragons');
     expect(res.selection.suitId).toBe('none');
+  });
+
+  it('detects MCR Knitted Straight from 9 freeTiles + 1 meld + 1 pair with All Types & Dragon Pung', () => {
+    const comp: MahjongHandComposition = {
+      melds: [{ kind: 'pong', tiles: ['d1', 'd1', 'd1'] }],
+      pair: 'w1',
+      freeTiles: buildKnittedStraightTiles(['m', 'p', 's']),
+      flowers: [1, 3],
+      seasons: [2],
+    };
+    const res = detectSelectionFromComposition(comp, {
+      variant: 'mcr',
+      winnerSeatWind: 'east',
+      tableWind: 'south',
+      selfDraw: false,
+      concealedHand: false,
+    });
+    expect(res.problems).toHaveLength(0);
+    expect(res.selection.primaryHandId).toBe('knittedStraight');
+    expect(res.selection.suitId).toBe('none');
+    expect(res.selection.dragonPongs).toBe(1);
+    expect(res.selection.mcrExtraFans).toContain('allTypes');
+    expect(res.selection.flowersCount).toBe(3);
+
+    const ev = evaluateMahjongHand(
+      res.selection,
+      getDefaultMahjongConfig('mcr'),
+      { winMethod: 'discard', winnerSeatWind: 'east', tableWind: 'south' }
+    );
+    expect(ev.valid).toBe(true);
+    // Knitted Straight (12) + Dragon Pung (2) + All Types (6) + 3 Flowers (3) = 23 Pts
+    expect(ev.effectiveScore).toBe(23);
+  });
+
+  it('detects MCR Knitted Straight entered entirely as 14 freeTiles across any suit permutation', () => {
+    const comp: MahjongHandComposition = {
+      melds: [],
+      pair: null,
+      freeTiles: [
+        ...buildKnittedStraightTiles(['p', 's', 'm']), // 147p, 258s, 369m
+        'm4', 'm5', 'm6', // chow
+        'p3', 'p3', // numbered pair -> qualifies for All Chows (+2) too!
+      ],
+      flowers: [],
+      seasons: [],
+    };
+    const res = detectSelectionFromComposition(comp, {
+      variant: 'mcr',
+      winnerSeatWind: 'west',
+      tableWind: 'east',
+      selfDraw: true,
+      concealedHand: true,
+    });
+    expect(res.problems).toHaveLength(0);
+    expect(res.selection.primaryHandId).toBe('knittedStraight');
+    expect(res.selection.mcrExtraFans).toContain('allChowsBonus');
+
+    const ev = evaluateMahjongHand(
+      res.selection,
+      getDefaultMahjongConfig('mcr'),
+      { winMethod: 'self_draw', winnerSeatWind: 'west', tableWind: 'east' }
+    );
+    expect(ev.valid).toBe(true);
+    // Knitted Straight (12) + Fully Concealed (4) + All Chows (2) = 18 Pts
+    expect(ev.effectiveScore).toBe(18);
+  });
+
+  it('detects MCR Lesser Honors & Knitted Tiles (12 Pts) and Greater Honors & Knitted Tiles (24 Pts)', () => {
+    // Greater: all 7 distinct honors + 7 knitted suit tiles
+    const greaterComp: MahjongHandComposition = {
+      melds: [],
+      pair: null,
+      freeTiles: [
+        'w1', 'w2', 'w3', 'w4', 'd1', 'd2', 'd3',
+        'm1', 'm4', 'm7', 'p2', 'p5', 's3', 's9',
+      ],
+      flowers: [],
+      seasons: [],
+    };
+    const greaterRes = detectSelectionFromComposition(greaterComp, {
+      variant: 'mcr',
+      winnerSeatWind: 'east',
+      tableWind: 'east',
+      selfDraw: false,
+    });
+    expect(greaterRes.selection.primaryHandId).toBe('greaterHonorsKnitted');
+    const greaterEv = evaluateMahjongHand(
+      greaterRes.selection,
+      getDefaultMahjongConfig('mcr'),
+      { winMethod: 'discard', winnerSeatWind: 'east', tableWind: 'east' }
+    );
+    expect(greaterEv.valid).toBe(true);
+    expect(greaterEv.effectiveScore).toBe(24);
+
+    // Lesser: 5 distinct honors + 9 knitted suit tiles
+    const lesserComp: MahjongHandComposition = {
+      melds: [],
+      pair: null,
+      freeTiles: [
+        'w1', 'w2', 'w3', 'd1', 'd2',
+        ...buildKnittedStraightTiles(['s', 'm', 'p']),
+      ],
+      flowers: [],
+      seasons: [],
+    };
+    const lesserRes = detectSelectionFromComposition(lesserComp, {
+      variant: 'mcr',
+      winnerSeatWind: 'south',
+      tableWind: 'east',
+      selfDraw: true,
+    });
+    expect(lesserRes.selection.primaryHandId).toBe('lesserHonorsKnitted');
+    const lesserEv = evaluateMahjongHand(
+      lesserRes.selection,
+      getDefaultMahjongConfig('mcr'),
+      { winMethod: 'self_draw', winnerSeatWind: 'south', tableWind: 'east' }
+    );
+    expect(lesserEv.valid).toBe(true);
+    // Lesser Honors & Knitted (12) + Self-Draw (1) = 13 Pts
+    expect(lesserEv.effectiveScore).toBe(13);
+
+    // Negative: conflicting suit residue (m1 and m2 together) should NOT detect Lesser Honors & Knitted
+    const invalidComp: MahjongHandComposition = {
+      melds: [],
+      pair: null,
+      freeTiles: [
+        'w1', 'w2', 'w3', 'w4', 'd1', 'd2', 'd3',
+        'm1', 'm2', 'm7', 'p2', 'p5', 's3', 's9',
+      ],
+      flowers: [],
+      seasons: [],
+    };
+    const invalidRes = detectSelectionFromComposition(invalidComp, {
+      variant: 'mcr',
+      winnerSeatWind: 'east',
+      tableWind: 'east',
+      selfDraw: false,
+    });
+    expect(invalidRes.selection.primaryHandId).toBe('standardMcr');
   });
 });

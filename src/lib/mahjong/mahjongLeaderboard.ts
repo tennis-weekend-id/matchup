@@ -95,6 +95,7 @@ interface MutableMahjongAgg {
   bestHandName: string | null;
   sgGames: number;
   hkGames: number;
+  mcrGames: number;
   sessions: MahjongPlayerSessionRecord[];
 }
 
@@ -181,6 +182,7 @@ export function computeMahjongLeaderboard(
       bestHandName: null,
       sgGames: 0,
       hkGames: 0,
+      mcrGames: 0,
       sessions: [],
     };
     map.set(canonicalId, created);
@@ -257,6 +259,7 @@ export function computeMahjongLeaderboard(
       }
 
       if (summary.variant === 'hongkong') entry.hkGames += 1;
+      else if (summary.variant === 'mcr') entry.mcrGames += 1;
       else entry.sgGames += 1;
 
       entry.sessions.push({
@@ -299,6 +302,7 @@ export function computeMahjongLeaderboard(
     bestHandName: s.bestHandName,
     sgGames: s.sgGames,
     hkGames: s.hkGames,
+    mcrGames: s.mcrGames,
     recentSessions: s.sessions,
   }));
 

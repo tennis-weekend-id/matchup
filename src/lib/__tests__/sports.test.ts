@@ -213,10 +213,14 @@ describe('evaluateMatchScore', () => {
     expect(getDefaultPresetForSport('padel')).toBe('pad_set_6');
   });
 
-  it('provides Singapore and Hong Kong scoring presets for Mahjong', () => {
+  it('provides Singapore, Hong Kong, and MCR scoring presets for Mahjong', () => {
     const mjPresets = getPresetsForSport('mahjong');
-    expect(mjPresets).toHaveLength(2);
-    expect(mjPresets.map((p) => p.id)).toEqual(['mj_singapore', 'mj_hongkong']);
+    expect(mjPresets).toHaveLength(3);
+    expect(mjPresets.map((p) => p.id)).toEqual([
+      'mj_singapore',
+      'mj_hongkong',
+      'mj_mcr',
+    ]);
     expect(getDefaultPresetForSport('mahjong')).toBe('mj_singapore');
     expect(SPORT_META.mahjong.venueUnit).toBe('Table');
     expect(SPORT_META.mahjong.activePillClass).toContain('emerald-');

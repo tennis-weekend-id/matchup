@@ -133,7 +133,7 @@ export function EditMeetModal({
           ...defaults,
           startingScore: mahjongConfig.startingScore,
           pointMultiplier: mahjongConfig.pointMultiplier,
-          drawRule: mahjongConfig.drawRule,
+          drawRule: nextVariant === 'mcr' ? 'rotate' : mahjongConfig.drawRule,
           minScore: mahjongConfig.minScore === 0 ? 0 : defaults.minScore,
         });
       }

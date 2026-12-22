@@ -276,4 +276,43 @@ describe('Mahjong Season Leaderboard', () => {
     expect(res.rows[0].playerId).toBe('u5');
     expect(res.rows[0].firstPlaces).toBe(1);
   });
+
+  it('filters and aggregates Chinese Official (MCR) sessions independently', () => {
+    const mcrMeet = makeMahjongMeet({
+      id: 'm-mcr-2026',
+      title: 'Saturday MCR Mahjong',
+      scoringPresetId: 'mj_mcr',
+      date: '2026-09-01',
+      status: 'completed',
+      mahjongSummary: {
+        variant: 'mcr',
+        totalHands: 16,
+        totalWins: 14,
+        totalDraws: 2,
+        totalInstants: 0,
+        currentRound: 17,
+        currentTableWind: 'east',
+        currentDealerSeat: 0,
+        dealerStreak: 0,
+        updatedAt: Date.parse('2026-09-01T16:00:00Z'),
+        players: [
+          { seatIndex: 0, playerId: 'u1', displayName: 'Alice', isGuestWalkIn: false, netPoints: 84, handsWon: 5, selfDraws: 2, discardWins: 3, baoWins: 0, dealIns: 2, kongs: 0, instantPoints: 0, highestHandScore: 24, highestHandName: 'Greater Honors & Knitted Tiles' },
+          { seatIndex: 1, playerId: 'u2', displayName: 'Bob', isGuestWalkIn: false, netPoints: 12, handsWon: 4, selfDraws: 1, discardWins: 3, baoWins: 0, dealIns: 3, kongs: 0, instantPoints: 0, highestHandScore: 12, highestHandName: 'Knitted Straight' },
+          { seatIndex: 2, playerId: 'u3', displayName: 'Carol', isGuestWalkIn: false, netPoints: -36, handsWon: 3, selfDraws: 0, discardWins: 3, baoWins: 0, dealIns: 3, kongs: 0, instantPoints: 0, highestHandScore: 12, highestHandName: 'Lesser Honors & Knitted Tiles' },
+          { seatIndex: 3, playerId: 'u4', displayName: 'Dave', isGuestWalkIn: false, netPoints: -60, handsWon: 2, selfDraws: 0, discardWins: 2, baoWins: 0, dealIns: 3, kongs: 0, instantPoints: 0, highestHandScore: 8, highestHandName: 'Chicken Hand' },
+        ],
+      },
+    });
+
+    const mcrOnly = computeMahjongLeaderboard([sgCompleted, hkLive, mcrMeet], {
+      variantFilter: 'mcr',
+      seasonYear: 2026,
+    });
+    expect(mcrOnly.totalSessions).toBe(1);
+    expect(mcrOnly.isZeroSumValid).toBe(true);
+    expect(mcrOnly.rows[0].displayName).toBe('Alice');
+    expect(mcrOnly.rows[0].mcrGames).toBe(1);
+    expect(mcrOnly.rows[0].bestHandScore).toBe(24);
+    expect(mcrOnly.rows[0].bestHandName).toBe('Greater Honors & Knitted Tiles');
+  });
 });

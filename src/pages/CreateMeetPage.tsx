@@ -161,7 +161,7 @@ export function CreateMeetPage() {
           ...defaults,
           startingScore: mahjongConfig.startingScore,
           pointMultiplier: mahjongConfig.pointMultiplier,
-          drawRule: mahjongConfig.drawRule,
+          drawRule: nextVariant === 'mcr' ? 'rotate' : mahjongConfig.drawRule,
           // Preserve Chicken Hand mode if host explicitly selected 0 min
           minScore: mahjongConfig.minScore === 0 ? 0 : defaults.minScore,
         });

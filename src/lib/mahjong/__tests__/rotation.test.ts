@@ -280,4 +280,30 @@ describe('Mahjong round & table wind rotation', () => {
     expect(seatsBeforeReturn[1].playerId).toBe('p1');
     expect(seatsBeforeReturn[3].playerId).toBe('p4');
   });
+
+  it('rotates dealer clockwise after EVERY hand (win or draw) in 100% MCR rules', () => {
+    const mcrCfg = getDefaultMahjongConfig('mcr');
+    const events: MahjongEvent[] = [
+      // R1: Dealer Seat 0 (Alice) wins -> in MCR, dealer STILL rotates to Seat 1 (streak=0)
+      makeEvent({ seq: 1, type: 'win', winnerSeat: 0, winMethod: 'self_draw', effectiveScore: 12, deltas: [60, -20, -20, -20] }),
+      // R2: Draw -> dealer rotates to Seat 2
+      makeEvent({ seq: 2, type: 'draw', deltas: [0, 0, 0, 0] }),
+      // R3: Dealer Seat 2 wins -> dealer rotates to Seat 3
+      makeEvent({ seq: 3, type: 'win', winnerSeat: 2, winMethod: 'discard', shooterSeat: 0, effectiveScore: 8, deltas: [-16, -8, 32, -8] }),
+      // R4: Seat 1 wins -> dealer wraps 3 -> 0 and Table Wind advances East -> South!
+      makeEvent({ seq: 4, type: 'win', winnerSeat: 1, winMethod: 'discard', shooterSeat: 3, effectiveScore: 12, deltas: [-8, 36, -8, -20] }),
+    ];
+
+    const afterR1 = computeMahjongTableState(events.slice(0, 1), mcrCfg);
+    expect(afterR1.roundNumber).toBe(2);
+    expect(afterR1.dealerSeat).toBe(1);
+    expect(afterR1.streak).toBe(0);
+    expect(afterR1.tableWind).toBe('east');
+
+    const afterR4 = computeMahjongTableState(events, mcrCfg);
+    expect(afterR4.roundNumber).toBe(5);
+    expect(afterR4.dealerSeat).toBe(0);
+    expect(afterR4.streak).toBe(0);
+    expect(afterR4.tableWind).toBe('south');
+  });
 });

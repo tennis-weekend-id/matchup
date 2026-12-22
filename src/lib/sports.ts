@@ -300,6 +300,19 @@ export const SCORING_PRESETS: Record<ScoringPresetId, ScoringPreset> = {
     allowDraw: true,
     estimatedMinutes: 90,
   },
+  mj_mcr: {
+    id: 'mj_mcr',
+    sport: 'mahjong',
+    label: 'Chinese Official (MCR)',
+    description: '8-pt minimum (excl. flowers) · Linear Fan + 8 payout · Knitted Straight & 88-pt hands',
+    mode: 'total',
+    maxSets: 1,
+    setsToWin: 1,
+    defaultTarget: 8,
+    unitLabel: 'Pts',
+    allowDraw: true,
+    estimatedMinutes: 90,
+  },
 };
 
 const LEGACY_SCORING_PRESETS: Record<string, ScoringPreset> = {

@@ -194,17 +194,21 @@ export function sortEventsChronologically(
  *
  * Wind rotation rule:
  * - Starts at Round 1, Table Wind = East (0), Dealer = Seat 0 (starting East player).
- * - If Dealer wins: Dealer stays, streak += 1, roundNumber += 1, Table Wind stays.
- * - If Non-dealer wins: Dealer rotates clockwise (dealer + 1) % 4, streak = 0, roundNumber += 1.
- *   When Dealer wraps back to Seat 0 (the starting East player), Table Wind advances
- *   East -> South -> West -> North -> East.
- * - Draw round: increments roundNumber and follows config.drawRule ('stay' or 'rotate').
+ * - Official MCR (variant === 'mcr'): Dealer ALWAYS rotates clockwise after every hand
+ *   (win or draw, regardless of who won), advancing Table Wind every 4 hands (16-hand match).
+ * - SG / HK:
+ *   - If Dealer wins: Dealer stays, streak += 1, roundNumber += 1, Table Wind stays.
+ *   - If Non-dealer wins: Dealer rotates clockwise (dealer + 1) % 4, streak = 0, roundNumber += 1.
+ *     When Dealer wraps back to Seat 0 (the starting East player), Table Wind advances
+ *     East -> South -> West -> North -> East.
+ *   - Draw round: increments roundNumber and follows config.drawRule ('stay' or 'rotate').
  * - Instant payout / adjustment (including seat replacements): updates totals only;
  *   does NOT advance round, rotate dealer, or alter seat winds.
  */
 export function computeMahjongTableState(
   events: readonly MahjongEvent[],
-  config: Pick<MahjongConfig, 'drawRule'>
+  config: Pick<MahjongConfig, 'drawRule'> &
+    Partial<Pick<MahjongConfig, 'variant'>>
 ): MahjongTableState {
   let roundNumber = 1;
   let tableWindIndex: MahjongSeatIndex = 0;
@@ -215,6 +219,7 @@ export function computeMahjongTableState(
   let totalInstants = 0;
   const totals: [number, number, number, number] = [0, 0, 0, 0];
 
+  const isMcr = config.variant === 'mcr';
   const ordered = sortEventsChronologically(events);
 
   for (const ev of ordered) {
@@ -227,7 +232,7 @@ export function computeMahjongTableState(
     if (ev.type === 'win') {
       totalWins += 1;
       roundNumber += 1;
-      if (ev.winnerSeat === dealerSeat) {
+      if (!isMcr && ev.winnerSeat === dealerSeat) {
         streak += 1;
       } else {
         const nextDealer = ((dealerSeat + 1) % 4) as MahjongSeatIndex;
@@ -240,7 +245,7 @@ export function computeMahjongTableState(
     } else if (ev.type === 'draw') {
       totalDraws += 1;
       roundNumber += 1;
-      if (config.drawRule === 'rotate') {
+      if (isMcr || config.drawRule === 'rotate') {
         const nextDealer = ((dealerSeat + 1) % 4) as MahjongSeatIndex;
         dealerSeat = nextDealer;
         streak = 0;

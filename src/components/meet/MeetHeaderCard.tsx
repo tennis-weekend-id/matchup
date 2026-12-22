@@ -196,13 +196,15 @@ export function MeetHeaderCard({
                   className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${mahjongMeta.softBadgeClass}`}
                 >
                   {mahjongCfg.minScore === 0
-                    ? 'Chicken Hand'
+                    ? mahjongCfg.variant === 'mcr'
+                      ? '0 Min'
+                      : 'Chicken Hand'
                     : `Min ${mahjongCfg.minScore} ${getScoreUnitLabel(mahjongCfg.variant)}`}
                 </span>
                 <span
                   className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${mahjongMeta.softBadgeClass}`}
                 >
-                  Cap {mahjongCfg.maxCap}
+                  {mahjongCfg.maxCap > 0 ? `Cap ${mahjongCfg.maxCap}` : 'No Cap'}
                 </span>
                 {mahjongCfg.variant === 'hongkong' && (
                   <span
@@ -211,6 +213,13 @@ export function MeetHeaderCard({
                     {(mahjongCfg.hkPayoutMode ?? 'full_shooter') === 'full_shooter'
                       ? 'Full-Shooter'
                       : 'Half-Shooter'}
+                  </span>
+                )}
+                {mahjongCfg.variant === 'mcr' && (
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${mahjongMeta.softBadgeClass}`}
+                  >
+                    Fan + 8
                   </span>
                 )}
               </>

@@ -2,6 +2,7 @@ import { Award, ChevronRight, Crown, Sparkles, Trophy, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useDialogA11y } from '../../hooks/useDialogA11y';
 import { getPlayerInitials } from '../../lib/leaderboard';
+import { getMahjongVariantShortLabel } from '../../lib/mahjong';
 import type { MahjongLeaderboardRow } from '../../types';
 
 export function MahjongPlayerStatsModal({
@@ -19,6 +20,11 @@ export function MahjongPlayerStatsModal({
   const netStr = row.netPoints > 0 ? `+${row.netPoints}` : String(row.netPoints);
   const avgStr =
     row.avgNetPerGame > 0 ? `+${row.avgNetPerGame}` : String(row.avgNetPerGame);
+  const variantBreakdownParts = [
+    row.sgGames > 0 ? `${row.sgGames} SG` : null,
+    row.hkGames > 0 ? `${row.hkGames} HK` : null,
+    (row.mcrGames ?? 0) > 0 ? `${row.mcrGames} MCR` : null,
+  ].filter(Boolean);
 
   return (
     <div
@@ -49,11 +55,9 @@ export function MahjongPlayerStatsModal({
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 Mahjong · {seasonLabel} · {row.gamesPlayed}{' '}
                 {row.gamesPlayed === 1 ? 'session' : 'sessions'}
-                {row.sgGames > 0 && row.hkGames > 0
-                  ? ` (${row.sgGames} SG / ${row.hkGames} HK)`
-                  : row.hkGames > 0
-                  ? ' (HK)'
-                  : ' (SG)'}
+                {variantBreakdownParts.length > 0
+                  ? ` (${variantBreakdownParts.join(' / ')})`
+                  : ''}
               </p>
             </div>
           </div>
@@ -108,7 +112,7 @@ export function MahjongPlayerStatsModal({
                 Best Hand
               </div>
               <div className="mt-1 text-lg font-black text-amber-600 dark:text-amber-400">
-                {row.bestHandScore > 0 ? `${row.bestHandScore} Tai/Fan` : '--'}
+                {row.bestHandScore > 0 ? `${row.bestHandScore} Pts/Fan/Tai` : '--'}
               </div>
               <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
                 {row.bestHandName || 'No wins yet'}
@@ -148,7 +152,7 @@ export function MahjongPlayerStatsModal({
                         {s.meetTitle}
                       </span>
                       <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-slate-600 dark:bg-slate-700 dark:text-slate-300">
-                        {s.variant === 'hongkong' ? 'HK' : 'SG'}
+                        {getMahjongVariantShortLabel(s.variant)}
                       </span>
                     </div>
                     <div className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">

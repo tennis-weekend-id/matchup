@@ -251,3 +251,148 @@ describe('Instant Kong & Bonus payouts', () => {
     expect(isZeroSumDeltas(dealFlower.deltas)).toBe(true);
   });
 });
+
+describe('Chinese Official (MCR) Mahjong scoring', () => {
+  const mcrCfg = getDefaultMahjongConfig('mcr'); // min 8 (excl. flowers), uncapped, fixed rotation
+
+  it('computes linear Fan + 8 base payments and zero-sum discard & self-draw deltas', () => {
+    // Knitted Straight (12 Pts): Fan + 8 = 20
+    expect(computeBasePoints(12, mcrCfg)).toBe(20);
+    // Uncapped 88-Pt hand (e.g., Thirteen Orphans): 88 + 8 = 96
+    expect(computeBasePoints(88, mcrCfg)).toBe(96);
+
+    // Discard win (12 Pts): shooter pays -20, other two pay -8 each, winner gets +36
+    const discard = computeWinDeltas({
+      winnerSeat: 0,
+      winMethod: 'discard',
+      shooterSeat: 2,
+      effectiveScore: 12,
+      config: mcrCfg,
+    });
+    expect(discard.basePoints).toBe(20);
+    expect(discard.deltas).toEqual([36, -8, -20, -8]);
+    expect(isZeroSumDeltas(discard.deltas)).toBe(true);
+
+    // Self-draw (12 Pts): each opponent pays -20, winner gets +60
+    const zimo = computeWinDeltas({
+      winnerSeat: 1,
+      winMethod: 'self_draw',
+      effectiveScore: 12,
+      config: mcrCfg,
+    });
+    expect(zimo.deltas).toEqual([-20, 60, -20, -20]);
+    expect(isZeroSumDeltas(zimo.deltas)).toBe(true);
+
+    // Multiplier scales all MCR payments linearly
+    const multDiscard = computeWinDeltas({
+      winnerSeat: 0,
+      winMethod: 'discard',
+      shooterSeat: 1,
+      effectiveScore: 12,
+      config: { ...mcrCfg, pointMultiplier: 2 },
+    });
+    expect(multDiscard.deltas).toEqual([72, -40, -16, -16]);
+    expect(isZeroSumDeltas(multDiscard.deltas)).toBe(true);
+  });
+
+  it('enforces the official 8-point minimum excluding flowers', () => {
+    // All Pungs (6 Pts) + 3 Flowers (3 Pts) = 9 total, but only 6 non-flower -> INVALID
+    const belowMin = {
+      ...createEmptyWinSelection('mcr'),
+      primaryHandId: 'allPong',
+      flowersCount: 3,
+    };
+    const resInvalid = evaluateMahjongHand(belowMin, mcrCfg, {
+      winMethod: 'discard',
+      winnerSeatWind: 'east',
+      tableWind: 'east',
+    });
+    expect(resInvalid.valid).toBe(false);
+    expect(resInvalid.calculatedScore).toBe(9);
+
+    // All Pungs (6) + Dragon Pung (2) = 8 non-flower + 3 Flowers = 11 total -> VALID
+    const meetsMin = {
+      ...belowMin,
+      dragonPongs: 1,
+    };
+    const resValid = evaluateMahjongHand(meetsMin, mcrCfg, {
+      winMethod: 'discard',
+      winnerSeatWind: 'east',
+      tableWind: 'east',
+    });
+    expect(resValid.valid).toBe(true);
+    expect(resValid.effectiveScore).toBe(11);
+  });
+
+  it('scores official MCR Chicken Hand (8 Pts on discard with 0 other fans) and blocks it with other fans or self-draw', () => {
+    const chicken = {
+      ...createEmptyWinSelection('mcr'),
+      primaryHandId: 'chicken',
+      flowersCount: 2,
+    };
+    const validDiscard = evaluateMahjongHand(chicken, mcrCfg, {
+      winMethod: 'discard',
+      winnerSeatWind: 'south',
+      tableWind: 'east',
+    });
+    expect(validDiscard.valid).toBe(true);
+    expect(validDiscard.effectiveScore).toBe(10); // 8 + 2 flowers
+
+    // Self-draw invalidates Chicken Hand in 100% MCR (Self-Draw itself is 1 Pt)
+    const invalidZimo = evaluateMahjongHand(chicken, mcrCfg, {
+      winMethod: 'self_draw',
+      winnerSeatWind: 'south',
+      tableWind: 'east',
+    });
+    expect(invalidZimo.valid).toBe(false);
+  });
+
+  it('handles Knitted Straight, Lesser/Greater Honors & Knitted, Fully Concealed, and Two Dragon Pungs accurately', () => {
+    // Knitted Straight (12) + Fully Concealed on self-draw (4, implies Self-Draw) + Dragon Pung (2) = 18 Pts
+    const knitted = {
+      ...createEmptyWinSelection('mcr'),
+      primaryHandId: 'knittedStraight',
+      concealedHand: true,
+      dragonPongs: 1,
+    };
+    const knittedRes = evaluateMahjongHand(knitted, mcrCfg, {
+      winMethod: 'self_draw',
+      winnerSeatWind: 'south',
+      tableWind: 'east',
+    });
+    expect(knittedRes.valid).toBe(true);
+    expect(knittedRes.effectiveScore).toBe(18);
+
+    // Greater Honors & Knitted Tiles (24) implies Concealed Hand -> self-draw adds +1 Self-Draw (NOT +4 Fully Concealed)
+    const greater = {
+      ...createEmptyWinSelection('mcr'),
+      primaryHandId: 'greaterHonorsKnitted',
+      concealedHand: true,
+      suitId: 'halfColour' as const, // ignored with warning
+    };
+    const greaterRes = evaluateMahjongHand(greater, mcrCfg, {
+      winMethod: 'self_draw',
+      winnerSeatWind: 'east',
+      tableWind: 'east',
+    });
+    expect(greaterRes.valid).toBe(true);
+    expect(greaterRes.effectiveScore).toBe(25);
+    expect(greaterRes.warnings.length).toBeGreaterThan(0);
+
+    // Two Dragon Pungs upgrades 2 dragon pongs to +6 Pts (双箭刻) + Double Wind (+2 Seat +2 Prevalent)
+    const composite = {
+      ...createEmptyWinSelection('mcr'),
+      primaryHandId: 'standardMcr',
+      dragonPongs: 2,
+      seatWindPong: true,
+      roundWindPong: true,
+    };
+    const compRes = evaluateMahjongHand(composite, mcrCfg, {
+      winMethod: 'discard',
+      winnerSeatWind: 'east',
+      tableWind: 'east',
+    });
+    expect(compRes.valid).toBe(true);
+    expect(compRes.effectiveScore).toBe(10); // 6 + 2 + 2
+  });
+});
