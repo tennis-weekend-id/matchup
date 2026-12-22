@@ -10,11 +10,13 @@ import { computeLeaderboard, getMatchFormat } from './leaderboard';
 import {
   INSTANT_KIND_META,
   WIND_BY_ID,
-  computeMahjongMeetSummary,
+  computeMahjongMultiTableMeetSummary,
+  filterMahjongEventsForTable,
   getMahjongVariantLabel,
   getScoreUnitLabel,
   isMahjongSeatReplaceEvent,
   resolveMahjongEventSeatTimeline,
+  resolveMahjongTables,
   resolveMeetMahjongConfig,
 } from './mahjong';
 import { getMahjongEvents } from './mahjongService';
@@ -1335,9 +1337,36 @@ export function buildMeetScorePdfBytes({
     cardBottom + 30,
     { font: 'F1', size: 9, color: COLORS.slate700 }
   );
+  const mjPrecomputed =
+    meet.sport === 'mahjong'
+      ? (() => {
+          const cfg = resolveMeetMahjongConfig(
+            meet.scoringPresetId,
+            meet.mahjongConfig
+          );
+          const tables = resolveMahjongTables(meet, mahjongEvents ?? []);
+          const { meetSummary, perTableSummaries } =
+            computeMahjongMultiTableMeetSummary(
+              tables,
+              mahjongEvents ?? [],
+              cfg
+            );
+          return {
+            cfg,
+            tables,
+            meetSummary: meetSummary ?? meet.mahjongSummary ?? null,
+            perTableSummaries,
+          };
+        })()
+      : null;
+
   builder.drawText(
     meet.sport === 'mahjong'
-      ? `Hands Played: ${meet.mahjongSummary?.totalHands ?? 0}`
+      ? `Hands Played: ${mjPrecomputed?.meetSummary?.totalHands ?? 0}${
+          mjPrecomputed && mjPrecomputed.tables.length > 1
+            ? ` (${mjPrecomputed.tables.length} tables)`
+            : ''
+        }`
       : `Completed Matches: ${completedMatches.length}`,
     colRightX,
     cardBottom + 14,
@@ -1345,36 +1374,26 @@ export function buildMeetScorePdfBytes({
   );
   builder.y = cardBottom - 20;
 
-  if (meet.sport === 'mahjong') {
-    const mjConfig = resolveMeetMahjongConfig(
-      meet.scoringPresetId,
-      meet.mahjongConfig
-    );
+  if (meet.sport === 'mahjong' && mjPrecomputed) {
+    const { cfg: mjConfig, tables, meetSummary: summary, perTableSummaries } =
+      mjPrecomputed;
+    const isMultiTable = tables.length > 1;
     const unit = getScoreUnitLabel(mjConfig.variant);
-    const activeEvents = (mahjongEvents ?? []).filter((e) => !e.voided);
-    const summary =
-      meet.mahjongSeats && meet.mahjongSeats.length === 4 && mahjongEvents
-        ? computeMahjongMeetSummary(meet.mahjongSeats, mahjongEvents, mjConfig)
-        : meet.mahjongSummary;
+    const allRawEvents = mahjongEvents ?? [];
 
-    builder.drawText(
-      `Mahjong Standings (${getMahjongVariantLabel(mjConfig.variant)})`,
-      MARGIN_X,
-      builder.y,
-      { font: 'F2', size: 11, color: COLORS.slate900 }
-    );
-    builder.y -= 14;
+    const drawMahjongStandingsTable = (
+      title: string,
+      players: NonNullable<typeof summary>['players']
+    ) => {
+      builder.ensureSpace(56, drawContinuationHeader);
+      builder.drawText(title, MARGIN_X, builder.y, {
+        font: 'F2',
+        size: 11,
+        color: COLORS.slate900,
+      });
+      builder.y -= 14;
 
-    if (!summary || summary.players.length === 0) {
-      builder.drawText(
-        'No Mahjong hands recorded for this meet yet.',
-        MARGIN_X,
-        builder.y,
-        { font: 'F1', size: 9, color: COLORS.slate500 }
-      );
-      builder.y -= 16;
-    } else {
-      const ranked = [...summary.players].sort(
+      const ranked = [...players].sort(
         (a, b) => b.netPoints - a.netPoints || b.handsWon - a.handsWon
       );
       const headerHeight = 20;
@@ -1426,6 +1445,7 @@ export function buildMeetScorePdfBytes({
       builder.y = headerBottom;
 
       ranked.forEach((p, idx) => {
+        builder.ensureSpace(24, drawContinuationHeader);
         const rowHeight = 20;
         const rowBottom = builder.y - rowHeight;
         builder.drawRect(MARGIN_X, rowBottom, CONTENT_WIDTH, rowHeight, {
@@ -1485,24 +1505,29 @@ export function buildMeetScorePdfBytes({
         builder.y = rowBottom;
       });
       builder.y -= 16;
-    }
+    };
 
-    if (activeEvents.length > 0 && meet.mahjongSeats && meet.mahjongSeats.length === 4) {
+    const drawMahjongLedgerSection = (
+      title: string,
+      tableSeats: NonNullable<(typeof tables)[number]['seats']>,
+      tableRawEvents: readonly MahjongEvent[]
+    ) => {
+      const tableActiveEvents = tableRawEvents.filter((e) => !e.voided);
+      if (tableActiveEvents.length === 0) return;
       const timeline = resolveMahjongEventSeatTimeline(
-        meet.mahjongSeats,
-        mahjongEvents ?? activeEvents
+        tableSeats,
+        tableRawEvents
       );
       const fallbackSeats = timeline.finalSeats;
       builder.ensureSpace(40, drawContinuationHeader);
-      builder.drawText(
-        `Round Ledger (${activeEvents.length} entries)`,
-        MARGIN_X,
-        builder.y,
-        { font: 'F2', size: 11, color: COLORS.slate900 }
-      );
+      builder.drawText(title, MARGIN_X, builder.y, {
+        font: 'F2',
+        size: 11,
+        color: COLORS.slate900,
+      });
       builder.y -= 14;
 
-      activeEvents.forEach((ev) => {
+      tableActiveEvents.forEach((ev) => {
         builder.ensureSpace(22, drawContinuationHeader);
         const evSeats = timeline.seatsAtEventId.get(ev.id) ?? fallbackSeats;
         const w = WIND_BY_ID[ev.tableWind];
@@ -1522,7 +1547,11 @@ export function buildMeetScorePdfBytes({
           } (${ev.effectiveScore ?? 0} ${unit}, ${how}, +${
             ev.deltas[ev.winnerSeat]
           })`;
-        } else if (ev.type === 'instant' && ev.receiverSeat !== undefined && ev.instantKind) {
+        } else if (
+          ev.type === 'instant' &&
+          ev.receiverSeat !== undefined &&
+          ev.instantKind
+        ) {
           const receiver = evSeats[ev.receiverSeat]?.displayName ?? 'Player';
           const meta = INSTANT_KIND_META[ev.instantKind];
           desc = `R${ev.roundNumber} (${w.label}): ${receiver} - ${meta.label} (+${
@@ -1536,6 +1565,68 @@ export function buildMeetScorePdfBytes({
         });
         builder.y -= 16;
       });
+      builder.y -= 8;
+    };
+
+    if (!summary || summary.players.length === 0) {
+      builder.drawText(
+        `Mahjong Standings (${getMahjongVariantLabel(mjConfig.variant)})`,
+        MARGIN_X,
+        builder.y,
+        { font: 'F2', size: 11, color: COLORS.slate900 }
+      );
+      builder.y -= 14;
+      builder.drawText(
+        'No Mahjong hands recorded for this meet yet.',
+        MARGIN_X,
+        builder.y,
+        { font: 'F1', size: 9, color: COLORS.slate500 }
+      );
+      builder.y -= 16;
+    } else {
+      drawMahjongStandingsTable(
+        isMultiTable
+          ? `Mahjong Standings - All Tables (${getMahjongVariantLabel(mjConfig.variant)})`
+          : `Mahjong Standings (${getMahjongVariantLabel(mjConfig.variant)})`,
+        summary.players
+      );
+    }
+
+    if (!isMultiTable) {
+      const onlyTable = tables[0];
+      const activeEvents = allRawEvents.filter((e) => !e.voided);
+      if (activeEvents.length > 0 && onlyTable?.seats && onlyTable.seats.length === 4) {
+        drawMahjongLedgerSection(
+          `Round Ledger (${activeEvents.length} entries)`,
+          onlyTable.seats,
+          allRawEvents
+        );
+      }
+    } else {
+      for (const table of tables) {
+        const tSummary = perTableSummaries.get(table.tableId);
+        const tEvents = filterMahjongEventsForTable(
+          allRawEvents,
+          table.tableId,
+          tables
+        );
+        const tActiveEvents = tEvents.filter((e) => !e.voided);
+        if (!tSummary && tActiveEvents.length === 0) continue;
+
+        if (tSummary && tSummary.players.length > 0) {
+          drawMahjongStandingsTable(
+            `${table.label} - Standings (${tSummary.totalHands} hands)`,
+            tSummary.players
+          );
+        }
+        if (tActiveEvents.length > 0 && table.seats && table.seats.length === 4) {
+          drawMahjongLedgerSection(
+            `${table.label} - Round Ledger (${tActiveEvents.length} entries)`,
+            table.seats,
+            tEvents
+          );
+        }
+      }
     }
 
     const exportedStamp = `${exportedAt.getFullYear()}-${String(

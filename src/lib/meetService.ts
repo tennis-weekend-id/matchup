@@ -412,6 +412,7 @@ export async function updateMeet(
       : {
           mahjongConfig: deleteField(),
           mahjongSeats: deleteField(),
+          mahjongTables: deleteField(),
           mahjongSummary: deleteField(),
         }),
   };

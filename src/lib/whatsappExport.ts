@@ -3,11 +3,13 @@ import { computeLeaderboard } from './leaderboard';
 import {
   INSTANT_KIND_META,
   WIND_BY_ID,
-  computeMahjongMeetSummary,
+  computeMahjongMultiTableMeetSummary,
+  filterMahjongEventsForTable,
   getMahjongVariantLabel,
   getScoreUnitLabel,
   isMahjongSeatReplaceEvent,
   resolveMahjongEventSeatTimeline,
+  resolveMahjongTables,
   resolveMeetMahjongConfig,
 } from './mahjong';
 import { splitRoster } from './meetService';
@@ -116,43 +118,30 @@ export function formatMeetWhatsAppResults(
       meet.mahjongConfig
     );
     const unit = getScoreUnitLabel(cfg.variant);
-    const events = (options?.mahjongEvents ?? []).filter((e) => !e.voided);
-    const summary =
-      meet.mahjongSeats && meet.mahjongSeats.length === 4 && options?.mahjongEvents
-        ? computeMahjongMeetSummary(meet.mahjongSeats, options.mahjongEvents, cfg)
-        : meet.mahjongSummary;
+    const allRawEvents = options?.mahjongEvents ?? [];
+    const tables = resolveMahjongTables(meet, allRawEvents);
+    const isMultiTable = tables.length > 1;
+    const { meetSummary, perTableSummaries } =
+      computeMahjongMultiTableMeetSummary(tables, allRawEvents, cfg);
+    const summary = meetSummary ?? meet.mahjongSummary;
 
     const lines: string[] = [
       `*${meet.title} — Mahjong Results*`,
       `${getMahjongVariantLabel(cfg.variant)} · ${meet.date} · ${meet.clubName}`,
     ];
 
-    if (summary && summary.players.length > 0) {
-      const ranked = [...summary.players].sort(
-        (a, b) => b.netPoints - a.netPoints || b.handsWon - a.handsWon
-      );
-      lines.push('');
-      lines.push(`*Standings (${summary.totalHands} hands):*`);
-      ranked.forEach((p, idx) => {
-        const netStr = p.netPoints > 0 ? `+${p.netPoints}` : String(p.netPoints);
-        const bestStr =
-          p.highestHandScore > 0 ? `, best ${p.highestHandScore} ${unit}` : '';
-        const statusStr = p.isSeated === false ? ' (subbed out)' : '';
-        lines.push(
-          `${idx + 1}. ${p.displayName}${statusStr} — *${netStr}* (${p.handsWon}W, ${p.selfDraws} Zimo${bestStr})`
-        );
-      });
-    }
-
-    if (events.length > 0 && meet.mahjongSeats && meet.mahjongSeats.length === 4) {
+    const appendEventLogLines = (
+      tableSeats: NonNullable<(typeof tables)[number]['seats']>,
+      tableRawEvents: readonly MahjongEvent[]
+    ) => {
+      const tableActiveEvents = tableRawEvents.filter((e) => !e.voided);
+      if (tableActiveEvents.length === 0) return;
       const timeline = resolveMahjongEventSeatTimeline(
-        meet.mahjongSeats,
-        options?.mahjongEvents ?? events
+        tableSeats,
+        tableRawEvents
       );
       const fallbackSeats = timeline.finalSeats;
-      lines.push('');
-      lines.push(`*Round Log (${events.length}):*`);
-      events.forEach((ev) => {
+      tableActiveEvents.forEach((ev) => {
         const evSeats = timeline.seatsAtEventId.get(ev.id) ?? fallbackSeats;
         const w = WIND_BY_ID[ev.tableWind];
         if (isMahjongSeatReplaceEvent(ev)) {
@@ -171,7 +160,11 @@ export function formatMeetWhatsAppResults(
           lines.push(
             `• R${ev.roundNumber} ${w.label}: ${winner} — ${ev.primaryHandName ?? 'Win'} (${ev.effectiveScore ?? 0} ${unit}, ${how}, +${gain})`
           );
-        } else if (ev.type === 'instant' && ev.receiverSeat !== undefined && ev.instantKind) {
+        } else if (
+          ev.type === 'instant' &&
+          ev.receiverSeat !== undefined &&
+          ev.instantKind
+        ) {
           const receiver = evSeats[ev.receiverSeat]?.displayName ?? 'Player';
           const meta = INSTANT_KIND_META[ev.instantKind];
           lines.push(
@@ -181,6 +174,74 @@ export function formatMeetWhatsAppResults(
           lines.push(`• R${ev.roundNumber} ${w.label}: Draw round`);
         }
       });
+    };
+
+    if (summary && summary.players.length > 0) {
+      const ranked = [...summary.players].sort(
+        (a, b) => b.netPoints - a.netPoints || b.handsWon - a.handsWon
+      );
+      lines.push('');
+      lines.push(
+        isMultiTable
+          ? `*Overall Standings (${summary.totalHands} hands across ${tables.length} tables):*`
+          : `*Standings (${summary.totalHands} hands):*`
+      );
+      ranked.forEach((p, idx) => {
+        const netStr = p.netPoints > 0 ? `+${p.netPoints}` : String(p.netPoints);
+        const bestStr =
+          p.highestHandScore > 0 ? `, best ${p.highestHandScore} ${unit}` : '';
+        const statusStr = p.isSeated === false ? ' (subbed out)' : '';
+        lines.push(
+          `${idx + 1}. ${p.displayName}${statusStr} — *${netStr}* (${p.handsWon}W, ${p.selfDraws} Zimo${bestStr})`
+        );
+      });
+    }
+
+    if (!isMultiTable) {
+      const onlyTable = tables[0];
+      const activeEvents = allRawEvents.filter((e) => !e.voided);
+      if (activeEvents.length > 0 && onlyTable?.seats && onlyTable.seats.length === 4) {
+        lines.push('');
+        lines.push(`*Round Log (${activeEvents.length}):*`);
+        appendEventLogLines(onlyTable.seats, allRawEvents);
+      }
+    } else {
+      for (const table of tables) {
+        const tSummary = perTableSummaries.get(table.tableId);
+        const tEvents = filterMahjongEventsForTable(
+          allRawEvents,
+          table.tableId,
+          tables
+        );
+        const tActiveEvents = tEvents.filter((e) => !e.voided);
+        if (!tSummary && tActiveEvents.length === 0) continue;
+
+        lines.push('');
+        lines.push(
+          `*${table.label} (${tSummary?.totalHands ?? 0} hands):*`
+        );
+        if (tSummary && tSummary.players.length > 0) {
+          const ranked = [...tSummary.players].sort(
+            (a, b) => b.netPoints - a.netPoints || b.handsWon - a.handsWon
+          );
+          ranked.forEach((p, idx) => {
+            const netStr =
+              p.netPoints > 0 ? `+${p.netPoints}` : String(p.netPoints);
+            const bestStr =
+              p.highestHandScore > 0
+                ? `, best ${p.highestHandScore} ${unit}`
+                : '';
+            const statusStr = p.isSeated === false ? ' (subbed out)' : '';
+            lines.push(
+              `${idx + 1}. ${p.displayName}${statusStr} — *${netStr}* (${p.handsWon}W, ${p.selfDraws} Zimo${bestStr})`
+            );
+          });
+        }
+        if (tActiveEvents.length > 0 && table.seats && table.seats.length === 4) {
+          lines.push(`_${table.label} Log (${tActiveEvents.length}):_`);
+          appendEventLogLines(table.seats, tEvents);
+        }
+      }
     }
 
     return lines.join('\n');

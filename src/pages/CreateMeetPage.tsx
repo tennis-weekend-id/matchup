@@ -141,7 +141,7 @@ export function CreateMeetPage() {
     const nextPreset = getDefaultPresetForSport(nextSport);
     setScoringPresetId(nextPreset);
     if (nextSport === 'mahjong') {
-      setMaxPlayers(4);
+      setMaxPlayers(Math.min(32, Math.max(4, courtBookings.length * 4)));
       setMahjongConfig(getDefaultMahjongConfig(getVariantFromPresetId(nextPreset)));
     } else if (sport === 'mahjong' && maxPlayers === 4) {
       setMaxPlayers(8);
@@ -170,6 +170,9 @@ export function CreateMeetPage() {
   }
 
   function handleCourtBookingsChange(nextBookings: CourtBooking[]) {
+    if (sport === 'mahjong' && nextBookings.length !== courtBookings.length) {
+      setMaxPlayers(Math.min(32, Math.max(4, nextBookings.length * 4)));
+    }
     setCourtBookings(nextBookings);
     const derived = deriveMeetScheduleFromCourtBookings(nextBookings);
     if (derived) {

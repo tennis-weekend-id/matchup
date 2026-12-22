@@ -73,7 +73,9 @@ export function CourtBookingsField({
             Booked {SPORT_META[sport].venueUnitPlural} (Optional)
           </div>
           <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            Tell participants which {unit.toLowerCase()}(s) &amp; hours you booked
+            {sport === 'mahjong'
+              ? 'Each table gets its own 4-player seat setup & round tracker (4 players / table)'
+              : `Tell participants which ${unit.toLowerCase()}(s) & hours you booked`}
           </p>
         </div>
         <button
@@ -191,6 +193,11 @@ export function CourtBookingsField({
           <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
             Meet schedule follows booked {unit.toLowerCase()} hours:{' '}
             {formatTimeRange(meetStartHour, meetDurationHours)}
+            {sport === 'mahjong'
+              ? ` · ${bookings.length} ${
+                  bookings.length === 1 ? 'table' : 'tables'
+                } (${bookings.length * 4} seats)`
+              : ''}
           </p>
         </div>
       )}

@@ -134,6 +134,7 @@ export interface MahjongBreakdownItem {
 export interface MahjongEvent {
   id: string;
   meetId: string;
+  tableId?: string;
   seq: number;
   type: 'win' | 'instant' | 'draw' | 'adjustment';
   deltas: [number, number, number, number];
@@ -182,6 +183,9 @@ export interface MahjongPlayerSummary {
   displayName: string;
   isGuestWalkIn: boolean;
   isSeated?: boolean;
+  tableIds?: string[];
+  activeTableId?: string | null;
+  activeTableLabel?: string | null;
   handsPlayed?: number;
   netPoints: number;
   handsWon: number;
@@ -197,6 +201,7 @@ export interface MahjongPlayerSummary {
 
 export interface MahjongMeetSummary {
   variant: MahjongVariant;
+  tableCount?: number;
   totalHands: number;
   totalWins: number;
   totalDraws: number;
@@ -206,6 +211,14 @@ export interface MahjongMeetSummary {
   currentDealerSeat: MahjongSeatIndex;
   dealerStreak: number;
   players: MahjongPlayerSummary[];
+  updatedAt: number;
+}
+
+export interface MahjongTableRecord {
+  tableId: string;
+  label: string;
+  seats: MahjongSeat[];
+  summary?: MahjongMeetSummary | null;
   updatedAt: number;
 }
 
@@ -337,6 +350,7 @@ export interface Meet {
   padelTargetPoints?: number;
   mahjongConfig?: MahjongConfig;
   mahjongSeats?: MahjongSeat[];
+  mahjongTables?: Record<string, MahjongTableRecord>;
   mahjongSummary?: MahjongMeetSummary | null;
   date: string; // YYYY-MM-DD
   startHour: number; // 0..23 integer only

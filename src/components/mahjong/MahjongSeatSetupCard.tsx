@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Check, Compass, Shuffle, Users } from 'lucide-react';
 import { MAHJONG_WINDS } from '../../lib/mahjong';
 import type { MahjongSeat, MahjongSeatIndex, Participant } from '../../types';
@@ -6,6 +6,8 @@ import type { MahjongSeat, MahjongSeatIndex, Participant } from '../../types';
 export function MahjongSeatSetupCard({
   participants,
   initialSeats,
+  tableLabel,
+  busyByPlayerId,
   canEdit,
   busy = false,
   onSaveSeats,
@@ -13,11 +15,20 @@ export function MahjongSeatSetupCard({
 }: {
   participants: Participant[];
   initialSeats?: MahjongSeat[];
+  tableLabel?: string;
+  busyByPlayerId?: ReadonlyMap<string, string>;
   canEdit: boolean;
   busy?: boolean;
   onSaveSeats: (seats: MahjongSeat[]) => Promise<void>;
   onGoToRoster?: () => void;
 }) {
+  const availableParticipants = useMemo(
+    () => participants.filter((p) => !busyByPlayerId?.has(p.id)),
+    [participants, busyByPlayerId]
+  );
+
+  const busyOtherCount = participants.length - availableParticipants.length;
+
   const [selectedIds, setSelectedIds] = useState<[string, string, string, string]>(() => {
     if (initialSeats && initialSeats.length === 4) {
       const sorted = [...initialSeats].sort((a, b) => a.seatIndex - b.seatIndex);
@@ -29,10 +40,10 @@ export function MahjongSeatSetupCard({
       ];
     }
     return [
-      participants[0]?.id ?? '',
-      participants[1]?.id ?? '',
-      participants[2]?.id ?? '',
-      participants[3]?.id ?? '',
+      availableParticipants[0]?.id ?? '',
+      availableParticipants[1]?.id ?? '',
+      availableParticipants[2]?.id ?? '',
+      availableParticipants[3]?.id ?? '',
     ];
   });
   const [error, setError] = useState<string | null>(null);
@@ -41,10 +52,19 @@ export function MahjongSeatSetupCard({
     if (initialSeats && initialSeats.length === 4) return;
     setSelectedIds((prev) => {
       const next = [...prev] as [string, string, string, string];
-      const used = new Set(next.filter(Boolean));
+      const used = new Set(
+        next.filter(
+          (id) =>
+            Boolean(id) &&
+            availableParticipants.some((p) => p.id === id)
+        )
+      );
       for (let i = 0; i < 4; i++) {
-        if (!next[i] || !participants.some((p) => p.id === next[i])) {
-          const candidate = participants.find((p) => !used.has(p.id));
+        if (
+          !next[i] ||
+          !availableParticipants.some((p) => p.id === next[i])
+        ) {
+          const candidate = availableParticipants.find((p) => !used.has(p.id));
           if (candidate) {
             next[i] = candidate.id;
             used.add(candidate.id);
@@ -55,10 +75,15 @@ export function MahjongSeatSetupCard({
       }
       return next;
     });
-  }, [participants, initialSeats]);
+  }, [availableParticipants, initialSeats]);
 
   function handleSelectSeat(seatIdx: MahjongSeatIndex, playerId: string) {
     setError(null);
+    if (playerId && busyByPlayerId?.has(playerId)) {
+      const otherLabel = busyByPlayerId.get(playerId);
+      setError(`This player is already seated at ${otherLabel}.`);
+      return;
+    }
     setSelectedIds((prev) => {
       const next = [...prev] as [string, string, string, string];
       const existingIdx = next.findIndex((id, idx) => idx !== seatIdx && id === playerId);
@@ -73,9 +98,11 @@ export function MahjongSeatSetupCard({
 
   function handleShuffle() {
     setError(null);
-    const pool = [...selectedIds].filter(Boolean);
+    const pool = [...selectedIds].filter(
+      (id) => Boolean(id) && !busyByPlayerId?.has(id)
+    );
     if (pool.length < 4) {
-      const fromRoster = participants.slice(0, 4).map((p) => p.id);
+      const fromRoster = availableParticipants.slice(0, 4).map((p) => p.id);
       if (fromRoster.length < 4) return;
       pool.splice(0, pool.length, ...fromRoster);
     }
@@ -96,6 +123,16 @@ export function MahjongSeatSetupCard({
       setError('All 4 seats must have different players.');
       return;
     }
+    for (const id of selectedIds) {
+      const otherLabel = busyByPlayerId?.get(id);
+      if (otherLabel) {
+        const p = participants.find((item) => item.id === id);
+        setError(
+          `${p?.displayName ?? 'Selected player'} is already seated at ${otherLabel}.`
+        );
+        return;
+      }
+    }
     const seats: MahjongSeat[] = ([0, 1, 2, 3] as MahjongSeatIndex[]).map((idx) => {
       const p = participants.find((item) => item.id === selectedIds[idx]);
       return {
@@ -112,15 +149,24 @@ export function MahjongSeatSetupCard({
     }
   }
 
-  if (participants.length < 4) {
+  const canBuildFourSeats =
+    availableParticipants.length >= 4 || (initialSeats?.length === 4);
+
+  if (!canBuildFourSeats) {
     return (
       <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-8 text-center dark:border-slate-700 dark:bg-slate-900">
         <Users className="mx-auto h-8 w-8 text-emerald-500" />
         <p className="mt-2 text-sm font-extrabold text-slate-900 dark:text-slate-100">
-          Need 4 Players to Start Table ({participants.length}/4 on Roster)
+          Need 4 {busyOtherCount > 0 ? 'Available ' : ''}Players to Start{' '}
+          {tableLabel || 'Table'} ({availableParticipants.length}/4{' '}
+          {busyOtherCount > 0 ? 'free' : 'on Roster'})
         </p>
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-          Add at least 4 registered players or walk-in guests to the Roster tab, then assign East, South, West, and North seats here.
+          {busyOtherCount > 0
+            ? `${busyOtherCount} player${
+                busyOtherCount === 1 ? ' is' : 's are'
+              } currently seated on another table. Add more players to the Roster tab or sub someone out first.`
+            : 'Add at least 4 registered players or walk-in guests to the Roster tab, then assign East, South, West, and North seats here.'}
         </p>
         {onGoToRoster && (
           <button
@@ -142,7 +188,7 @@ export function MahjongSeatSetupCard({
         <div>
           <h2 className="flex items-center gap-1.5 text-sm font-extrabold text-slate-900 dark:text-slate-100">
             <Compass className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-            Assign Table Seats (E / S / W / N)
+            Assign {tableLabel ? `${tableLabel} ` : 'Table '}Seats (E / S / W / N)
           </h2>
           <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
             Seat 1 (East 東) is the starting dealer. When dealer rotates back to this player, Table Wind advances East → South → West → North.
@@ -196,12 +242,20 @@ export function MahjongSeatSetupCard({
                 className="mt-1.5 h-10 w-full rounded-xl border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-900 focus:border-emerald-500 focus:outline-none disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
               >
                 <option value="">Select player...</option>
-                {participants.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.displayName}
-                    {p.isGuestWalkIn ? ' (Guest)' : ''}
-                  </option>
-                ))}
+                {participants.map((p) => {
+                  const busyAt = busyByPlayerId?.get(p.id);
+                  return (
+                    <option
+                      key={p.id}
+                      value={p.id}
+                      disabled={Boolean(busyAt)}
+                    >
+                      {p.displayName}
+                      {p.isGuestWalkIn ? ' (Guest)' : ''}
+                      {busyAt ? ` — Seated at ${busyAt}` : ''}
+                    </option>
+                  );
+                })}
               </select>
             </div>
           );
@@ -225,8 +279,8 @@ export function MahjongSeatSetupCard({
           {busy
             ? 'Saving Seats...'
             : initialSeats?.length === 4
-            ? 'Update Seats'
-            : 'Start Mahjong Table (Round 1 · East)'}
+            ? `Update ${tableLabel || 'Table'} Seats`
+            : `Start ${tableLabel || 'Mahjong Table'} (Round 1 · East)`}
         </button>
       ) : (
         <p className="text-center text-xs text-slate-500 dark:text-slate-400">

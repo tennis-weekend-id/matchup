@@ -13,6 +13,8 @@ import type {
 
 export function MahjongReplacePlayerModal({
   seats,
+  tableLabel,
+  busyByPlayerId,
   initialSeatIndex,
   allParticipants,
   waitlistIdSet,
@@ -26,6 +28,8 @@ export function MahjongReplacePlayerModal({
   onClose,
 }: {
   seats: readonly MahjongSeat[];
+  tableLabel?: string;
+  busyByPlayerId?: ReadonlyMap<string, string>;
   initialSeatIndex?: MahjongSeatIndex;
   allParticipants: readonly Participant[];
   waitlistIdSet?: ReadonlySet<string>;
@@ -51,16 +55,22 @@ export function MahjongReplacePlayerModal({
     [orderedSeats]
   );
 
-  const eligibleParticipants = useMemo(() => {
+  const { eligibleParticipants, busyOtherParticipants } = useMemo(() => {
     const seen = new Set<string>();
-    const list: Participant[] = [];
+    const eligible: Participant[] = [];
+    const busyOther: Array<{ participant: Participant; tableLabel: string }> = [];
     for (const p of allParticipants) {
       if (seatedIdSet.has(p.id) || seen.has(p.id)) continue;
       seen.add(p.id);
-      list.push(p);
+      const otherLabel = busyByPlayerId?.get(p.id);
+      if (otherLabel) {
+        busyOther.push({ participant: p, tableLabel: otherLabel });
+      } else {
+        eligible.push(p);
+      }
     }
-    return list;
-  }, [allParticipants, seatedIdSet]);
+    return { eligibleParticipants: eligible, busyOtherParticipants: busyOther };
+  }, [allParticipants, seatedIdSet, busyByPlayerId]);
 
   const [selectedSeat, setSelectedSeat] = useState<MahjongSeatIndex>(
     initialSeatIndex ?? dealerSeat
@@ -121,8 +131,9 @@ export function MahjongReplacePlayerModal({
               Replace Seated Player
             </h2>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              R{roundNumber} · {tableWindMeta.label} Wind ({tableWindMeta.zh}) ·
-              Keeps seat position &amp; dealer wind
+              {tableLabel ? `${tableLabel} · ` : ''}R{roundNumber} ·{' '}
+              {tableWindMeta.label} Wind ({tableWindMeta.zh}) · Keeps seat
+              position &amp; dealer wind
             </p>
           </div>
           <button
@@ -207,11 +218,12 @@ export function MahjongReplacePlayerModal({
               <div className="mt-2 rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center dark:border-slate-700 dark:bg-slate-800/50">
                 <Users className="mx-auto h-7 w-7 text-slate-400" />
                 <p className="mt-2 text-xs font-extrabold text-slate-800 dark:text-slate-200">
-                  No other participants available in this meet
+                  No unseated participants available in this meet
                 </p>
                 <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                  Add the replacement player to the meet Roster first, then come
-                  back here to swap them into the seat.
+                  {busyOtherParticipants.length > 0
+                    ? 'All other roster players are currently seated at another table. Add a new player to the Roster or sub someone out of their table first.'
+                    : 'Add the replacement player to the meet Roster first, then come back here to swap them into the seat.'}
                 </p>
                 {onGoToRoster && (
                   <button
@@ -301,6 +313,17 @@ export function MahjongReplacePlayerModal({
                     </button>
                   );
                 })}
+              </div>
+            )}
+
+            {busyOtherParticipants.length > 0 && (
+              <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 text-[11px] text-slate-500 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-400">
+                <span className="font-bold text-slate-600 dark:text-slate-300">
+                  Seated at another table:{' '}
+                </span>
+                {busyOtherParticipants
+                  .map((b) => `${b.participant.displayName} (${b.tableLabel})`)
+                  .join(', ')}
               </div>
             )}
           </div>

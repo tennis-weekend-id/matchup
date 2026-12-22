@@ -112,7 +112,7 @@ service cloud.firestore {
         && resource.data.participantUids is list
         && request.auth.uid in resource.data.participantUids
         && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['mahjongSeats', 'mahjongSummary', 'updatedAt']);
+          .hasOnly(['mahjongSeats', 'mahjongTables', 'mahjongSummary', 'updatedAt']);
     }
 
     function isValidMahjongDeltas(deltas) {
@@ -345,6 +345,9 @@ service cloud.firestore {
           && request.resource.data.voided == false
           && request.resource.data.type in ['win', 'instant', 'draw', 'adjustment']
           && isValidMahjongDeltas(request.resource.data.deltas)
+          && (!('tableId' in request.resource.data)
+            || (request.resource.data.tableId is string
+                && request.resource.data.tableId.size() > 0))
         );
 
         allow update: if isSuperAdmin() || (

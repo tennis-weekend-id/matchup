@@ -14,6 +14,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useChatReads } from '../contexts/ChatReadsContext';
 import { useToast } from '../contexts/ToastContext';
 import { useCurrentTimeMs } from '../hooks/useCurrentTimeMs';
+import { resolveMahjongTables } from '../lib/mahjong';
 import {
   recordMahjongEvent,
   replaceMahjongSeatPlayer,
@@ -1416,16 +1417,24 @@ export function MeetDetailPage() {
   }
 
   const isMahjongMeet = meet.sport === 'mahjong';
+  const mahjongTables = isMahjongMeet
+    ? resolveMahjongTables(meet, mahjongEvents)
+    : [];
   const activeMahjongEventsCount = mahjongEvents.filter((e) => !e.voided).length;
 
-  async function handleSaveMahjongSeats(nextSeats: MahjongSeat[]) {
+  async function handleSaveMahjongSeats(
+    nextSeats: MahjongSeat[],
+    tableId: string
+  ) {
     if (!meet) return;
     setMahjongBusy(true);
     setError(null);
     setNotice(null);
     try {
-      await saveMahjongSeats(meet, nextSeats, mahjongEvents);
-      setNotice('Table seats saved (East, South, West, North).');
+      await saveMahjongSeats(meet, nextSeats, mahjongEvents, tableId);
+      const tableLabel =
+        mahjongTables.find((t) => t.tableId === tableId)?.label ?? 'Table';
+      setNotice(`${tableLabel} seats saved (East, South, West, North).`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save seats.');
       throw err;
@@ -1436,26 +1445,31 @@ export function MeetDetailPage() {
 
   async function handleReplaceMahjongPlayer(
     seatIndex: MahjongSeatIndex,
-    incomingPlayer: MahjongPlayerRef
+    incomingPlayer: MahjongPlayerRef,
+    tableId: string
   ) {
     if (!meet || !user || !profile) return;
     setMahjongBusy(true);
     setError(null);
     setNotice(null);
     try {
+      const targetTable = mahjongTables.find((t) => t.tableId === tableId);
       const outgoingName =
-        meet.mahjongSeats?.find((s) => s.seatIndex === seatIndex)?.displayName ??
+        targetTable?.seats?.find((s) => s.seatIndex === seatIndex)?.displayName ??
         `Seat ${seatIndex + 1}`;
       await replaceMahjongSeatPlayer(meet, mahjongEvents, {
+        tableId,
         seatIndex,
         incomingPlayer,
         actorUid: user.uid,
         actorName: profile.displayName,
       });
       setNotice(
-        `Replaced ${outgoingName} with ${incomingPlayer.displayName} in Seat ${
-          seatIndex + 1
-        }.`
+        `Replaced ${outgoingName} with ${incomingPlayer.displayName} in ${
+          mahjongTables.length > 1 && targetTable
+            ? `${targetTable.label} · `
+            : ''
+        }Seat ${seatIndex + 1}.`
       );
     } catch (err) {
       setError(
@@ -1468,6 +1482,7 @@ export function MeetDetailPage() {
   }
 
   async function handleRecordMahjongWin(payload: {
+    tableId: string;
     winnerSeat: MahjongSeatIndex;
     winMethod: MahjongWinMethod;
     shooterSeat: MahjongSeatIndex | null;
@@ -1492,30 +1507,42 @@ export function MeetDetailPage() {
     setError(null);
     setNotice(null);
     try {
-      await recordMahjongEvent(meet, mahjongEvents, {
-        type: 'win',
-        deltas: payload.deltas,
-        roundNumber: payload.roundNumber,
-        tableWind: payload.tableWind,
-        dealerSeat: payload.dealerSeat,
-        createdBy: user.uid,
-        createdByName: profile.displayName,
-        winnerSeat: payload.winnerSeat,
-        winMethod: payload.winMethod,
-        shooterSeat: payload.shooterSeat,
-        baoSeat: payload.baoSeat,
-        baoReason: payload.baoReason,
-        selection: payload.selection,
-        composition: payload.composition,
-        breakdown: payload.breakdown,
-        primaryHandName: payload.primaryHandName,
-        calculatedScore: payload.calculatedScore,
-        effectiveScore: payload.effectiveScore,
-        overrideScore: payload.overrideScore,
-        overrideNote: payload.overrideNote,
-        basePoints: payload.basePoints,
-      });
-      setNotice(`Recorded Round ${payload.roundNumber} win.`);
+      await recordMahjongEvent(
+        meet,
+        mahjongEvents,
+        {
+          type: 'win',
+          deltas: payload.deltas,
+          roundNumber: payload.roundNumber,
+          tableWind: payload.tableWind,
+          dealerSeat: payload.dealerSeat,
+          createdBy: user.uid,
+          createdByName: profile.displayName,
+          winnerSeat: payload.winnerSeat,
+          winMethod: payload.winMethod,
+          shooterSeat: payload.shooterSeat,
+          baoSeat: payload.baoSeat,
+          baoReason: payload.baoReason,
+          selection: payload.selection,
+          composition: payload.composition,
+          breakdown: payload.breakdown,
+          primaryHandName: payload.primaryHandName,
+          calculatedScore: payload.calculatedScore,
+          effectiveScore: payload.effectiveScore,
+          overrideScore: payload.overrideScore,
+          overrideNote: payload.overrideNote,
+          basePoints: payload.basePoints,
+        },
+        payload.tableId
+      );
+      const tableLabel =
+        mahjongTables.length > 1
+          ? `${
+              mahjongTables.find((t) => t.tableId === payload.tableId)?.label ??
+              'Table'
+            } · `
+          : '';
+      setNotice(`Recorded ${tableLabel}Round ${payload.roundNumber} win.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to record win.');
       throw err;
@@ -1525,6 +1552,7 @@ export function MeetDetailPage() {
   }
 
   async function handleRecordMahjongInstant(payload: {
+    tableId: string;
     instantKind: MahjongInstantKind;
     receiverSeat: MahjongSeatIndex;
     payerSeat: MahjongSeatIndex | null;
@@ -1540,20 +1568,25 @@ export function MeetDetailPage() {
     setError(null);
     setNotice(null);
     try {
-      await recordMahjongEvent(meet, mahjongEvents, {
-        type: 'instant',
-        deltas: payload.deltas,
-        roundNumber: payload.roundNumber,
-        tableWind: payload.tableWind,
-        dealerSeat: payload.dealerSeat,
-        createdBy: user.uid,
-        createdByName: profile.displayName,
-        instantKind: payload.instantKind,
-        receiverSeat: payload.receiverSeat,
-        payerSeat: payload.payerSeat,
-        fromDeal: payload.fromDeal,
-        unitAmount: payload.unitAmount,
-      });
+      await recordMahjongEvent(
+        meet,
+        mahjongEvents,
+        {
+          type: 'instant',
+          deltas: payload.deltas,
+          roundNumber: payload.roundNumber,
+          tableWind: payload.tableWind,
+          dealerSeat: payload.dealerSeat,
+          createdBy: user.uid,
+          createdByName: profile.displayName,
+          instantKind: payload.instantKind,
+          receiverSeat: payload.receiverSeat,
+          payerSeat: payload.payerSeat,
+          fromDeal: payload.fromDeal,
+          unitAmount: payload.unitAmount,
+        },
+        payload.tableId
+      );
       setNotice('Recorded instant payout.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to record payout.');
@@ -1564,6 +1597,7 @@ export function MeetDetailPage() {
   }
 
   async function handleRecordMahjongDraw(payload: {
+    tableId: string;
     roundNumber: number;
     tableWind: MahjongWind;
     dealerSeat: MahjongSeatIndex;
@@ -1573,17 +1607,29 @@ export function MeetDetailPage() {
     setError(null);
     setNotice(null);
     try {
-      await recordMahjongEvent(meet, mahjongEvents, {
-        type: 'draw',
-        deltas: [0, 0, 0, 0],
-        roundNumber: payload.roundNumber,
-        tableWind: payload.tableWind,
-        dealerSeat: payload.dealerSeat,
-        createdBy: user.uid,
-        createdByName: profile.displayName,
-        note: 'Draw round',
-      });
-      setNotice(`Recorded Round ${payload.roundNumber} draw.`);
+      await recordMahjongEvent(
+        meet,
+        mahjongEvents,
+        {
+          type: 'draw',
+          deltas: [0, 0, 0, 0],
+          roundNumber: payload.roundNumber,
+          tableWind: payload.tableWind,
+          dealerSeat: payload.dealerSeat,
+          createdBy: user.uid,
+          createdByName: profile.displayName,
+          note: 'Draw round',
+        },
+        payload.tableId
+      );
+      const tableLabel =
+        mahjongTables.length > 1
+          ? `${
+              mahjongTables.find((t) => t.tableId === payload.tableId)?.label ??
+              'Table'
+            } · `
+          : '';
+      setNotice(`Recorded ${tableLabel}Round ${payload.roundNumber} draw.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to record draw.');
     } finally {
@@ -1671,11 +1717,13 @@ export function MeetDetailPage() {
             {
               id: 'matches',
               label: isMahjongMeet
-                ? `Table${
-                    meet.mahjongSummary?.totalHands
-                      ? ` (${meet.mahjongSummary.totalHands})`
-                      : ''
-                  }`
+                ? mahjongTables.length > 1
+                  ? `Tables (${mahjongTables.length})`
+                  : `Table${
+                      meet.mahjongSummary?.totalHands
+                        ? ` (${meet.mahjongSummary.totalHands})`
+                        : ''
+                    }`
                 : `Matches (${matches.length})`,
             },
             { id: 'standings', label: 'Standings' },
@@ -1739,6 +1787,8 @@ export function MeetDetailPage() {
             allParticipants={meet.participants ?? []}
             waitlistIdSet={waitlistIdSet}
             events={mahjongEvents}
+            currentUserId={user?.uid}
+            isHost={isHost}
             canScore={canStartAndScore}
             isCompleted={isRosterLocked}
             busy={mahjongBusy}
@@ -1749,6 +1799,11 @@ export function MeetDetailPage() {
             onRecordDraw={handleRecordMahjongDraw}
             onVoidEvent={handleVoidMahjongEvent}
             onGoToRoster={() => selectTab('roster')}
+            onManageTables={() => {
+              setNotice(null);
+              setError(null);
+              setShowEditMeet(true);
+            }}
           />
         ) : (
           <MeetMatchesTab

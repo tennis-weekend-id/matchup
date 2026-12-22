@@ -141,6 +141,11 @@ export function EditMeetModal({
   }
 
   function handleCourtBookingsChange(nextBookings: CourtBooking[]) {
+    if (sport === 'mahjong' && nextBookings.length > courtBookings.length) {
+      setMaxPlayers((prev) =>
+        Math.min(32, Math.max(prev, nextBookings.length * 4))
+      );
+    }
     setCourtBookings(nextBookings);
     const derived = deriveMeetScheduleFromCourtBookings(nextBookings);
     if (derived) {

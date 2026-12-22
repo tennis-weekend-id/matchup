@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
   Compass,
   Crown,
   MinusCircle,
+  Plus,
   RotateCcw,
   Settings2,
   Trophy,
@@ -20,15 +21,20 @@ import {
   MAHJONG_WINDS,
   WIND_BY_ID,
   computeMahjongMeetSummary,
+  computeMahjongMultiTableMeetSummary,
   computeMahjongTableState,
+  filterMahjongEventsForTable,
   formatTileLabel,
   getMahjongVariantLabel,
+  getOtherTablesSeatedPlayerMap,
   getScoreUnitLabel,
   getSeatWind,
   isMahjongSeatReplaceEvent,
   resolveMahjongEventSeatTimeline,
+  resolveMahjongTables,
   resolveMeetMahjongConfig,
 } from '../../lib/mahjong';
+import { formatCompactTimeRange } from '../../lib/sports';
 import type {
   MahjongBaoReason,
   MahjongBreakdownItem,
@@ -51,6 +57,8 @@ export function MeetMahjongTab({
   allParticipants,
   waitlistIdSet,
   events,
+  currentUserId,
+  isHost = false,
   canScore,
   isCompleted,
   busy = false,
@@ -61,21 +69,26 @@ export function MeetMahjongTab({
   onRecordDraw,
   onVoidEvent,
   onGoToRoster,
+  onManageTables,
 }: {
   meet: Meet;
   joined: Participant[];
   allParticipants: Participant[];
   waitlistIdSet?: ReadonlySet<string>;
   events: MahjongEvent[];
+  currentUserId?: string;
+  isHost?: boolean;
   canScore: boolean;
   isCompleted: boolean;
   busy?: boolean;
-  onSaveSeats: (seats: MahjongSeat[]) => Promise<void>;
+  onSaveSeats: (seats: MahjongSeat[], tableId: string) => Promise<void>;
   onReplacePlayer: (
     seatIndex: MahjongSeatIndex,
-    incoming: MahjongPlayerRef
+    incoming: MahjongPlayerRef,
+    tableId: string
   ) => Promise<void>;
   onRecordWin: (payload: {
+    tableId: string;
     winnerSeat: MahjongSeatIndex;
     winMethod: MahjongWinMethod;
     shooterSeat: MahjongSeatIndex | null;
@@ -96,6 +109,7 @@ export function MeetMahjongTab({
     dealerSeat: MahjongSeatIndex;
   }) => Promise<void>;
   onRecordInstant: (payload: {
+    tableId: string;
     instantKind: MahjongInstantKind;
     receiverSeat: MahjongSeatIndex;
     payerSeat: MahjongSeatIndex | null;
@@ -107,13 +121,39 @@ export function MeetMahjongTab({
     dealerSeat: MahjongSeatIndex;
   }) => Promise<void>;
   onRecordDraw: (payload: {
+    tableId: string;
     roundNumber: number;
     tableWind: 'east' | 'south' | 'west' | 'north';
     dealerSeat: MahjongSeatIndex;
   }) => Promise<void>;
   onVoidEvent: (eventId: string) => Promise<void>;
   onGoToRoster: () => void;
+  onManageTables?: () => void;
 }) {
+  const config = useMemo(
+    () => resolveMeetMahjongConfig(meet.scoringPresetId, meet.mahjongConfig),
+    [meet.scoringPresetId, meet.mahjongConfig]
+  );
+  const tables = useMemo(
+    () => resolveMahjongTables(meet, events),
+    [meet, events]
+  );
+
+  const [selectedTableId, setSelectedTableId] = useState<string>(() => {
+    if (currentUserId) {
+      const myTable = tables.find((t) =>
+        t.seats?.some((s) => s.playerId === currentUserId)
+      );
+      if (myTable) return myTable.tableId;
+    }
+    return tables[0]?.tableId ?? 'table-1';
+  });
+
+  const activeTable = useMemo(
+    () => tables.find((t) => t.tableId === selectedTableId) ?? tables[0],
+    [tables, selectedTableId]
+  );
+
   const [editingSeats, setEditingSeats] = useState(false);
   const [replaceSeatTarget, setReplaceSeatTarget] =
     useState<MahjongSeatIndex | null>(null);
@@ -123,65 +163,199 @@ export function MeetMahjongTab({
   const [voidTarget, setVoidTarget] = useState<MahjongEvent | null>(null);
   const [showVoided, setShowVoided] = useState(false);
 
-  const config = useMemo(
-    () => resolveMeetMahjongConfig(meet.scoringPresetId, meet.mahjongConfig),
-    [meet.scoringPresetId, meet.mahjongConfig]
-  );
+  useEffect(() => {
+    setEditingSeats(false);
+    setReplaceSeatTarget(null);
+    setShowWinModal(false);
+    setShowInstantModal(false);
+    setConfirmDraw(false);
+    setVoidTarget(null);
+  }, [activeTable?.tableId]);
+
   const isMcr = config.variant === 'mcr';
   const unit = getScoreUnitLabel(config.variant);
+  const isMultiTable = tables.length > 1;
+  const activeTableId = activeTable.tableId;
+
+  const tableEvents = useMemo(
+    () => filterMahjongEventsForTable(events, activeTableId, tables),
+    [events, activeTableId, tables]
+  );
+
   const seats = useMemo(
     () =>
-      meet.mahjongSeats && meet.mahjongSeats.length === 4
-        ? [...meet.mahjongSeats].sort((a, b) => a.seatIndex - b.seatIndex)
+      activeTable.seats && activeTable.seats.length === 4
+        ? [...activeTable.seats].sort((a, b) => a.seatIndex - b.seatIndex)
         : null,
-    [meet.mahjongSeats]
+    [activeTable.seats]
+  );
+
+  const busyOnOtherTables = useMemo(
+    () => getOtherTablesSeatedPlayerMap(tables, activeTableId),
+    [tables, activeTableId]
   );
 
   const tableState = useMemo(
-    () => computeMahjongTableState(events, config),
-    [events, config]
+    () => computeMahjongTableState(tableEvents, config),
+    [tableEvents, config]
   );
 
-  const meetSummary = useMemo(
-    () => (seats ? computeMahjongMeetSummary(seats, events, config) : null),
-    [seats, events, config]
+  const tableSummary = useMemo(
+    () => (seats ? computeMahjongMeetSummary(seats, tableEvents, config) : null),
+    [seats, tableEvents, config]
+  );
+
+  const multiTableSummary = useMemo(
+    () =>
+      isMultiTable
+        ? computeMahjongMultiTableMeetSummary(tables, events, config)
+        : null,
+    [isMultiTable, tables, events, config]
+  );
+
+  const tableBadgeStates = useMemo(
+    () =>
+      tables.map((t) => {
+        const tEvents = filterMahjongEventsForTable(events, t.tableId, tables);
+        const state = t.seats ? computeMahjongTableState(tEvents, config) : null;
+        return {
+          table: t,
+          state,
+        };
+      }),
+    [tables, events, config]
   );
 
   const seatTimeline = useMemo(
-    () => (seats ? resolveMahjongEventSeatTimeline(seats, events) : null),
-    [seats, events]
+    () => (seats ? resolveMahjongEventSeatTimeline(seats, tableEvents) : null),
+    [seats, tableEvents]
   );
 
   const playerSummaryById = useMemo(() => {
     const map = new Map<string, MahjongPlayerSummary>();
-    for (const p of meetSummary?.players ?? []) {
+    for (const p of tableSummary?.players ?? []) {
       map.set(p.playerId, p);
     }
     return map;
-  }, [meetSummary]);
+  }, [tableSummary]);
+
+  const meetPlayerSummaryById = useMemo(() => {
+    const map = new Map<string, MahjongPlayerSummary>();
+    for (const p of multiTableSummary?.meetSummary?.players ??
+      tableSummary?.players ??
+      []) {
+      map.set(p.playerId, p);
+    }
+    return map;
+  }, [multiTableSummary, tableSummary]);
 
   const retiredPlayers = useMemo(
-    () => (meetSummary?.players ?? []).filter((p) => p.isSeated === false),
-    [meetSummary]
+    () => (tableSummary?.players ?? []).filter((p) => p.isSeated === false),
+    [tableSummary]
   );
 
   const activeEvents = useMemo(
-    () => events.filter((e) => !e.voided),
-    [events]
+    () => tableEvents.filter((e) => !e.voided),
+    [tableEvents]
   );
   const latestActiveEventId =
     activeEvents.length > 0 ? activeEvents[activeEvents.length - 1].id : null;
   const visibleEvents = useMemo(
-    () => [...(showVoided ? events : activeEvents)].reverse(),
-    [events, activeEvents, showVoided]
+    () => [...(showVoided ? tableEvents : activeEvents)].reverse(),
+    [tableEvents, activeEvents, showVoided]
   );
 
   const canAct = canScore && !isCompleted;
   const canEditSeats = canAct && activeEvents.length === 0;
 
+  const tableSwitcher = isMultiTable ? (
+    <section className="space-y-2 rounded-2xl border border-slate-200 bg-white p-2.5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex items-center justify-between gap-2 px-1">
+        <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          Tables ({tables.length})
+        </span>
+        {isHost && onManageTables && (
+          <button
+            type="button"
+            onClick={onManageTables}
+            className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/60"
+          >
+            <Plus className="h-3 w-3" />
+            Manage Tables
+          </button>
+        )}
+      </div>
+      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+        {tableBadgeStates.map(({ table, state }) => {
+          const isActive = table.tableId === activeTableId;
+          const wind = state ? WIND_BY_ID[state.tableWind] : null;
+          const isMyTable = Boolean(
+            currentUserId &&
+              table.seats?.some((s) => s.playerId === currentUserId)
+          );
+          return (
+            <button
+              key={table.tableId}
+              type="button"
+              onClick={() => setSelectedTableId(table.tableId)}
+              className={`flex flex-col rounded-xl border px-2.5 py-2 text-left transition ${
+                isActive
+                  ? 'border-emerald-600 bg-emerald-600 text-white shadow-2xs'
+                  : 'border-slate-200 bg-slate-50/80 text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200 dark:hover:bg-slate-800'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1">
+                <span className="truncate text-xs font-extrabold">
+                  {table.label}
+                </span>
+                {isMyTable && (
+                  <span
+                    className={`shrink-0 rounded px-1 py-0.5 text-[9px] font-black uppercase ${
+                      isActive
+                        ? 'bg-emerald-700 text-emerald-100'
+                        : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300'
+                    }`}
+                  >
+                    You
+                  </span>
+                )}
+              </div>
+              <div
+                className={`mt-0.5 flex items-center justify-between gap-1 text-[10px] font-bold ${
+                  isActive
+                    ? 'text-emerald-100'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                <span>
+                  {state && wind
+                    ? `R${state.roundNumber} · ${wind.zh} (${state.totalHands}h)`
+                    : 'Setup seats'}
+                </span>
+                {table.isArchivedBooking ? (
+                  <span className="rounded bg-amber-100 px-1 text-[9px] text-amber-800 dark:bg-amber-950/80 dark:text-amber-300">
+                    Archived
+                  </span>
+                ) : table.booking ? (
+                  <span className="truncate opacity-80">
+                    {formatCompactTimeRange(
+                      table.booking.startHour,
+                      table.booking.durationHours
+                    )}
+                  </span>
+                ) : null}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  ) : null;
+
   if (!seats || editingSeats) {
     return (
       <div className="space-y-3">
+        {tableSwitcher}
         {seats && (
           <div className="flex justify-end">
             <button
@@ -194,12 +368,15 @@ export function MeetMahjongTab({
           </div>
         )}
         <MahjongSeatSetupCard
+          key={activeTableId}
           participants={joined}
           initialSeats={seats ?? undefined}
+          tableLabel={isMultiTable || activeTable.booking ? activeTable.label : undefined}
+          busyByPlayerId={busyOnOtherTables}
           canEdit={canAct}
           busy={busy}
           onSaveSeats={async (nextSeats) => {
-            await onSaveSeats(nextSeats);
+            await onSaveSeats(nextSeats, activeTableId);
             setEditingSeats(false);
           }}
           onGoToRoster={onGoToRoster}
@@ -214,6 +391,8 @@ export function MeetMahjongTab({
 
   return (
     <div className="space-y-4">
+      {tableSwitcher}
+
       {/* Live Round & Table Wind Status Banner */}
       <section className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50/90 via-white to-white p-3.5 shadow-2xs dark:border-emerald-800/70 dark:from-emerald-950/40 dark:via-slate-900 dark:to-slate-900">
         <div className="flex items-start justify-between gap-2">
@@ -228,6 +407,11 @@ export function MeetMahjongTab({
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-1.5">
+                {(isMultiTable || activeTable.booking) && (
+                  <span className="rounded-md bg-emerald-700 px-1.5 py-0.5 text-[10px] font-black text-white">
+                    {activeTable.label}
+                  </span>
+                )}
                 <span className="text-sm font-black text-slate-900 dark:text-slate-100">
                   Round {tableState.roundNumber} · {tableWindMeta.label} Wind
                 </span>
@@ -459,9 +643,10 @@ export function MeetMahjongTab({
       <section className="space-y-2.5">
         <div className="flex items-center justify-between px-1">
           <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            Round Ledger ({activeEvents.length})
+            {isMultiTable ? `${activeTable.label} Ledger` : 'Round Ledger'} (
+            {activeEvents.length})
           </h3>
-          {events.length > activeEvents.length && (
+          {tableEvents.length > activeEvents.length && (
             <button
               type="button"
               onClick={() => setShowVoided((prev) => !prev)}
@@ -469,7 +654,7 @@ export function MeetMahjongTab({
             >
               {showVoided
                 ? 'Hide voided'
-                : `Show voided (${events.length - activeEvents.length})`}
+                : `Show voided (${tableEvents.length - activeEvents.length})`}
             </button>
           )}
         </div>
@@ -724,6 +909,7 @@ export function MeetMahjongTab({
           onSave={async (payload) => {
             await onRecordWin({
               ...payload,
+              tableId: activeTableId,
               roundNumber: tableState.roundNumber,
               tableWind: tableState.tableWind,
               dealerSeat: tableState.dealerSeat,
@@ -741,6 +927,7 @@ export function MeetMahjongTab({
           onSave={async (payload) => {
             await onRecordInstant({
               ...payload,
+              tableId: activeTableId,
               roundNumber: tableState.roundNumber,
               tableWind: tableState.tableWind,
               dealerSeat: tableState.dealerSeat,
@@ -752,7 +939,9 @@ export function MeetMahjongTab({
 
       <ConfirmModal
         open={confirmDraw}
-        title={`Record Draw Round (R${tableState.roundNumber})?`}
+        title={`Record Draw Round (${
+          isMultiTable ? `${activeTable.label} · ` : ''
+        }R${tableState.roundNumber})?`}
         message={
           !isMcr && config.drawRule === 'stay'
             ? `No points change. Round advances to R${
@@ -769,6 +958,7 @@ export function MeetMahjongTab({
         onConfirm={async () => {
           setConfirmDraw(false);
           await onRecordDraw({
+            tableId: activeTableId,
             roundNumber: tableState.roundNumber,
             tableWind: tableState.tableWind,
             dealerSeat: tableState.dealerSeat,
@@ -779,15 +969,19 @@ export function MeetMahjongTab({
       {replaceSeatTarget !== null && (
         <MahjongReplacePlayerModal
           seats={seats}
+          tableLabel={isMultiTable || activeTable.booking ? activeTable.label : undefined}
+          busyByPlayerId={busyOnOtherTables}
           initialSeatIndex={replaceSeatTarget}
           allParticipants={allParticipants}
           waitlistIdSet={waitlistIdSet}
-          playerSummaryById={playerSummaryById}
+          playerSummaryById={meetPlayerSummaryById}
           roundNumber={tableState.roundNumber}
           tableWind={tableState.tableWind}
           dealerSeat={tableState.dealerSeat}
           startingScore={config.startingScore}
-          onReplace={onReplacePlayer}
+          onReplace={(seatIndex, incoming) =>
+            onReplacePlayer(seatIndex, incoming, activeTableId)
+          }
           onGoToRoster={onGoToRoster}
           onClose={() => setReplaceSeatTarget(null)}
         />

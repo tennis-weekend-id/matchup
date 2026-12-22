@@ -1,10 +1,13 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { CheckCircle2, Crown, Sparkles, Trophy } from 'lucide-react';
 import {
   WIND_BY_ID,
-  computeMahjongMeetSummary,
+  computeMahjongMultiTableMeetSummary,
+  filterMahjongEventsForTable,
+  getMahjongEventTableId,
   getScoreUnitLabel,
   resolveMahjongEventSeatTimeline,
+  resolveMahjongTables,
   resolveMeetMahjongConfig,
 } from '../../lib/mahjong';
 import type { MahjongEvent, Meet } from '../../types';
@@ -22,12 +25,40 @@ export function MeetMahjongStandingsTab({
   );
   const unit = getScoreUnitLabel(config.variant);
 
+  const tables = useMemo(
+    () => resolveMahjongTables(meet, events),
+    [meet, events]
+  );
+  const isMultiTable = tables.length > 1;
+  const [tableFilter, setTableFilter] = useState<string>('all');
+
+  const effectiveFilter =
+    isMultiTable &&
+    (tableFilter === 'all' || tables.some((t) => t.tableId === tableFilter))
+      ? tableFilter
+      : 'all';
+
+  const tableLabelById = useMemo(
+    () => new Map(tables.map((t) => [t.tableId, t.label])),
+    [tables]
+  );
+
+  const { meetSummary, perTableSummaries } = useMemo(
+    () => computeMahjongMultiTableMeetSummary(tables, events, config),
+    [tables, events, config]
+  );
+
   const summary = useMemo(() => {
-    if (meet.mahjongSeats && meet.mahjongSeats.length === 4) {
-      return computeMahjongMeetSummary(meet.mahjongSeats, events, config);
+    if (effectiveFilter === 'all') {
+      return meetSummary ?? meet.mahjongSummary ?? null;
     }
-    return meet.mahjongSummary ?? null;
-  }, [meet.mahjongSeats, meet.mahjongSummary, events, config]);
+    return perTableSummaries.get(effectiveFilter) ?? null;
+  }, [effectiveFilter, meetSummary, perTableSummaries, meet.mahjongSummary]);
+
+  const filteredEvents = useMemo(() => {
+    if (effectiveFilter === 'all') return events;
+    return filterMahjongEventsForTable(events, effectiveFilter, tables);
+  }, [effectiveFilter, events, tables]);
 
   const rankedPlayers = useMemo(() => {
     if (!summary) return [];
@@ -41,7 +72,7 @@ export function MeetMahjongStandingsTab({
 
   const highestWinEvent = useMemo(() => {
     let best: MahjongEvent | null = null;
-    for (const ev of events) {
+    for (const ev of filteredEvents) {
       if (ev.voided || ev.type !== 'win') continue;
       const sc = ev.effectiveScore ?? 0;
       const bestSc = best?.effectiveScore ?? -1;
@@ -55,21 +86,36 @@ export function MeetMahjongStandingsTab({
       }
     }
     return best;
-  }, [events]);
+  }, [filteredEvents]);
 
-  const seatTimeline = useMemo(
-    () =>
-      meet.mahjongSeats && meet.mahjongSeats.length === 4
-        ? resolveMahjongEventSeatTimeline(meet.mahjongSeats, events)
-        : null,
-    [meet.mahjongSeats, events]
-  );
+  const seatTimelinesByTableId = useMemo(() => {
+    const map = new Map<
+      string,
+      ReturnType<typeof resolveMahjongEventSeatTimeline>
+    >();
+    for (const t of tables) {
+      if (t.seats && t.seats.length === 4) {
+        const tEvents = filterMahjongEventsForTable(events, t.tableId, tables);
+        map.set(t.tableId, resolveMahjongEventSeatTimeline(t.seats, tEvents));
+      }
+    }
+    return map;
+  }, [tables, events]);
+
+  const highestWinTableLabel = useMemo(() => {
+    if (!highestWinEvent || !isMultiTable) return null;
+    const tid = getMahjongEventTableId(highestWinEvent, tables);
+    return tableLabelById.get(tid) ?? null;
+  }, [highestWinEvent, isMultiTable, tables, tableLabelById]);
 
   const highestWinWinnerName = useMemo(() => {
     if (!highestWinEvent || highestWinEvent.winnerSeat === undefined) {
       return null;
     }
-    const evSeats = seatTimeline?.seatsAtEventId.get(highestWinEvent.id);
+    const tid = getMahjongEventTableId(highestWinEvent, tables);
+    const evSeats = seatTimelinesByTableId
+      .get(tid)
+      ?.seatsAtEventId.get(highestWinEvent.id);
     if (evSeats && evSeats[highestWinEvent.winnerSeat]) {
       return evSeats[highestWinEvent.winnerSeat].displayName;
     }
@@ -77,37 +123,95 @@ export function MeetMahjongStandingsTab({
       summary?.players.find((p) => p.seatIndex === highestWinEvent.winnerSeat)
         ?.displayName ?? null
     );
-  }, [highestWinEvent, seatTimeline, summary]);
+  }, [highestWinEvent, tables, seatTimelinesByTableId, summary]);
+
+  const filterBar = isMultiTable ? (
+    <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+      <button
+        type="button"
+        onClick={() => setTableFilter('all')}
+        className={`min-h-[34px] rounded-xl px-3 text-xs font-bold transition ${
+          effectiveFilter === 'all'
+            ? 'bg-emerald-600 text-white shadow-2xs'
+            : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+        }`}
+      >
+        All Tables
+      </button>
+      {tables.map((t) => {
+        const active = effectiveFilter === t.tableId;
+        const ts = perTableSummaries.get(t.tableId);
+        return (
+          <button
+            key={t.tableId}
+            type="button"
+            onClick={() => setTableFilter(t.tableId)}
+            className={`min-h-[34px] rounded-xl px-3 text-xs font-bold transition ${
+              active
+                ? 'bg-emerald-600 text-white shadow-2xs'
+                : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+            }`}
+          >
+            {t.label}
+            {ts && ts.totalHands > 0 ? ` (${ts.totalHands})` : ''}
+          </button>
+        );
+      })}
+    </div>
+  ) : null;
 
   if (!summary || (summary.totalHands === 0 && summary.totalInstants === 0)) {
     return (
-      <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-10 text-center dark:border-slate-700 dark:bg-slate-900">
-        <Trophy className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-600" />
-        <p className="mt-2 text-sm font-bold text-slate-700 dark:text-slate-200">
-          No Mahjong hands recorded yet
-        </p>
-        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-          Assign seats and record wins or Kong payouts in the Table tab to populate standings.
-        </p>
+      <div className="space-y-3.5">
+        {filterBar}
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-10 text-center dark:border-slate-700 dark:bg-slate-900">
+          <Trophy className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-600" />
+          <p className="mt-2 text-sm font-bold text-slate-700 dark:text-slate-200">
+            No Mahjong hands recorded
+            {effectiveFilter !== 'all'
+              ? ` on ${tableLabelById.get(effectiveFilter) ?? 'this table'}`
+              : ''}{' '}
+            yet
+          </p>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            Assign seats and record wins or Kong payouts in the{' '}
+            {isMultiTable ? 'Tables' : 'Table'} tab to populate standings.
+          </p>
+        </div>
       </div>
     );
   }
 
   const netSum = rankedPlayers.reduce((sum, p) => sum + p.netPoints, 0);
   const currentWind = WIND_BY_ID[summary.currentTableWind];
+  const isShowingCombinedAll = isMultiTable && effectiveFilter === 'all';
+  const activeTablesPlayedCount = Array.from(perTableSummaries.values()).filter(
+    (ts) => ts.totalHands > 0 || ts.totalInstants > 0
+  ).length;
 
   return (
     <div className="space-y-3.5">
+      {filterBar}
+
       {/* Summary Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
         <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-          Table Standings · {summary.totalHands} Hands ({summary.totalWins}W /{' '}
-          {summary.totalDraws}D)
+          {isShowingCombinedAll
+            ? `Overall Standings · ${summary.totalHands} Hands (${activeTablesPlayedCount || tables.length} Tables)`
+            : `${
+                isMultiTable
+                  ? `${tableLabelById.get(effectiveFilter) ?? 'Table'} Standings`
+                  : 'Table Standings'
+              } · ${summary.totalHands} Hands (${summary.totalWins}W / ${
+                summary.totalDraws
+              }D)`}
         </h2>
         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300">
           <CheckCircle2 className="h-3 w-3" />
-          {netSum === 0 ? 'Zero-Sum Balanced' : `Offset ${netSum}`} · R
-          {summary.currentRound} {currentWind.zh}
+          {netSum === 0 ? 'Zero-Sum Balanced' : `Offset ${netSum}`}
+          {!isShowingCombinedAll
+            ? ` · R${summary.currentRound} ${currentWind.zh}`
+            : ''}
         </span>
       </div>
 
@@ -125,6 +229,9 @@ export function MeetMahjongStandingsTab({
           {rankedPlayers.map((p, idx) => {
             const rank = idx + 1;
             const totalScore = config.startingScore + p.netPoints;
+            const playedTableLabels = (p.tableIds ?? [])
+              .map((tid) => tableLabelById.get(tid))
+              .filter(Boolean) as string[];
             return (
               <li
                 key={p.playerId}
@@ -147,10 +254,15 @@ export function MeetMahjongStandingsTab({
                 </div>
 
                 <div className="min-w-0 pr-1">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <span className="truncate font-bold text-slate-900 dark:text-slate-100">
                       {p.displayName}
                     </span>
+                    {isShowingCombinedAll && playedTableLabels.length > 0 && (
+                      <span className="shrink-0 rounded bg-emerald-50 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300">
+                        {playedTableLabels.join(' · ')}
+                      </span>
+                    )}
                     {p.isSeated === false && (
                       <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
                         Subbed out
@@ -160,7 +272,8 @@ export function MeetMahjongStandingsTab({
                   <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[10px] text-slate-500 dark:text-slate-400">
                     {config.startingScore > 0 && <span>Pts {totalScore}</span>}
                     {p.handsPlayed !== undefined &&
-                      p.handsPlayed < summary.totalHands && (
+                      (isShowingCombinedAll ||
+                        p.handsPlayed < summary.totalHands) && (
                         <span>{p.handsPlayed} hands</span>
                       )}
                     <span>Deal-in {p.dealIns}</span>
@@ -203,6 +316,9 @@ export function MeetMahjongStandingsTab({
             <span className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-amber-800 dark:text-amber-300">
               <Sparkles className="h-3.5 w-3.5" />
               Highest Hand
+              {isShowingCombinedAll && highestWinTableLabel
+                ? ` · ${highestWinTableLabel}`
+                : ''}
             </span>
             <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-black text-white">
               {highestWinEvent.effectiveScore ?? 0} {unit} (+

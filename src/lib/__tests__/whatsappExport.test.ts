@@ -172,4 +172,94 @@ describe('whatsappExport', () => {
     expect(text).toContain('• R2 East: Dave replaced by Eve (Seat 4)');
     expect(text).toContain('• R2 East: Eve — Half Flush');
   });
+
+  it('exports multi-table Mahjong results with overall standings and per-table sections', () => {
+    const multiMeet: Meet = {
+      ...sampleMeet,
+      id: 'mj-multi-wa',
+      title: 'Saturday 2-Table Mahjong',
+      sport: 'mahjong',
+      scoringPresetId: 'mj_singapore',
+      maxPlayers: 8,
+      courtBookings: [
+        { id: 'cb-1', courtLabel: 'Table 1', startHour: 19, durationHours: 3 },
+        { id: 'cb-2', courtLabel: 'VIP Table', startHour: 19, durationHours: 3 },
+      ],
+      mahjongTables: {
+        'cb-1': {
+          tableId: 'cb-1',
+          label: 'Table 1',
+          seats: [
+            { seatIndex: 0, playerId: 'p0', displayName: 'Alice', isGuestWalkIn: false },
+            { seatIndex: 1, playerId: 'p1', displayName: 'Bob', isGuestWalkIn: false },
+            { seatIndex: 2, playerId: 'p2', displayName: 'Carol', isGuestWalkIn: false },
+            { seatIndex: 3, playerId: 'p3', displayName: 'Dave', isGuestWalkIn: false },
+          ],
+          updatedAt: 1000,
+        },
+        'cb-2': {
+          tableId: 'cb-2',
+          label: 'VIP Table',
+          seats: [
+            { seatIndex: 0, playerId: 'p4', displayName: 'Eve', isGuestWalkIn: false },
+            { seatIndex: 1, playerId: 'p5', displayName: 'Frank', isGuestWalkIn: false },
+            { seatIndex: 2, playerId: 'p6', displayName: 'Grace', isGuestWalkIn: false },
+            { seatIndex: 3, playerId: 'p7', displayName: 'Hank', isGuestWalkIn: false },
+          ],
+          updatedAt: 1000,
+        },
+      },
+    };
+
+    const events: MahjongEvent[] = [
+      {
+        id: 'ev-1',
+        meetId: 'mj-multi-wa',
+        tableId: 'cb-1',
+        seq: 1,
+        type: 'win',
+        deltas: [12, -4, -4, -4],
+        voided: false,
+        roundNumber: 1,
+        tableWind: 'east',
+        dealerSeat: 0,
+        createdAt: 1000,
+        createdBy: 'p0',
+        createdByName: 'Alice',
+        winnerSeat: 0,
+        winMethod: 'self_draw',
+        primaryHandName: 'All Chow',
+        effectiveScore: 1,
+      },
+      {
+        id: 'ev-2',
+        meetId: 'mj-multi-wa',
+        tableId: 'cb-2',
+        seq: 2,
+        type: 'win',
+        deltas: [24, -8, -8, -8],
+        voided: false,
+        roundNumber: 1,
+        tableWind: 'east',
+        dealerSeat: 0,
+        createdAt: 2000,
+        createdBy: 'p4',
+        createdByName: 'Eve',
+        winnerSeat: 0,
+        winMethod: 'self_draw',
+        primaryHandName: 'Half Flush',
+        effectiveScore: 2,
+      },
+    ];
+
+    const text = formatMeetWhatsAppResults(multiMeet, [], {
+      mahjongEvents: events,
+    });
+    expect(text).toContain('*Overall Standings (2 hands across 2 tables):*');
+    expect(text).toContain('1. Eve — *+24*');
+    expect(text).toContain('2. Alice — *+12*');
+    expect(text).toContain('*Table 1 (1 hands):*');
+    expect(text).toContain('*VIP Table (1 hands):*');
+    expect(text).toContain('• R1 East: Eve — Half Flush');
+  });
 });

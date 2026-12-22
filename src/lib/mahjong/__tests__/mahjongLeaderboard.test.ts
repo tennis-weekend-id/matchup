@@ -315,4 +315,47 @@ describe('Mahjong Season Leaderboard', () => {
     expect(mcrOnly.rows[0].bestHandScore).toBe(24);
     expect(mcrOnly.rows[0].bestHandName).toBe('Greater Honors & Knitted Tiles');
   });
+
+  it('aggregates 8-player multi-table Mahjong meets accurately with strict zero-sum', () => {
+    const multiTableMeet = makeMahjongMeet({
+      id: 'm-multi-2026',
+      title: 'Two-Table Mahjong Night',
+      date: '2026-10-05',
+      maxPlayers: 8,
+      status: 'completed',
+      mahjongSummary: {
+        variant: 'singapore',
+        tableCount: 2,
+        totalHands: 12,
+        totalWins: 12,
+        totalDraws: 0,
+        totalInstants: 0,
+        currentRound: 7,
+        currentTableWind: 'south',
+        currentDealerSeat: 2,
+        dealerStreak: 0,
+        updatedAt: Date.parse('2026-10-05T16:00:00Z'),
+        players: [
+          { seatIndex: 0, playerId: 'u1', displayName: 'Alice', isGuestWalkIn: false, handsPlayed: 6, netPoints: 48, handsWon: 3, selfDraws: 2, discardWins: 1, baoWins: 0, dealIns: 1, kongs: 0, instantPoints: 0, highestHandScore: 4, highestHandName: 'Full Flush' },
+          { seatIndex: 1, playerId: 'u2', displayName: 'Bob', isGuestWalkIn: false, handsPlayed: 6, netPoints: -16, handsWon: 1, selfDraws: 0, discardWins: 1, baoWins: 0, dealIns: 2, kongs: 0, instantPoints: 0, highestHandScore: 2, highestHandName: 'All Pong' },
+          { seatIndex: 2, playerId: 'u3', displayName: 'Carol', isGuestWalkIn: false, handsPlayed: 6, netPoints: -16, handsWon: 1, selfDraws: 0, discardWins: 1, baoWins: 0, dealIns: 1, kongs: 0, instantPoints: 0, highestHandScore: 1, highestHandName: 'All Chow' },
+          { seatIndex: 3, playerId: 'u4', displayName: 'Dave', isGuestWalkIn: false, handsPlayed: 6, netPoints: -16, handsWon: 1, selfDraws: 1, discardWins: 0, baoWins: 0, dealIns: 1, kongs: 0, instantPoints: 0, highestHandScore: 2, highestHandName: 'All Pong' },
+          { seatIndex: 0, playerId: 'u5', displayName: 'Eve', isGuestWalkIn: false, handsPlayed: 6, netPoints: 72, handsWon: 4, selfDraws: 3, discardWins: 1, baoWins: 0, dealIns: 0, kongs: 1, instantPoints: 6, highestHandScore: 5, highestHandName: 'All Honours' },
+          { seatIndex: 1, playerId: 'u6', displayName: 'Frank', isGuestWalkIn: false, handsPlayed: 6, netPoints: -24, handsWon: 1, selfDraws: 0, discardWins: 1, baoWins: 0, dealIns: 2, kongs: 0, instantPoints: -2, highestHandScore: 1, highestHandName: 'Ping Hu' },
+          { seatIndex: 2, playerId: 'u7', displayName: 'Grace', isGuestWalkIn: false, handsPlayed: 6, netPoints: -24, handsWon: 1, selfDraws: 0, discardWins: 1, baoWins: 0, dealIns: 1, kongs: 0, instantPoints: -2, highestHandScore: 1, highestHandName: 'Ping Hu' },
+          { seatIndex: 3, playerId: 'u8', displayName: 'Hank', isGuestWalkIn: false, handsPlayed: 6, netPoints: -24, handsWon: 0, selfDraws: 0, discardWins: 0, baoWins: 0, dealIns: 2, kongs: 0, instantPoints: -2, highestHandScore: 0, highestHandName: null },
+        ],
+      },
+    });
+
+    const res = computeMahjongLeaderboard([multiTableMeet], { seasonYear: 2026 });
+    expect(res.totalSessions).toBe(1);
+    expect(res.totalHands).toBe(12);
+    expect(res.isZeroSumValid).toBe(true);
+    expect(res.rows).toHaveLength(8);
+    expect(res.rows[0].displayName).toBe('Eve');
+    expect(res.rows[0].firstPlaces).toBe(1);
+    expect(res.rows[1].displayName).toBe('Alice');
+    expect(res.rows[1].firstPlaces).toBe(0);
+  });
 });

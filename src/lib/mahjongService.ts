@@ -9,23 +9,58 @@ import {
 } from 'firebase/firestore';
 import { db } from './firebase';
 import {
-  computeMahjongMeetSummary,
+  computeMahjongMultiTableMeetSummary,
   computeMahjongTableState,
   computeSeatsAfterVoidingEvent,
+  filterMahjongEventsForTable,
+  getMahjongEventTableId,
+  getOtherTablesSeatedPlayerMap,
   isMahjongSeatReplaceEvent,
   isZeroSumDeltas,
   normalizeMahjongSeats,
+  resolveMahjongTables,
   resolveMeetMahjongConfig,
   sortEventsChronologically,
+  type ResolvedMahjongTable,
 } from './mahjong';
 import type {
   MahjongConfig,
   MahjongEvent,
+  MahjongMeetSummary,
   MahjongPlayerRef,
   MahjongSeat,
   MahjongSeatIndex,
+  MahjongTableRecord,
   Meet,
 } from '../types';
+
+function buildPersistedMahjongTablesMap(
+  tables: readonly ResolvedMahjongTable[],
+  perTableSummaries: ReadonlyMap<string, MahjongMeetSummary>,
+  existingStored: Record<string, MahjongTableRecord> | undefined,
+  now: number,
+  touchedTableId?: string
+): Record<string, MahjongTableRecord> {
+  const map: Record<string, MahjongTableRecord> = {};
+  for (const t of tables) {
+    const existingRec = existingStored?.[t.tableId];
+    const summary =
+      perTableSummaries.get(t.tableId) ?? existingRec?.summary ?? null;
+    if (t.seats && t.seats.length === 4) {
+      map[t.tableId] = {
+        tableId: t.tableId,
+        label: t.label,
+        seats: normalizeMahjongSeats(t.seats),
+        summary,
+        updatedAt:
+          t.tableId === touchedTableId ? now : (existingRec?.updatedAt ?? now),
+      };
+    } else if (existingRec && existingRec.seats?.length === 4) {
+      map[t.tableId] = existingRec;
+    }
+  }
+  return map;
+}
 
 export function subscribeMahjongEvents(
   meetId: string,
@@ -63,7 +98,8 @@ export async function getMahjongEvents(meetId: string): Promise<MahjongEvent[]> 
 export async function saveMahjongSeats(
   meet: Meet,
   seats: MahjongSeat[],
-  existingEvents: readonly MahjongEvent[]
+  existingEvents: readonly MahjongEvent[],
+  tableId?: string
 ): Promise<void> {
   if (!db) throw new Error('Firestore is not configured.');
   if (seats.length !== 4) {
@@ -72,6 +108,14 @@ export async function saveMahjongSeats(
   const uniqueIds = new Set(seats.map((s) => s.playerId));
   if (uniqueIds.size !== 4) {
     throw new Error('Each seat must be assigned to a different player.');
+  }
+
+  const tables = resolveMahjongTables(meet, existingEvents);
+  const targetTable = tableId
+    ? tables.find((t) => t.tableId === tableId)
+    : tables[0];
+  if (!targetTable) {
+    throw new Error('Selected Mahjong table was not found.');
   }
 
   const orderedSeats: MahjongSeat[] = ([0, 1, 2, 3] as const).map((idx) => {
@@ -87,23 +131,51 @@ export async function saveMahjongSeats(
     };
   });
 
+  const busyOnOtherTables = getOtherTablesSeatedPlayerMap(
+    tables,
+    targetTable.tableId
+  );
+  for (const s of orderedSeats) {
+    const otherLabel = busyOnOtherTables.get(s.playerId);
+    if (otherLabel) {
+      throw new Error(
+        `${s.displayName} is already seated at ${otherLabel}. Replace them there first.`
+      );
+    }
+  }
+
   const config = resolveMeetMahjongConfig(
     meet.scoringPresetId,
     meet.mahjongConfig
   );
   const now = Date.now();
-  const summary = computeMahjongMeetSummary(
-    orderedSeats,
+  const updatedTables = tables.map((t) =>
+    t.tableId === targetTable.tableId ? { ...t, seats: orderedSeats } : t
+  );
+  const { meetSummary, perTableSummaries } = computeMahjongMultiTableMeetSummary(
+    updatedTables,
     existingEvents,
     config,
     now
   );
+  const mahjongTables = buildPersistedMahjongTablesMap(
+    updatedTables,
+    perTableSummaries,
+    meet.mahjongTables,
+    now,
+    targetTable.tableId
+  );
 
-  await updateDoc(doc(db, 'meets', meet.id), {
-    mahjongSeats: orderedSeats,
-    mahjongSummary: summary,
+  const meetUpdates: Record<string, unknown> = {
+    mahjongTables,
+    mahjongSummary: meetSummary,
     updatedAt: now,
-  });
+  };
+  if (updatedTables[0]?.seats && updatedTables[0].seats.length === 4) {
+    meetUpdates.mahjongSeats = updatedTables[0].seats;
+  }
+
+  await updateDoc(doc(db, 'meets', meet.id), meetUpdates);
 }
 
 export type NewMahjongEventInput = Omit<
@@ -122,10 +194,16 @@ function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
 export async function recordMahjongEvent(
   meet: Meet,
   existingEvents: readonly MahjongEvent[],
-  input: NewMahjongEventInput
+  input: NewMahjongEventInput,
+  tableId?: string
 ): Promise<string> {
   if (!db) throw new Error('Firestore is not configured.');
-  if (!meet.mahjongSeats || meet.mahjongSeats.length !== 4) {
+  const tables = resolveMahjongTables(meet, existingEvents);
+  const resolvedId = tableId ?? input.tableId;
+  const targetTable = resolvedId
+    ? tables.find((t) => t.tableId === resolvedId)
+    : tables[0];
+  if (!targetTable || !targetTable.seats || targetTable.seats.length !== 4) {
     throw new Error('Assign 4 seated players before recording rounds.');
   }
   if (!isZeroSumDeltas(input.deltas)) {
@@ -144,6 +222,7 @@ export async function recordMahjongEvent(
   const eventDoc: Omit<MahjongEvent, 'id'> = stripUndefined({
     ...input,
     meetId: meet.id,
+    tableId: targetTable.tableId,
     seq: nextSeq,
     voided: false,
     createdAt: now,
@@ -153,17 +232,25 @@ export async function recordMahjongEvent(
     ...existingEvents,
     { ...eventDoc, id: eventRef.id },
   ];
-  const nextSummary = computeMahjongMeetSummary(
-    meet.mahjongSeats,
+  const { meetSummary, perTableSummaries } = computeMahjongMultiTableMeetSummary(
+    tables,
     fullEvents,
     config,
     now
+  );
+  const mahjongTables = buildPersistedMahjongTablesMap(
+    tables,
+    perTableSummaries,
+    meet.mahjongTables,
+    now,
+    targetTable.tableId
   );
 
   const batch = writeBatch(db);
   batch.set(eventRef, eventDoc);
   batch.update(doc(db, 'meets', meet.id), {
-    mahjongSummary: nextSummary,
+    mahjongTables,
+    mahjongSummary: meetSummary,
     updatedAt: now,
   });
   await batch.commit();
@@ -175,6 +262,7 @@ export async function replaceMahjongSeatPlayer(
   meet: Meet,
   existingEvents: readonly MahjongEvent[],
   params: {
+    tableId?: string;
     seatIndex: MahjongSeatIndex;
     incomingPlayer: MahjongPlayerRef;
     actorUid: string;
@@ -183,11 +271,15 @@ export async function replaceMahjongSeatPlayer(
   }
 ): Promise<string> {
   if (!db) throw new Error('Firestore is not configured.');
-  if (!meet.mahjongSeats || meet.mahjongSeats.length !== 4) {
+  const tables = resolveMahjongTables(meet, existingEvents);
+  const targetTable = params.tableId
+    ? tables.find((t) => t.tableId === params.tableId)
+    : tables[0];
+  if (!targetTable || !targetTable.seats || targetTable.seats.length !== 4) {
     throw new Error('Assign 4 seated players before replacing a player.');
   }
 
-  const orderedSeats = normalizeMahjongSeats(meet.mahjongSeats);
+  const orderedSeats = normalizeMahjongSeats(targetTable.seats);
   const outgoingSeat = orderedSeats[params.seatIndex];
   if (!outgoingSeat) {
     throw new Error('Selected seat was not found.');
@@ -197,12 +289,23 @@ export async function replaceMahjongSeatPlayer(
     throw new Error('Select a different player to replace this seat.');
   }
 
-  const alreadySeated = orderedSeats.some(
+  const alreadySeatedHere = orderedSeats.some(
     (s) => s.playerId === params.incomingPlayer.playerId
   );
-  if (alreadySeated) {
+  if (alreadySeatedHere) {
     throw new Error(
-      `${params.incomingPlayer.displayName} is already seated at the table.`
+      `${params.incomingPlayer.displayName} is already seated at ${targetTable.label}.`
+    );
+  }
+
+  const busyOnOtherTables = getOtherTablesSeatedPlayerMap(
+    tables,
+    targetTable.tableId
+  );
+  const otherLabel = busyOnOtherTables.get(params.incomingPlayer.playerId);
+  if (otherLabel) {
+    throw new Error(
+      `${params.incomingPlayer.displayName} is already seated at ${otherLabel}. Replace them there first.`
     );
   }
 
@@ -210,7 +313,12 @@ export async function replaceMahjongSeatPlayer(
     meet.scoringPresetId,
     meet.mahjongConfig
   );
-  const tableState = computeMahjongTableState(existingEvents, config);
+  const tableEvents = filterMahjongEventsForTable(
+    existingEvents,
+    targetTable.tableId,
+    tables
+  );
+  const tableState = computeMahjongTableState(tableEvents, config);
   const now = Date.now();
   const nextSeq =
     existingEvents.reduce((max, ev) => Math.max(max, ev.seq || 0), 0) + 1;
@@ -240,6 +348,7 @@ export async function replaceMahjongSeatPlayer(
   const eventRef = doc(collection(db, 'meets', meet.id, 'mahjongEvents'));
   const eventDoc: Omit<MahjongEvent, 'id'> = stripUndefined({
     meetId: meet.id,
+    tableId: targetTable.tableId,
     seq: nextSeq,
     type: 'adjustment',
     adjustmentKind: 'seat_replace',
@@ -263,20 +372,35 @@ export async function replaceMahjongSeatPlayer(
     ...existingEvents,
     { ...eventDoc, id: eventRef.id },
   ];
-  const nextSummary = computeMahjongMeetSummary(
-    nextSeats,
+  const updatedTables = tables.map((t) =>
+    t.tableId === targetTable.tableId ? { ...t, seats: nextSeats } : t
+  );
+  const { meetSummary, perTableSummaries } = computeMahjongMultiTableMeetSummary(
+    updatedTables,
     fullEvents,
     config,
     now
   );
+  const mahjongTables = buildPersistedMahjongTablesMap(
+    updatedTables,
+    perTableSummaries,
+    meet.mahjongTables,
+    now,
+    targetTable.tableId
+  );
+
+  const meetUpdates: Record<string, unknown> = {
+    mahjongTables,
+    mahjongSummary: meetSummary,
+    updatedAt: now,
+  };
+  if (updatedTables[0]?.seats && updatedTables[0].seats.length === 4) {
+    meetUpdates.mahjongSeats = updatedTables[0].seats;
+  }
 
   const batch = writeBatch(db);
   batch.set(eventRef, eventDoc);
-  batch.update(doc(db, 'meets', meet.id), {
-    mahjongSeats: nextSeats,
-    mahjongSummary: nextSummary,
-    updatedAt: now,
-  });
+  batch.update(doc(db, 'meets', meet.id), meetUpdates);
   await batch.commit();
 
   return eventRef.id;
@@ -290,23 +414,29 @@ export async function voidMahjongEvent(
   reason = 'voided'
 ): Promise<void> {
   if (!db) throw new Error('Firestore is not configured.');
-  if (!meet.mahjongSeats || meet.mahjongSeats.length !== 4) {
-    throw new Error('Meet seats are not configured.');
-  }
-  const ordered = sortEventsChronologically(existingEvents);
-  const targetIdx = ordered.findIndex((e) => e.id === eventId);
-  if (targetIdx === -1) throw new Error('Event not found.');
-  const target = ordered[targetIdx];
+  const tables = resolveMahjongTables(meet, existingEvents);
+  const target = existingEvents.find((e) => e.id === eventId);
+  if (!target) throw new Error('Event not found.');
   if (target.voided) return;
 
+  const targetTableId = getMahjongEventTableId(target, tables);
+  const targetTable = tables.find((t) => t.tableId === targetTableId);
+  if (!targetTable || !targetTable.seats || targetTable.seats.length !== 4) {
+    throw new Error('Meet seats are not configured.');
+  }
+
+  const tableOrdered = sortEventsChronologically(
+    filterMahjongEventsForTable(existingEvents, targetTableId, tables)
+  );
+  const targetIdx = tableOrdered.findIndex((e) => e.id === eventId);
   const isSeatReplace = isMahjongSeatReplaceEvent(target);
   if (isSeatReplace) {
-    const hasLaterActiveEvent = ordered
+    const hasLaterActiveEvent = tableOrdered
       .slice(targetIdx + 1)
       .some((e) => !e.voided);
     if (hasLaterActiveEvent) {
       throw new Error(
-        'Void later rounds first before undoing this player replacement, or use Replace Player instead.'
+        'Void later rounds on this table first before undoing this player replacement, or use Replace Player instead.'
       );
     }
   }
@@ -317,8 +447,23 @@ export async function voidMahjongEvent(
   );
   const now = Date.now();
   const nextSeats = isSeatReplace
-    ? computeSeatsAfterVoidingEvent(meet.mahjongSeats, ordered, eventId)
-    : normalizeMahjongSeats(meet.mahjongSeats);
+    ? computeSeatsAfterVoidingEvent(targetTable.seats, tableOrdered, eventId)
+    : normalizeMahjongSeats(targetTable.seats);
+
+  if (isSeatReplace) {
+    const busyOnOtherTables = getOtherTablesSeatedPlayerMap(
+      tables,
+      targetTableId
+    );
+    for (const s of nextSeats) {
+      const otherLabel = busyOnOtherTables.get(s.playerId);
+      if (otherLabel) {
+        throw new Error(
+          `Cannot undo replacement because ${s.displayName} is currently seated at ${otherLabel}.`
+        );
+      }
+    }
+  }
 
   const updatedEvents = existingEvents.map((e) =>
     e.id === eventId
@@ -331,19 +476,34 @@ export async function voidMahjongEvent(
         }
       : e
   );
-  const nextSummary = computeMahjongMeetSummary(
-    nextSeats,
+  const updatedTables = tables.map((t) =>
+    t.tableId === targetTableId ? { ...t, seats: nextSeats } : t
+  );
+  const { meetSummary, perTableSummaries } = computeMahjongMultiTableMeetSummary(
+    updatedTables,
     updatedEvents,
     config,
     now
   );
+  const mahjongTables = buildPersistedMahjongTablesMap(
+    updatedTables,
+    perTableSummaries,
+    meet.mahjongTables,
+    now,
+    targetTableId
+  );
 
   const meetUpdates: Record<string, unknown> = {
-    mahjongSummary: nextSummary,
+    mahjongTables,
+    mahjongSummary: meetSummary,
     updatedAt: now,
   };
-  if (isSeatReplace) {
-    meetUpdates.mahjongSeats = nextSeats;
+  if (
+    isSeatReplace &&
+    updatedTables[0]?.seats &&
+    updatedTables[0].seats.length === 4
+  ) {
+    meetUpdates.mahjongSeats = updatedTables[0].seats;
   }
 
   const batch = writeBatch(db);
@@ -364,15 +524,23 @@ export async function updateMeetMahjongConfig(
 ): Promise<void> {
   if (!db) throw new Error('Firestore is not configured.');
   const now = Date.now();
+  const tables = resolveMahjongTables(meet, existingEvents);
   const updates: Record<string, unknown> = {
     mahjongConfig: nextConfig,
     updatedAt: now,
   };
-  if (meet.mahjongSeats && meet.mahjongSeats.length === 4) {
-    updates.mahjongSummary = computeMahjongMeetSummary(
-      meet.mahjongSeats,
-      existingEvents,
-      nextConfig,
+  const { meetSummary, perTableSummaries } = computeMahjongMultiTableMeetSummary(
+    tables,
+    existingEvents,
+    nextConfig,
+    now
+  );
+  if (meetSummary) {
+    updates.mahjongSummary = meetSummary;
+    updates.mahjongTables = buildPersistedMahjongTablesMap(
+      tables,
+      perTableSummaries,
+      meet.mahjongTables,
       now
     );
   }

@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_MAHJONG_TABLE_ID,
   computeMahjongMeetSummary,
+  computeMahjongMultiTableMeetSummary,
   computeMahjongTableState,
   computeSeatsAfterVoidingEvent,
+  filterMahjongEventsForTable,
   getDefaultMahjongConfig,
+  getOtherTablesSeatedPlayerMap,
   getSeatWind,
   resolveMahjongEventSeatTimeline,
+  resolveMahjongTables,
 } from '../index';
 import type { MahjongEvent, MahjongSeat } from '../../../types';
 
@@ -305,5 +310,212 @@ describe('Mahjong round & table wind rotation', () => {
     expect(afterR4.dealerSeat).toBe(0);
     expect(afterR4.streak).toBe(0);
     expect(afterR4.tableWind).toBe('south');
+  });
+});
+
+describe('Multi-table Mahjong resolution, exclusivity, and aggregation', () => {
+  const cfg = getDefaultMahjongConfig('singapore');
+  const SEATS_T2: MahjongSeat[] = [
+    { seatIndex: 0, playerId: 'p4', displayName: 'Eve', isGuestWalkIn: false },
+    { seatIndex: 1, playerId: 'p5', displayName: 'Frank', isGuestWalkIn: false },
+    { seatIndex: 2, playerId: 'p6', displayName: 'Grace', isGuestWalkIn: false },
+    { seatIndex: 3, playerId: 'p7', displayName: 'Hank', isGuestWalkIn: false },
+  ];
+
+  it('defaults to a single table when no courtBookings exist and preserves legacy mahjongSeats', () => {
+    const tables = resolveMahjongTables({
+      mahjongSeats: SEATS,
+    });
+    expect(tables).toHaveLength(1);
+    expect(tables[0].tableId).toBe(DEFAULT_MAHJONG_TABLE_ID);
+    expect(tables[0].label).toBe('Table 1');
+    expect(tables[0].seats?.map((s) => s.playerId)).toEqual([
+      'p0',
+      'p1',
+      'p2',
+      'p3',
+    ]);
+  });
+
+  it('resolves multiple tables from courtBookings and enforces cross-table seat exclusivity map', () => {
+    const tables = resolveMahjongTables({
+      courtBookings: [
+        { id: 'cb-1', courtLabel: 'Table 1', startHour: 19, durationHours: 3 },
+        { id: 'cb-2', courtLabel: 'VIP Table', startHour: 19, durationHours: 3 },
+      ],
+      mahjongTables: {
+        'cb-1': {
+          tableId: 'cb-1',
+          label: 'Table 1',
+          seats: SEATS,
+          updatedAt: 1000,
+        },
+        'cb-2': {
+          tableId: 'cb-2',
+          label: 'VIP Table',
+          seats: SEATS_T2,
+          updatedAt: 1000,
+        },
+      },
+    });
+
+    expect(tables).toHaveLength(2);
+    expect(tables.map((t) => t.label)).toEqual(['Table 1', 'VIP Table']);
+
+    const busyForT2 = getOtherTablesSeatedPlayerMap(tables, 'cb-2');
+    expect(busyForT2.get('p0')).toBe('Table 1');
+    expect(busyForT2.get('p3')).toBe('Table 1');
+    expect(busyForT2.has('p4')).toBe(false);
+  });
+
+  it('smoothly adopts table-1 data when bookings are added later, and preserves archived tables when a booking is removed', () => {
+    const upgraded = resolveMahjongTables(
+      {
+        courtBookings: [
+          { id: 'cb-new-1', courtLabel: 'Main Table', startHour: 20, durationHours: 2 },
+          { id: 'cb-new-2', courtLabel: 'Side Table', startHour: 20, durationHours: 2 },
+        ],
+        mahjongTables: {
+          'table-1': {
+            tableId: 'table-1',
+            label: 'Table 1',
+            seats: SEATS,
+            updatedAt: 1000,
+          },
+        },
+      },
+      [
+        makeEvent({
+          seq: 1,
+          tableId: 'table-1',
+          type: 'win',
+          winnerSeat: 0,
+          winMethod: 'self_draw',
+          deltas: [12, -4, -4, -4],
+        }),
+      ]
+    );
+    expect(upgraded).toHaveLength(2);
+    expect(upgraded[0].tableId).toBe('table-1');
+    expect(upgraded[0].label).toBe('Main Table');
+    expect(upgraded[0].seats?.map((s) => s.playerId)).toEqual(['p0', 'p1', 'p2', 'p3']);
+    expect(upgraded[1].tableId).toBe('cb-new-2');
+    expect(upgraded[1].seats).toBeNull();
+
+    const withRemovedBooking = resolveMahjongTables(
+      {
+        courtBookings: [
+          { id: 'cb-1', courtLabel: 'Table 1', startHour: 20, durationHours: 2 },
+        ],
+        mahjongTables: {
+          'cb-1': { tableId: 'cb-1', label: 'Table 1', seats: SEATS, updatedAt: 1000 },
+          'cb-2': { tableId: 'cb-2', label: 'Old Table 2', seats: SEATS_T2, updatedAt: 1000 },
+        },
+      },
+      []
+    );
+    expect(withRemovedBooking).toHaveLength(2);
+    expect(withRemovedBooking[1].tableId).toBe('cb-2');
+    expect(withRemovedBooking[1].isArchivedBooking).toBe(true);
+  });
+
+  it('tracks independent rotations per table and merges cross-table player stats cleanly with zero-sum balance', () => {
+    // Dave (p3) starts on Table 1, wins R1 (+12), gets replaced by Ivan (p8) on Table 1,
+    // and then takes a seat on Table 2 where he loses R1 (-8) -> net +4 across both tables!
+    const seatsT1Final: MahjongSeat[] = [
+      SEATS[0],
+      SEATS[1],
+      SEATS[2],
+      { seatIndex: 3, playerId: 'p8', displayName: 'Ivan', isGuestWalkIn: false },
+    ];
+    const seatsT2WithDave: MahjongSeat[] = [
+      SEATS_T2[0],
+      SEATS_T2[1],
+      SEATS_T2[2],
+      { seatIndex: 3, playerId: 'p3', displayName: 'Dave', isGuestWalkIn: false },
+    ];
+
+    const tables = resolveMahjongTables({
+      courtBookings: [
+        { id: 'cb-1', courtLabel: 'Table 1', startHour: 19, durationHours: 3 },
+        { id: 'cb-2', courtLabel: 'Table 2', startHour: 19, durationHours: 3 },
+      ],
+      mahjongTables: {
+        'cb-1': { tableId: 'cb-1', label: 'Table 1', seats: seatsT1Final, updatedAt: 1000 },
+        'cb-2': { tableId: 'cb-2', label: 'Table 2', seats: seatsT2WithDave, updatedAt: 1000 },
+      },
+    });
+
+    const events: MahjongEvent[] = [
+      makeEvent({
+        seq: 1,
+        tableId: 'cb-1',
+        type: 'win',
+        winnerSeat: 3,
+        winMethod: 'self_draw',
+        effectiveScore: 1,
+        primaryHandName: 'All Chow',
+        deltas: [-4, -4, -4, 12],
+      }),
+      makeEvent({
+        seq: 2,
+        tableId: 'cb-1',
+        roundNumber: 2,
+        dealerSeat: 1,
+        type: 'adjustment',
+        adjustmentKind: 'seat_replace',
+        replacedSeat: 3,
+        outgoingPlayer: { playerId: 'p3', displayName: 'Dave', isGuestWalkIn: false },
+        incomingPlayer: { playerId: 'p8', displayName: 'Ivan', isGuestWalkIn: false },
+        deltas: [0, 0, 0, 0],
+      }),
+      makeEvent({
+        seq: 3,
+        tableId: 'cb-2',
+        type: 'win',
+        winnerSeat: 0,
+        winMethod: 'self_draw',
+        effectiveScore: 2,
+        primaryHandName: 'Half Flush',
+        deltas: [24, -8, -8, -8],
+      }),
+    ];
+
+    const t1State = computeMahjongTableState(
+      filterMahjongEventsForTable(events, 'cb-1', tables),
+      cfg
+    );
+    const t2State = computeMahjongTableState(
+      filterMahjongEventsForTable(events, 'cb-2', tables),
+      cfg
+    );
+    // Table 1: non-dealer (Seat 3) won -> dealer rotated to Seat 1
+    expect(t1State.roundNumber).toBe(2);
+    expect(t1State.dealerSeat).toBe(1);
+    // Table 2: dealer (Seat 0) won -> dealer stayed Seat 0 (streak 1)
+    expect(t2State.roundNumber).toBe(2);
+    expect(t2State.dealerSeat).toBe(0);
+    expect(t2State.streak).toBe(1);
+
+    const { meetSummary, perTableSummaries } =
+      computeMahjongMultiTableMeetSummary(tables, events, cfg);
+
+    expect(meetSummary).not.toBeNull();
+    expect(meetSummary!.tableCount).toBe(2);
+    expect(meetSummary!.totalHands).toBe(2);
+    expect(perTableSummaries.get('cb-1')?.totalHands).toBe(1);
+    expect(perTableSummaries.get('cb-2')?.totalHands).toBe(1);
+
+    const dave = meetSummary!.players.find((p) => p.playerId === 'p3')!;
+    expect(dave.netPoints).toBe(4); // +12 on Table 1, -8 on Table 2
+    expect(dave.handsPlayed).toBe(2);
+    expect(dave.handsWon).toBe(1);
+    expect(dave.isSeated).toBe(true);
+    expect(dave.activeTableId).toBe('cb-2');
+    expect(dave.tableIds).toEqual(['cb-1', 'cb-2']);
+
+    // Strict zero-sum across the whole meet
+    const totalNet = meetSummary!.players.reduce((s, p) => s + p.netPoints, 0);
+    expect(totalNet).toBe(0);
   });
 });
