@@ -94,6 +94,22 @@ export function canStartAndScoreMatch(
 }
 
 /**
+ * Host, co-hosts, super admins, and joined members can edit active Mahjong
+ * winning hands while a meet is upcoming/live. Once a meet is completed, only
+ * hosts, co-hosts, and super admins can edit winning hands.
+ */
+export function canEditMahjongWin(
+  meet: Pick<Meet, 'hostId' | 'coHostIds' | 'participantUids' | 'status'> | null | undefined,
+  uid: string | null | undefined
+): boolean {
+  if (!meet || !uid) return false;
+  if (meet.status === 'completed') {
+    return canManageMeet(meet, uid);
+  }
+  return canStartAndScoreMatch(meet, uid);
+}
+
+/**
  * Returns true if the meet is completed and self-service roster changes are locked.
  */
 export function isMeetRosterLocked(

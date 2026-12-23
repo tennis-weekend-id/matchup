@@ -125,6 +125,51 @@ service cloud.firestore {
         && (deltas[0] + deltas[1] + deltas[2] + deltas[3] == 0);
     }
 
+    function isValidMahjongWinEdit() {
+      return resource.data.type == 'win'
+        && resource.data.voided == false
+        && request.resource.data.type == 'win'
+        && request.resource.data.voided == false
+        && request.resource.data.meetId == resource.data.meetId
+        && request.resource.data.seq == resource.data.seq
+        && isValidMahjongDeltas(request.resource.data.deltas)
+        && request.resource.data.winnerSeat in [0, 1, 2, 3]
+        && request.resource.data.winMethod in ['self_draw', 'discard', 'bao']
+        && request.resource.data.editedAt is int
+        && request.resource.data.editedBy == request.auth.uid
+        && request.resource.data.editedByName is string
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'deltas',
+          'winnerSeat',
+          'winMethod',
+          'shooterSeat',
+          'baoSeat',
+          'baoReason',
+          'selection',
+          'composition',
+          'breakdown',
+          'primaryHandName',
+          'calculatedScore',
+          'effectiveScore',
+          'overrideScore',
+          'overrideNote',
+          'basePoints',
+          'editedAt',
+          'editedBy',
+          'editedByName'
+        ]);
+    }
+
+    function canEditMahjongWinByMeetId(meetId) {
+      let meetData = get(/databases/$(database)/documents/meets/$(meetId)).data;
+      return isMeetManagerData(meetData)
+        || (
+          meetData.status != 'completed'
+          && meetData.participantUids is list
+          && request.auth.uid in meetData.participantUids
+        );
+    }
+
     function isGuestLinkUpdate() {
       let existingLinkedUid = resource.data.get('linkedUserId', null);
       let existingCreatedBy = resource.data.get('createdBy', '');
@@ -352,10 +397,18 @@ service cloud.firestore {
 
         allow update: if isSuperAdmin() || (
           isVerifiedOrGuest()
-          && (isMeetManagerById(meetId) || isMeetMemberById(meetId))
-          && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['voided', 'voidedAt', 'voidedBy', 'voidReason'])
-          && request.resource.data.voided == true
+          && (
+            (
+              (isMeetManagerById(meetId) || isMeetMemberById(meetId))
+              && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['voided', 'voidedAt', 'voidedBy', 'voidReason'])
+              && request.resource.data.voided == true
+            )
+            || (
+              isValidMahjongWinEdit()
+              && canEditMahjongWinByMeetId(meetId)
+            )
+          )
         );
 
         allow delete: if isSuperAdmin() || (

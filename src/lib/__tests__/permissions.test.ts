@@ -5,6 +5,7 @@ import {
   canDeleteOrAssignCoHosts,
   canDeleteUserProfile,
   canEditAnyPlayerProfile,
+  canEditMahjongWin,
   canImportMatchAnalytics,
   canLinkGuestToAnyUser,
   canLinkGuestToSelf,
@@ -218,5 +219,33 @@ describe('co-host and guest rename permissions', () => {
     expect(canImportMatchAnalytics('6Y5diCvRaRWB4Kujtk656B1J7hE3')).toBe(true);
     expect(canImportMatchAnalytics('andy-uid')).toBe(false);
     expect(canImportMatchAnalytics(null)).toBe(false);
+  });
+
+  it('controls Mahjong winning hand editing across active and completed meets', () => {
+    const superAdminUid = '6Y5diCvRaRWB4Kujtk656B1J7hE3';
+    const liveMeet = {
+      ...meetWithCoHost,
+      status: 'live' as const,
+    };
+    const completedMeet = {
+      ...meetWithCoHost,
+      status: 'completed' as const,
+    };
+
+    // Active meet: host, co-host, super admin, and joined members can edit; strangers cannot
+    expect(canEditMahjongWin(liveMeet, 'andy-uid')).toBe(true);
+    expect(canEditMahjongWin(liveMeet, 'citra-uid')).toBe(true);
+    expect(canEditMahjongWin(liveMeet, 'budi-uid')).toBe(true);
+    expect(canEditMahjongWin(liveMeet, superAdminUid)).toBe(true);
+    expect(canEditMahjongWin(liveMeet, 'stranger-uid')).toBe(false);
+    expect(canEditMahjongWin(liveMeet, null)).toBe(false);
+
+    // Completed meet: only host, co-host, and super admin can edit
+    expect(canEditMahjongWin(completedMeet, 'andy-uid')).toBe(true);
+    expect(canEditMahjongWin(completedMeet, 'citra-uid')).toBe(true);
+    expect(canEditMahjongWin(completedMeet, superAdminUid)).toBe(true);
+    expect(canEditMahjongWin(completedMeet, 'budi-uid')).toBe(false);
+    expect(canEditMahjongWin(completedMeet, 'stranger-uid')).toBe(false);
+    expect(canEditMahjongWin(null, 'andy-uid')).toBe(false);
   });
 });

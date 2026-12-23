@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ChevronDown,
   ChevronUp,
   Minus,
+  Pencil,
   Plus,
   Sparkles,
   Trash2,
@@ -21,9 +23,10 @@ import {
   WIND_BY_ID,
   buildChowTiles,
   buildKnittedStraightTiles,
+  buildWinModalInitialState,
   computeWinDeltas,
-  createEmptyWinSelection,
   detectSelectionFromComposition,
+  doesWinEditShiftSubsequentRotation,
   evaluateMahjongHand,
   formatTileLabel,
   getMahjongCatalog,
@@ -31,12 +34,13 @@ import {
   getScoreUnitLabel,
   getSeatWind,
   hasCompositionData,
+  type MahjongWinEditPayload,
 } from '../../lib/mahjong';
 import type {
   MahjongAnimalTile,
   MahjongBaoReason,
-  MahjongBreakdownItem,
   MahjongConfig,
+  MahjongEvent,
   MahjongHandComposition,
   MahjongMeld,
   MahjongSeat,
@@ -139,6 +143,8 @@ export function MahjongWinModal({
   tableWind,
   dealerSeat,
   config,
+  initialEvent,
+  hasLaterHandEvents = false,
   onSave,
   onClose,
 }: {
@@ -147,25 +153,12 @@ export function MahjongWinModal({
   tableWind: MahjongWind;
   dealerSeat: MahjongSeatIndex;
   config: MahjongConfig;
-  onSave: (payload: {
-    winnerSeat: MahjongSeatIndex;
-    winMethod: MahjongWinMethod;
-    shooterSeat: MahjongSeatIndex | null;
-    baoSeat: MahjongSeatIndex | null;
-    baoReason: MahjongBaoReason | null;
-    selection: MahjongWinSelection;
-    composition: MahjongHandComposition | null;
-    breakdown: MahjongBreakdownItem[];
-    primaryHandName: string;
-    calculatedScore: number;
-    effectiveScore: number;
-    overrideScore: number | null;
-    overrideNote: string | null;
-    basePoints: number;
-    deltas: [number, number, number, number];
-  }) => Promise<void>;
+  initialEvent?: MahjongEvent | null;
+  hasLaterHandEvents?: boolean;
+  onSave: (payload: MahjongWinEditPayload) => Promise<void>;
   onClose: () => void;
 }) {
+  const isEditMode = Boolean(initialEvent);
   const isSg = config.variant === 'singapore';
   const isMcr = config.variant === 'mcr';
   const unit = getScoreUnitLabel(config.variant);
@@ -187,25 +180,26 @@ export function MahjongWinModal({
     [seats]
   );
 
-  const [winnerSeat, setWinnerSeat] = useState<MahjongSeatIndex>(dealerSeat);
-  const [winMethod, setWinMethod] = useState<MahjongWinMethod>('discard');
-  const [shooterSeat, setShooterSeat] = useState<MahjongSeatIndex>(
-    ((dealerSeat + 1) % 4) as MahjongSeatIndex
+  const [initial] = useState(() =>
+    buildWinModalInitialState(initialEvent, config, dealerSeat)
   );
-  const [baoReason, setBaoReason] = useState<MahjongBaoReason>('toCap');
-  const [selection, setSelection] = useState<MahjongWinSelection>(() =>
-    createEmptyWinSelection(config.variant)
-  );
+
+  const [winnerSeat, setWinnerSeat] = useState<MahjongSeatIndex>(initial.winnerSeat);
+  const [winMethod, setWinMethod] = useState<MahjongWinMethod>(initial.winMethod);
+  const [shooterSeat, setShooterSeat] = useState<MahjongSeatIndex>(initial.shooterSeat);
+  const [baoReason, setBaoReason] = useState<MahjongBaoReason>(initial.baoReason);
+  const [selection, setSelection] = useState<MahjongWinSelection>(initial.selection);
+  const [selectionTouched, setSelectionTouched] = useState(false);
   const [showMcrExtras, setShowMcrExtras] = useState(false);
 
   // Optional Tile & Flower Composition state
   const [showComposition, setShowComposition] = useState(false);
-  const [melds, setMelds] = useState<MahjongMeld[]>([]);
-  const [pairTile, setPairTile] = useState<MahjongTileCode | null>(null);
-  const [freeTiles, setFreeTiles] = useState<MahjongTileCode[]>([]);
-  const [flowers, setFlowers] = useState<number[]>([]);
-  const [seasons, setSeasons] = useState<number[]>([]);
-  const [animals, setAnimals] = useState<MahjongAnimalTile[]>([]);
+  const [melds, setMelds] = useState<MahjongMeld[]>(initial.melds);
+  const [pairTile, setPairTile] = useState<MahjongTileCode | null>(initial.pairTile);
+  const [freeTiles, setFreeTiles] = useState<MahjongTileCode[]>(initial.freeTiles);
+  const [flowers, setFlowers] = useState<number[]>(initial.flowers);
+  const [seasons, setSeasons] = useState<number[]>(initial.seasons);
+  const [animals, setAnimals] = useState<MahjongAnimalTile[]>(initial.animals);
   const [builderAction, setBuilderAction] = useState<
     'chow' | 'pong' | 'kong' | 'pair' | 'single'
   >('pong');
@@ -213,9 +207,9 @@ export function MahjongWinModal({
   const [detectMsg, setDetectMsg] = useState<string | null>(null);
 
   // Optional Final Score Override
-  const [useOverride, setUseOverride] = useState(false);
-  const [overrideScore, setOverrideScore] = useState<number>(config.minScore || 1);
-  const [overrideNote, setOverrideNote] = useState('');
+  const [useOverride, setUseOverride] = useState(initial.useOverride);
+  const [overrideScore, setOverrideScore] = useState<number>(initial.overrideScore);
+  const [overrideNote, setOverrideNote] = useState(initial.overrideNote);
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -227,6 +221,16 @@ export function MahjongWinModal({
   const winnerWindMeta = WIND_BY_ID[winnerSeatWind];
   const tableWindMeta = WIND_BY_ID[tableWind];
   const isDoubleWind = winnerSeatWind === tableWind;
+  const shiftsSubsequentRotation =
+    isEditMode && initialEvent?.winnerSeat !== undefined
+      ? doesWinEditShiftSubsequentRotation({
+          variant: config.variant,
+          dealerSeat,
+          originalWinnerSeat: initialEvent.winnerSeat,
+          nextWinnerSeat: winnerSeat,
+          hasLaterHandEvents,
+        })
+      : false;
 
   const evaluation = useMemo(
     () =>
@@ -283,6 +287,7 @@ export function MahjongWinModal({
   );
 
   function updateSel(patch: Partial<MahjongWinSelection>) {
+    setSelectionTouched(true);
     setSelection((prev) => ({ ...prev, ...patch }));
   }
 
@@ -294,6 +299,7 @@ export function MahjongWinModal({
   }
 
   function toggleMcrExtra(fanId: string) {
+    setSelectionTouched(true);
     setSelection((prev) => {
       const current = prev.mcrExtraFans ?? [];
       const exists = current.includes(fanId);
@@ -375,6 +381,7 @@ export function MahjongWinModal({
       setDetectMsg(res.problems[0]);
       return;
     }
+    setSelectionTouched(true);
     setSelection((prev) => ({
       ...res.selection,
       kongWin: prev.kongWin,
@@ -401,6 +408,8 @@ export function MahjongWinModal({
 
     setSaving(true);
     try {
+      const preserveLegacyMeta =
+        initial.isLegacyMissingSelection && !selectionTouched && useOverride;
       await onSave({
         winnerSeat,
         winMethod,
@@ -409,9 +418,15 @@ export function MahjongWinModal({
         baoReason: winMethod === 'bao' ? baoReason : null,
         selection,
         composition: hasCompositionData(composition) ? composition : null,
-        breakdown: evaluation.breakdown,
-        primaryHandName: evaluation.primaryHandName,
-        calculatedScore: evaluation.calculatedScore,
+        breakdown: preserveLegacyMeta
+          ? (initialEvent?.breakdown ?? evaluation.breakdown)
+          : evaluation.breakdown,
+        primaryHandName: preserveLegacyMeta
+          ? (initialEvent?.primaryHandName || evaluation.primaryHandName)
+          : evaluation.primaryHandName,
+        calculatedScore: preserveLegacyMeta
+          ? (initialEvent?.calculatedScore ?? evaluation.calculatedScore)
+          : evaluation.calculatedScore,
         effectiveScore: finalEffectiveScore,
         overrideScore: useOverride ? finalEffectiveScore : null,
         overrideNote: useOverride && overrideNote.trim() ? overrideNote.trim() : null,
@@ -420,7 +435,13 @@ export function MahjongWinModal({
       });
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save win.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : isEditMode
+          ? 'Failed to update win.'
+          : 'Failed to save win.'
+      );
       setSaving(false);
     }
   }
@@ -428,7 +449,7 @@ export function MahjongWinModal({
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 px-0 pb-0 pt-[env(safe-area-inset-top)] sm:items-center sm:px-4 sm:pb-4 sm:pt-[max(1rem,env(safe-area-inset-top))] dark:bg-black/75">
       <div
-        aria-label="Record winning hand"
+        aria-label={isEditMode ? 'Edit winning hand' : 'Record winning hand'}
         ref={dialogRef}
         {...dialogProps}
         className="flex max-h-[94vh] w-full max-w-lg flex-col rounded-t-3xl bg-white shadow-xl sm:rounded-3xl dark:border dark:border-slate-800 dark:bg-slate-900"
@@ -437,8 +458,12 @@ export function MahjongWinModal({
         <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-5 py-3.5 dark:border-slate-800">
           <div>
             <h2 className="flex items-center gap-1.5 text-base font-black text-slate-900 dark:text-slate-100">
-              <Trophy className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-              Record Win (胡) · R{roundNumber}
+              {isEditMode ? (
+                <Pencil className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+              ) : (
+                <Trophy className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+              )}
+              {isEditMode ? 'Edit Win' : 'Record Win'} (胡) · R{roundNumber}
             </h2>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
               Table Wind: {tableWindMeta.label} ({tableWindMeta.zh}) ·{' '}
@@ -452,7 +477,7 @@ export function MahjongWinModal({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close record win"
+            aria-label={isEditMode ? 'Close edit win' : 'Close record win'}
             className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
           >
             <X className="h-4 w-4" />
@@ -460,6 +485,11 @@ export function MahjongWinModal({
         </div>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+          {initial.isLegacyMissingSelection && (
+            <div className="rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-[11px] font-semibold text-sky-900 dark:border-sky-800/70 dark:bg-sky-950/40 dark:text-sky-200">
+              Original hand pattern details were not saved on this older entry. Manual override is pre-filled with the recorded score — uncheck it below to recalculate from a hand pattern.
+            </div>
+          )}
           {/* 1. Winner & Win Method */}
           <div className="space-y-2.5">
             <label className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -494,6 +524,15 @@ export function MahjongWinModal({
                 );
               })}
             </div>
+
+            {shiftsSubsequentRotation && (
+              <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] font-semibold text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                <span>
+                  Changing the winner between Dealer and Non-Dealer on an earlier round will recalculate this table&apos;s current dealer &amp; table wind. Later recorded rounds keep their saved scores.
+                </span>
+              </div>
+            )}
 
             <div
               className={`grid gap-1.5 rounded-xl bg-slate-100 p-1 dark:bg-slate-800 ${
@@ -1442,8 +1481,18 @@ export function MahjongWinModal({
               onClick={handleSubmit}
               className="flex min-h-[48px] flex-[2] items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-sm font-extrabold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50"
             >
-              <Trophy className="h-4 w-4" />
-              {saving ? 'Saving Win...' : 'Save Winning Hand'}
+              {isEditMode ? (
+                <Pencil className="h-4 w-4" />
+              ) : (
+                <Trophy className="h-4 w-4" />
+              )}
+              {saving
+                ? isEditMode
+                  ? 'Updating Win...'
+                  : 'Saving Win...'
+                : isEditMode
+                ? 'Update Winning Hand'
+                : 'Save Winning Hand'}
             </button>
           </div>
         </div>

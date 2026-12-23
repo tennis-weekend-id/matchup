@@ -9,6 +9,7 @@ import {
 } from 'firebase/firestore';
 import { db } from './firebase';
 import {
+  applyMahjongWinEditToEvents,
   computeMahjongMultiTableMeetSummary,
   computeMahjongTableState,
   computeSeatsAfterVoidingEvent,
@@ -21,6 +22,7 @@ import {
   resolveMahjongTables,
   resolveMeetMahjongConfig,
   sortEventsChronologically,
+  type MahjongWinEditPayload,
   type ResolvedMahjongTable,
 } from './mahjong';
 import type {
@@ -404,6 +406,68 @@ export async function replaceMahjongSeatPlayer(
   await batch.commit();
 
   return eventRef.id;
+}
+
+export type EditMahjongWinInput = MahjongWinEditPayload & {
+  editedBy: string;
+  editedByName: string;
+};
+
+export async function updateMahjongWinEvent(
+  meet: Meet,
+  existingEvents: readonly MahjongEvent[],
+  eventId: string,
+  input: EditMahjongWinInput
+): Promise<void> {
+  if (!db) throw new Error('Firestore is not configured.');
+  const now = Date.now();
+  const { target, eventPatch, updatedEvents } = applyMahjongWinEditToEvents(
+    existingEvents,
+    eventId,
+    input,
+    now
+  );
+
+  const tables = resolveMahjongTables(meet, existingEvents);
+  const targetTableId = getMahjongEventTableId(target, tables);
+  const targetTable = tables.find((t) => t.tableId === targetTableId);
+  if (!targetTable || !targetTable.seats || targetTable.seats.length !== 4) {
+    throw new Error('Meet seats are not configured.');
+  }
+
+  const config = resolveMeetMahjongConfig(
+    meet.scoringPresetId,
+    meet.mahjongConfig
+  );
+  const { meetSummary, perTableSummaries } = computeMahjongMultiTableMeetSummary(
+    tables,
+    updatedEvents,
+    config,
+    now
+  );
+  const mahjongTables = buildPersistedMahjongTablesMap(
+    tables,
+    perTableSummaries,
+    meet.mahjongTables,
+    now,
+    targetTableId
+  );
+
+  const sanitizedPatch = stripUndefined(
+    eventPatch as unknown as Record<string, unknown>
+  );
+
+  const batch = writeBatch(db);
+  batch.update(
+    doc(db, 'meets', meet.id, 'mahjongEvents', eventId),
+    sanitizedPatch
+  );
+  batch.update(doc(db, 'meets', meet.id), {
+    mahjongTables,
+    mahjongSummary: meetSummary,
+    updatedAt: now,
+  });
+  await batch.commit();
 }
 
 export async function voidMahjongEvent(

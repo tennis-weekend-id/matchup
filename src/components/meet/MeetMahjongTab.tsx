@@ -4,6 +4,7 @@ import {
   Compass,
   Crown,
   MinusCircle,
+  Pencil,
   Plus,
   RotateCcw,
   Settings2,
@@ -29,10 +30,12 @@ import {
   getOtherTablesSeatedPlayerMap,
   getScoreUnitLabel,
   getSeatWind,
+  hasLaterActiveHandEventsOnTable,
   isMahjongSeatReplaceEvent,
   resolveMahjongEventSeatTimeline,
   resolveMahjongTables,
   resolveMeetMahjongConfig,
+  type MahjongWinEditPayload,
 } from '../../lib/mahjong';
 import { formatCompactTimeRange } from '../../lib/sports';
 import type {
@@ -60,11 +63,13 @@ export function MeetMahjongTab({
   currentUserId,
   isHost = false,
   canScore,
+  canEditWin,
   isCompleted,
   busy = false,
   onSaveSeats,
   onReplacePlayer,
   onRecordWin,
+  onEditWin,
   onRecordInstant,
   onRecordDraw,
   onVoidEvent,
@@ -79,6 +84,7 @@ export function MeetMahjongTab({
   currentUserId?: string;
   isHost?: boolean;
   canScore: boolean;
+  canEditWin?: boolean;
   isCompleted: boolean;
   busy?: boolean;
   onSaveSeats: (seats: MahjongSeat[], tableId: string) => Promise<void>;
@@ -108,6 +114,7 @@ export function MeetMahjongTab({
     tableWind: 'east' | 'south' | 'west' | 'north';
     dealerSeat: MahjongSeatIndex;
   }) => Promise<void>;
+  onEditWin: (eventId: string, payload: MahjongWinEditPayload) => Promise<void>;
   onRecordInstant: (payload: {
     tableId: string;
     instantKind: MahjongInstantKind;
@@ -158,6 +165,7 @@ export function MeetMahjongTab({
   const [replaceSeatTarget, setReplaceSeatTarget] =
     useState<MahjongSeatIndex | null>(null);
   const [showWinModal, setShowWinModal] = useState(false);
+  const [editWinTarget, setEditWinTarget] = useState<MahjongEvent | null>(null);
   const [showInstantModal, setShowInstantModal] = useState(false);
   const [confirmDraw, setConfirmDraw] = useState(false);
   const [voidTarget, setVoidTarget] = useState<MahjongEvent | null>(null);
@@ -167,6 +175,7 @@ export function MeetMahjongTab({
     setEditingSeats(false);
     setReplaceSeatTarget(null);
     setShowWinModal(false);
+    setEditWinTarget(null);
     setShowInstantModal(false);
     setConfirmDraw(false);
     setVoidTarget(null);
@@ -266,6 +275,7 @@ export function MeetMahjongTab({
   );
 
   const canAct = canScore && !isCompleted;
+  const effectiveCanEditWin = canEditWin ?? canAct;
   const canEditSeats = canAct && activeEvents.length === 0;
 
   const tableSwitcher = isMultiTable ? (
@@ -697,6 +707,8 @@ export function MeetMahjongTab({
               const replacedSeatWind = isSeatReplace
                 ? WIND_BY_ID[getSeatWind(ev.replacedSeat, ev.dealerSeat)]
                 : null;
+              const canEditThisEvent =
+                isWin && !ev.voided && effectiveCanEditWin;
               const canVoidThisEvent =
                 canAct &&
                 !ev.voided &&
@@ -720,6 +732,18 @@ export function MeetMahjongTab({
                         {isWin && (
                           <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300">
                             {ev.effectiveScore ?? 0} {unit}
+                          </span>
+                        )}
+                        {ev.editedAt && !ev.voided && (
+                          <span
+                            title={
+                              ev.editedByName
+                                ? `Edited by ${ev.editedByName}`
+                                : 'Edited entry'
+                            }
+                            className="rounded-md bg-sky-100 px-1.5 py-0.5 text-[10px] font-extrabold text-sky-800 dark:bg-sky-950/80 dark:text-sky-300"
+                          >
+                            Edited
                           </span>
                         )}
                         {isInstant && (
@@ -846,20 +870,37 @@ export function MeetMahjongTab({
                       )}
                     </div>
 
-                    {canVoidThisEvent && (
-                      <button
-                        type="button"
-                        onClick={() => setVoidTarget(ev)}
-                        aria-label="Void entry"
-                        title={
-                          isSeatReplace
-                            ? 'Undo player replacement'
-                            : 'Void / Undo entry'
-                        }
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                      </button>
+                    {(canEditThisEvent || canVoidThisEvent) && (
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        {canEditThisEvent && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setEditWinTarget(ev)}
+                            aria-label="Edit winning hand"
+                            title="Edit winning hand"
+                            className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-emerald-50 hover:text-emerald-600 disabled:opacity-40 dark:hover:bg-emerald-950/50 dark:hover:text-emerald-400"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        {canVoidThisEvent && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setVoidTarget(ev)}
+                            aria-label="Void entry"
+                            title={
+                              isSeatReplace
+                                ? 'Undo player replacement'
+                                : 'Void / Undo entry'
+                            }
+                            className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
 
@@ -916,6 +957,26 @@ export function MeetMahjongTab({
             });
           }}
           onClose={() => setShowWinModal(false)}
+        />
+      )}
+
+      {editWinTarget && (
+        <MahjongWinModal
+          key={editWinTarget.id}
+          seats={seatTimeline?.seatsAtEventId.get(editWinTarget.id) ?? seats}
+          roundNumber={editWinTarget.roundNumber}
+          tableWind={editWinTarget.tableWind}
+          dealerSeat={editWinTarget.dealerSeat}
+          config={config}
+          initialEvent={editWinTarget}
+          hasLaterHandEvents={hasLaterActiveHandEventsOnTable(
+            tableEvents,
+            editWinTarget.id
+          )}
+          onSave={async (payload) => {
+            await onEditWin(editWinTarget.id, payload);
+          }}
+          onClose={() => setEditWinTarget(null)}
         />
       )}
 

@@ -14,12 +14,16 @@ import { useAuth } from '../contexts/AuthContext';
 import { useChatReads } from '../contexts/ChatReadsContext';
 import { useToast } from '../contexts/ToastContext';
 import { useCurrentTimeMs } from '../hooks/useCurrentTimeMs';
-import { resolveMahjongTables } from '../lib/mahjong';
+import {
+  resolveMahjongTables,
+  type MahjongWinEditPayload,
+} from '../lib/mahjong';
 import {
   recordMahjongEvent,
   replaceMahjongSeatPlayer,
   saveMahjongSeats,
   subscribeMahjongEvents,
+  updateMahjongWinEvent,
   voidMahjongEvent,
 } from '../lib/mahjongService';
 import { computeLeaderboard, getMatchFormat } from '../lib/leaderboard';
@@ -57,6 +61,7 @@ import {
 import { exportMeetScorePdfWithAnalytics } from '../lib/pdfExport';
 import {
   canDeleteOrAssignCoHosts,
+  canEditMahjongWin,
   canManageMeet,
   canStartAndScoreMatch,
   isMeetRosterLocked,
@@ -1551,6 +1556,42 @@ export function MeetDetailPage() {
     }
   }
 
+  async function handleEditMahjongWin(
+    eventId: string,
+    payload: MahjongWinEditPayload
+  ) {
+    if (!meet || !user || !profile) return;
+    setMahjongBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const target = mahjongEvents.find((e) => e.id === eventId);
+      await updateMahjongWinEvent(meet, mahjongEvents, eventId, {
+        ...payload,
+        editedBy: user.uid,
+        editedByName: profile.displayName,
+      });
+      const tableLabel =
+        mahjongTables.length > 1 && target?.tableId
+          ? `${
+              mahjongTables.find((t) => t.tableId === target.tableId)?.label ??
+              'Table'
+            } · `
+          : '';
+      const roundLabel = target ? `Round ${target.roundNumber} ` : '';
+      setNotice(
+        `Updated ${tableLabel}${roundLabel}win and recalculated scores.`
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to update winning hand.'
+      );
+      throw err;
+    } finally {
+      setMahjongBusy(false);
+    }
+  }
+
   async function handleRecordMahjongInstant(payload: {
     tableId: string;
     instantKind: MahjongInstantKind;
@@ -1790,11 +1831,13 @@ export function MeetDetailPage() {
             currentUserId={user?.uid}
             isHost={isHost}
             canScore={canStartAndScore}
+            canEditWin={canEditMahjongWin(meet, user?.uid)}
             isCompleted={isRosterLocked}
             busy={mahjongBusy}
             onSaveSeats={handleSaveMahjongSeats}
             onReplacePlayer={handleReplaceMahjongPlayer}
             onRecordWin={handleRecordMahjongWin}
+            onEditWin={handleEditMahjongWin}
             onRecordInstant={handleRecordMahjongInstant}
             onRecordDraw={handleRecordMahjongDraw}
             onVoidEvent={handleVoidMahjongEvent}

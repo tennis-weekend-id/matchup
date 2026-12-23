@@ -148,6 +148,9 @@ export interface MahjongEvent {
   createdAt: number;
   createdBy: string;
   createdByName: string;
+  editedAt?: number | null;
+  editedBy?: string | null;
+  editedByName?: string | null;
   // Win fields
   winnerSeat?: MahjongSeatIndex;
   winMethod?: MahjongWinMethod;
