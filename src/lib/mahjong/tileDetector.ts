@@ -1,4 +1,9 @@
-import { createEmptyWinSelection, getPatternById, WIND_BY_ID } from './catalog';
+import {
+  canCombineWithAllChow,
+  createEmptyWinSelection,
+  getPatternById,
+  WIND_BY_ID,
+} from './catalog';
 import type {
   MahjongHandComposition,
   MahjongMeld,
@@ -638,17 +643,18 @@ export function detectSelectionFromComposition(
           extras.add(extraMeld.concealed ? 'concealedKong' : 'meldedKong');
         }
       } else if (extraMeld.kind === 'chow' && pairMeta && !pairMeta.isHonour) {
-        extras.add('allChowsBonus');
+        sel.allChow = true;
       }
 
       if (hasWinds && hasDragons) {
         extras.add('allTypes');
-      } else if (!hasHonours && !extras.has('allChowsBonus')) {
+      } else if (!hasHonours && !sel.allChow) {
         extras.add('noHonors');
       }
       sel.mcrExtraFans = Array.from(extras);
     } else {
       const baseCandidates: string[] = [];
+      let detectedAllChow = false;
 
       if (isSevenPairs) {
         baseCandidates.push('sevenPairs');
@@ -676,7 +682,7 @@ export function detectSelectionFromComposition(
             (variant === 'mcr' && !pairIsDragon && !pairIsWind) ||
             (variant === 'singapore' && !pairIsDragon && !pairIsScoringWind)
           ) {
-            baseCandidates.push('allChow');
+            detectedAllChow = true;
           }
         }
 
@@ -737,6 +743,10 @@ export function detectSelectionFromComposition(
         sel.primaryHandId = variant === 'mcr' ? 'standardMcr' : 'chicken';
       }
 
+      if (detectedAllChow && canCombineWithAllChow(variant, sel.primaryHandId)) {
+        sel.allChow = true;
+      }
+
       // Suit / Flush detection
       if (numberedSuits.size === 1) {
         sel.suitId = hasHonours ? 'halfColour' : 'fullColour';
@@ -753,7 +763,7 @@ export function detectSelectionFromComposition(
         if (numberedSuits.size === 2 && sel.suitId === 'none') {
           extras.add('oneVoidedSuit');
         }
-        if (!hasHonours && sel.suitId !== 'fullColour' && sel.primaryHandId !== 'allChow') {
+        if (!hasHonours && sel.suitId !== 'fullColour' && !sel.allChow) {
           extras.add('noHonors');
         }
         if (allReversible && allTiles.length >= 14) {

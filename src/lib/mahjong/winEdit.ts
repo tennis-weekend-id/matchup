@@ -1,4 +1,4 @@
-import { createEmptyWinSelection } from './catalog';
+import { createEmptyWinSelection, normalizeWinSelection } from './catalog';
 import { sortEventsChronologically } from './rotation';
 import { isZeroSumDeltas } from './scoring';
 import type {
@@ -97,7 +97,7 @@ export function buildWinModalInitialState(
 
   const baseEmpty = createEmptyWinSelection(config.variant);
   const isLegacyMissingSelection = !event.selection;
-  const selection: MahjongWinSelection = {
+  const rawSelection: MahjongWinSelection = {
     ...baseEmpty,
     ...(event.selection ?? {}),
     ...(config.variant === 'mcr'
@@ -107,6 +107,10 @@ export function buildWinModalInitialState(
         }
       : {}),
   };
+  const selection: MahjongWinSelection = normalizeWinSelection(
+    config.variant,
+    rawSelection
+  );
 
   const melds: MahjongMeld[] = (event.composition?.melds ?? []).map((m) => ({
     ...m,

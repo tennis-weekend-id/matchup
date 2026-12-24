@@ -68,9 +68,19 @@ describe('buildWinModalInitialState', () => {
     expect(state.winnerSeat).toBe(2);
     expect(state.winMethod).toBe('discard');
     expect(state.shooterSeat).toBe(3);
+    expect(state.selection.primaryHandId).toBe('chicken');
+    expect(state.selection.allChow).toBe(false);
     expect(state.useOverride).toBe(false);
     expect(state.isLegacyMissingSelection).toBe(false);
     expect(state.melds).toEqual([]);
+
+    const hkState = buildWinModalInitialState(
+      null,
+      getDefaultMahjongConfig('hongkong'),
+      0
+    );
+    expect(hkState.selection.primaryHandId).toBe('chicken');
+    expect(hkState.selection.allChow).toBe(false);
   });
 
   it('hydrates SG discard win with composition, override, and deep-cloned arrays', () => {
@@ -202,6 +212,42 @@ describe('buildWinModalInitialState', () => {
     expect(state.isLegacyMissingSelection).toBe(true);
     expect(state.useOverride).toBe(true);
     expect(state.overrideScore).toBe(4);
+  });
+
+  it('normalizes legacy primaryHandId allChow and MCR allChowsBonus to additive allChow on edit', () => {
+    const sgCfg = getDefaultMahjongConfig('singapore');
+    const legacySgEv = makeWinEvent({
+      id: 'ev-legacy-allchow',
+      seq: 1,
+      selection: {
+        ...createEmptyWinSelection('singapore'),
+        primaryHandId: 'allChow',
+        suitId: 'halfColour',
+      },
+      effectiveScore: 3,
+      deltas: [32, -16, -8, -8],
+    });
+    const sgHydrated = buildWinModalInitialState(legacySgEv, sgCfg, 0);
+    expect(sgHydrated.selection.primaryHandId).toBe('chicken');
+    expect(sgHydrated.selection.allChow).toBe(true);
+    expect(sgHydrated.selection.suitId).toBe('halfColour');
+
+    const mcrCfg = getDefaultMahjongConfig('mcr');
+    const legacyMcrEv = makeWinEvent({
+      id: 'ev-legacy-mcr-knitted',
+      seq: 1,
+      selection: {
+        ...createEmptyWinSelection('mcr'),
+        primaryHandId: 'knittedStraight',
+        mcrExtraFans: ['allChowsBonus', 'allTypes'],
+      },
+      effectiveScore: 20,
+      deltas: [44, -28, -8, -8],
+    });
+    const mcrHydrated = buildWinModalInitialState(legacyMcrEv, mcrCfg, 0);
+    expect(mcrHydrated.selection.primaryHandId).toBe('knittedStraight');
+    expect(mcrHydrated.selection.allChow).toBe(true);
+    expect(mcrHydrated.selection.mcrExtraFans).toEqual(['allTypes']);
   });
 });
 

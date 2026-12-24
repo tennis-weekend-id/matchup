@@ -24,6 +24,7 @@ import {
   buildChowTiles,
   buildKnittedStraightTiles,
   buildWinModalInitialState,
+  canCombineWithAllChow,
   computeWinDeltas,
   detectSelectionFromComposition,
   doesWinEditShiftSubsequentRotation,
@@ -173,6 +174,7 @@ export function MahjongWinModal({
   );
   const halfFlushDef = catalog.find((p) => p.id === 'halfColour');
   const fullFlushDef = catalog.find((p) => p.id === 'fullColour');
+  const allChowDef = catalog.find((p) => p.id === 'allChow');
   const maxOverrideScore = config.maxCap > 0 ? config.maxCap : 200;
 
   const orderedSeats = useMemo(
@@ -241,6 +243,21 @@ export function MahjongWinModal({
       }),
     [selection, config, winMethod, winnerSeatWind, tableWind]
   );
+
+  const allChowAllowed = canCombineWithAllChow(
+    config.variant,
+    selection.primaryHandId
+  );
+  const showSuitSection =
+    !evaluation.primaryIsLimit &&
+    !(
+      isMcr &&
+      (MCR_KNITTED_HAND_IDS.has(selection.primaryHandId) ||
+        selection.primaryHandId === 'chicken')
+    );
+  const showAllChowSection =
+    showSuitSection ||
+    (isMcr && selection.primaryHandId === 'knittedStraight');
 
   const finalEffectiveScore = useOverride
     ? Math.max(0, Math.min(maxOverrideScore, overrideScore))
@@ -630,9 +647,14 @@ export function MahjongWinModal({
                   isLimit ||
                   (isMcr &&
                     (MCR_KNITTED_HAND_IDS.has(nextId) || nextId === 'chicken'));
+                const clearsAllChow = !canCombineWithAllChow(
+                  config.variant,
+                  nextId
+                );
                 updateSel({
                   primaryHandId: nextId,
                   ...(clearsSuit ? { suitId: 'none' } : {}),
+                  ...(clearsAllChow ? { allChow: false } : {}),
                 });
               }}
               className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
@@ -659,12 +681,7 @@ export function MahjongWinModal({
             </select>
 
             {/* Suit / Flush stacking */}
-            {!evaluation.primaryIsLimit &&
-              !(
-                isMcr &&
-                (MCR_KNITTED_HAND_IDS.has(selection.primaryHandId) ||
-                  selection.primaryHandId === 'chicken')
-              ) && (
+            {showSuitSection && (
               <div>
                 <div className="mb-1 text-[11px] font-semibold text-slate-600 dark:text-slate-400">
                   Suit / Flush Bonus (Stacks with Base Hand)
@@ -708,6 +725,52 @@ export function MahjongWinModal({
                     </button>
                   ))}
                 </div>
+              </div>
+            )}
+
+            {/* All Chow quick add-on button */}
+            {showAllChowSection && allChowDef && (
+              <div>
+                <div className="mb-1 text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                  Hand Add-On
+                </div>
+                <button
+                  type="button"
+                  disabled={!allChowAllowed}
+                  aria-pressed={Boolean(selection.allChow && allChowAllowed)}
+                  onClick={() => updateSel({ allChow: !selection.allChow })}
+                  className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                    selection.allChow && allChowAllowed
+                      ? 'border-emerald-600 bg-emerald-600 text-white shadow-2xs'
+                      : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-bold">
+                      {allChowDef.name} ({allChowDef.zh})
+                    </div>
+                    <div
+                      className={`truncate text-[10px] ${
+                        selection.allChow && allChowAllowed
+                          ? 'text-emerald-100'
+                          : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {allChowAllowed
+                        ? allChowDef.description
+                        : 'Not combinable with the selected winning hand'}
+                    </div>
+                  </div>
+                  <span
+                    className={`shrink-0 rounded-lg px-2 py-0.5 text-xs font-extrabold ${
+                      selection.allChow && allChowAllowed
+                        ? 'bg-emerald-700 text-emerald-50'
+                        : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                    }`}
+                  >
+                    +{allChowDef.value} {unit}
+                  </span>
+                </button>
               </div>
             )}
           </div>

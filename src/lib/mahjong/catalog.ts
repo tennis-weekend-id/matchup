@@ -99,14 +99,14 @@ export const SG_PATTERNS: readonly MahjongPatternDef[] = [
   {
     id: 'chicken',
     category: 'base',
-    name: 'Chicken Hand',
-    zh: '鸡糊',
+    name: 'None / Standard Hand',
+    zh: '基本胡 / 鸡糊',
     value: 0,
-    description: 'No base pattern (requires Chicken Hand / 0 Tai min or bonuses)',
+    description: 'No special base hand (combine with Flush, All Chow, or bonuses; 0 Tai requires Chicken Hand rule)',
   },
   {
     id: 'allChow',
-    category: 'base',
+    category: 'bonus',
     name: 'All Chow',
     zh: '吃吃胡',
     value: 1,
@@ -437,14 +437,14 @@ export const HK_PATTERNS: readonly MahjongPatternDef[] = [
   {
     id: 'chicken',
     category: 'base',
-    name: 'Chicken Hand',
-    zh: '雞糊',
+    name: 'None / Standard Hand',
+    zh: '基本糊 / 雞糊',
     value: 0,
-    description: 'No base pattern (valid with Chicken Hand rule or bonuses)',
+    description: 'No special base hand (combine with Flush, All Chow, or bonuses; 0 Fan requires Chicken Hand rule)',
   },
   {
     id: 'allChow',
-    category: 'base',
+    category: 'bonus',
     name: 'Common Hand (All Chow)',
     zh: '平糊',
     value: 1,
@@ -722,7 +722,7 @@ export const MCR_PATTERNS: readonly MahjongPatternDef[] = [
   },
   {
     id: 'allChow',
-    category: 'base',
+    category: 'bonus',
     name: 'All Chows',
     zh: '平和',
     value: 2,
@@ -1222,8 +1222,7 @@ export const MCR_PATTERNS: readonly MahjongPatternDef[] = [
     name: 'All Chows (w/ Knitted)',
     zh: '平和',
     value: 2,
-    mcrExtra: true,
-    description: 'Knitted Straight + 1 chow + numbered pair (+2 Pts)',
+    description: 'Legacy alias for Knitted Straight + All Chows (+2 Pts)',
   },
   {
     id: 'twoConcealedPungs',
@@ -1594,17 +1593,81 @@ export function resolveMeetMahjongConfig(
   };
 }
 
+const SG_ALL_CHOW_COMPATIBLE_BASE_IDS: ReadonlySet<string> = new Set([
+  'chicken',
+  'mixedOrphans',
+  'pureOrphans',
+]);
+
+const HK_ALL_CHOW_COMPATIBLE_BASE_IDS: ReadonlySet<string> = new Set([
+  'chicken',
+]);
+
+const MCR_ALL_CHOW_COMPATIBLE_BASE_IDS: ReadonlySet<string> = new Set([
+  'standardMcr',
+  'knittedStraight',
+  'lowerTiles',
+  'middleTiles',
+  'upperTiles',
+]);
+
+/**
+ * Returns true if the additive All Chow / Common Hand bonus can legitimately
+ * combine with the selected base winning hand for the given variant.
+ */
+export function canCombineWithAllChow(
+  variant: MahjongVariant,
+  primaryHandId: string
+): boolean {
+  if (variant === 'hongkong') {
+    return HK_ALL_CHOW_COMPATIBLE_BASE_IDS.has(primaryHandId);
+  }
+  if (variant === 'mcr') {
+    return MCR_ALL_CHOW_COMPATIBLE_BASE_IDS.has(primaryHandId);
+  }
+  return SG_ALL_CHOW_COMPATIBLE_BASE_IDS.has(primaryHandId);
+}
+
+/**
+ * Normalizes legacy MahjongWinSelection payloads where `allChow` was stored as
+ * `primaryHandId: 'allChow'` (or MCR `mcrExtraFans: ['allChowsBonus']`) into
+ * the current additive `allChow: boolean` format.
+ */
+export function normalizeWinSelection(
+  variant: MahjongVariant,
+  selection: MahjongWinSelection
+): MahjongWinSelection {
+  let primaryHandId = selection.primaryHandId;
+  let allChow = Boolean(selection.allChow);
+  let mcrExtraFans = selection.mcrExtraFans;
+
+  if (primaryHandId === 'allChow') {
+    primaryHandId = variant === 'mcr' ? 'standardMcr' : 'chicken';
+    allChow = true;
+  }
+
+  if (variant === 'mcr' && mcrExtraFans?.includes('allChowsBonus')) {
+    allChow = true;
+    mcrExtraFans = mcrExtraFans.filter((id) => id !== 'allChowsBonus');
+  }
+
+  return {
+    ...selection,
+    primaryHandId,
+    allChow,
+    ...(variant === 'mcr' && mcrExtraFans !== undefined
+      ? { mcrExtraFans }
+      : {}),
+  };
+}
+
 export function createEmptyWinSelection(
   variant: MahjongVariant
 ): MahjongWinSelection {
   return {
-    primaryHandId:
-      variant === 'hongkong'
-        ? 'allPong'
-        : variant === 'mcr'
-        ? 'standardMcr'
-        : 'allChow',
+    primaryHandId: variant === 'mcr' ? 'standardMcr' : 'chicken',
     suitId: 'none',
+    allChow: false,
     dragonPongs: 0,
     seatWindPong: false,
     roundWindPong: false,

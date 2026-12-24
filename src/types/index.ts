@@ -101,6 +101,8 @@ export interface MahjongHandComposition {
 export interface MahjongWinSelection {
   primaryHandId: string;
   suitId: 'none' | 'halfColour' | 'fullColour';
+  /** Additive All Chow / Common Hand bonus (+1 Tai SG, +1 Fan HK, +2 Pts MCR) */
+  allChow?: boolean;
   dragonPongs: number;
   seatWindPong: boolean;
   roundWindPong: boolean;

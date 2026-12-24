@@ -61,6 +61,7 @@ describe('Optional Tile & Flower auto-detection', () => {
       selfDraw: false,
     });
     expect(res.selection.primaryHandId).toBe('pingHu');
+    expect(res.selection.allChow).toBe(false);
     const ev = evaluateMahjongHand(
       res.selection,
       getDefaultMahjongConfig('singapore'),
@@ -68,6 +69,47 @@ describe('Optional Tile & Flower auto-detection', () => {
     );
     expect(ev.valid).toBe(true);
     expect(ev.calculatedScore).toBe(4);
+  });
+
+  it('detects additive All Chow (not Ping Hu) in SG when 4 chows include flowers, and in HK', () => {
+    const sgComp: MahjongHandComposition = {
+      melds: [
+        { kind: 'chow', tiles: buildChowTiles('m1')! },
+        { kind: 'chow', tiles: buildChowTiles('m4')! },
+        { kind: 'chow', tiles: buildChowTiles('p2')! },
+        { kind: 'chow', tiles: buildChowTiles('s5')! },
+      ],
+      pair: 's8',
+      flowers: [2], // South matched flower
+      seasons: [],
+      animals: [],
+    };
+    const sgRes = detectSelectionFromComposition(sgComp, {
+      variant: 'singapore',
+      winnerSeatWind: 'south',
+      tableWind: 'east',
+      selfDraw: false,
+    });
+    expect(sgRes.selection.primaryHandId).toBe('chicken');
+    expect(sgRes.selection.allChow).toBe(true);
+    expect(sgRes.selection.seatFlower).toBe(true);
+    const sgEv = evaluateMahjongHand(
+      sgRes.selection,
+      getDefaultMahjongConfig('singapore'),
+      { winMethod: 'discard', winnerSeatWind: 'south', tableWind: 'east' }
+    );
+    expect(sgEv.valid).toBe(true);
+    expect(sgEv.calculatedScore).toBe(2);
+    expect(sgEv.primaryHandName).toBe('All Chow');
+
+    const hkRes = detectSelectionFromComposition(sgComp, {
+      variant: 'hongkong',
+      winnerSeatWind: 'south',
+      tableWind: 'east',
+      selfDraw: true,
+    });
+    expect(hkRes.selection.primaryHandId).toBe('chicken');
+    expect(hkRes.selection.allChow).toBe(true);
   });
 
   it('detects Big Three Dragons limit hand and clears suit bonus in HK Mahjong', () => {
@@ -145,7 +187,8 @@ describe('Optional Tile & Flower auto-detection', () => {
     });
     expect(res.problems).toHaveLength(0);
     expect(res.selection.primaryHandId).toBe('knittedStraight');
-    expect(res.selection.mcrExtraFans).toContain('allChowsBonus');
+    expect(res.selection.allChow).toBe(true);
+    expect(res.selection.mcrExtraFans).not.toContain('allChowsBonus');
 
     const ev = evaluateMahjongHand(
       res.selection,

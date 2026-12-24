@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  MCR_EXTRA_FANS,
   computeBasePoints,
   computeInstantDeltas,
   computeWinDeltas,
   createEmptyWinSelection,
   evaluateMahjongHand,
   getDefaultMahjongConfig,
+  getMahjongCatalog,
   isZeroSumDeltas,
 } from '../index';
 
@@ -121,6 +123,97 @@ describe('Singapore Mahjong scoring', () => {
     );
     expect(dw1x.calculatedScore).toBe(3);
   });
+
+  it('supports additive All Chow, stacking with Flush, compatibility guards, smart hand names, and legacy primaryHandId', () => {
+    // Dropdown base hands exclude allChow across all variants
+    expect(
+      getMahjongCatalog('singapore')
+        .filter((p) => p.category === 'base')
+        .some((p) => p.id === 'allChow')
+    ).toBe(false);
+    expect(
+      getMahjongCatalog('hongkong')
+        .filter((p) => p.category === 'base')
+        .some((p) => p.id === 'allChow')
+    ).toBe(false);
+    expect(
+      getMahjongCatalog('mcr')
+        .filter((p) => p.category === 'base')
+        .some((p) => p.id === 'allChow')
+    ).toBe(false);
+
+    // Default SG selection starts at neutral +0 base with allChow off
+    const empty = createEmptyWinSelection('singapore');
+    expect(empty.primaryHandId).toBe('chicken');
+    expect(empty.allChow).toBe(false);
+
+    // Standalone All Chow add-on (+1 Tai, no +0 chicken pill)
+    const allChowOnly = evaluateMahjongHand(
+      { ...empty, allChow: true },
+      sgCfg,
+      { winMethod: 'discard', winnerSeatWind: 'south', tableWind: 'east' }
+    );
+    expect(allChowOnly.valid).toBe(true);
+    expect(allChowOnly.effectiveScore).toBe(1);
+    expect(allChowOnly.primaryHandName).toBe('All Chow');
+    expect(allChowOnly.breakdown.map((b) => b.id)).toEqual(['allChow']);
+
+    // All Chow + Half Flush (+3 Tai)
+    const halfFlushAllChow = evaluateMahjongHand(
+      { ...empty, suitId: 'halfColour', allChow: true },
+      sgCfg,
+      { winMethod: 'discard', winnerSeatWind: 'south', tableWind: 'east' }
+    );
+    expect(halfFlushAllChow.valid).toBe(true);
+    expect(halfFlushAllChow.effectiveScore).toBe(3);
+    expect(halfFlushAllChow.primaryHandName).toBe('Half Flush · All Chow');
+
+    // Standalone Full Flush (+4 Tai, displays Full Flush rather than Chicken Hand)
+    const fullFlushOnly = evaluateMahjongHand(
+      { ...empty, suitId: 'fullColour' },
+      sgCfg,
+      { winMethod: 'discard', winnerSeatWind: 'south', tableWind: 'east' }
+    );
+    expect(fullFlushOnly.valid).toBe(true);
+    expect(fullFlushOnly.effectiveScore).toBe(4);
+    expect(fullFlushOnly.primaryHandName).toBe('Full Flush');
+
+    // Incompatible base hands ignore allChow with a warning
+    const allPongWithAllChow = evaluateMahjongHand(
+      { ...empty, primaryHandId: 'allPong', allChow: true },
+      sgCfg,
+      { winMethod: 'discard', winnerSeatWind: 'south', tableWind: 'east' }
+    );
+    expect(allPongWithAllChow.calculatedScore).toBe(2);
+    expect(allPongWithAllChow.warnings.length).toBeGreaterThan(0);
+
+    const pingHuWithAllChow = evaluateMahjongHand(
+      { ...empty, primaryHandId: 'pingHu', allChow: true },
+      sgCfg,
+      { winMethod: 'discard', winnerSeatWind: 'south', tableWind: 'east' }
+    );
+    expect(pingHuWithAllChow.calculatedScore).toBe(4);
+    expect(pingHuWithAllChow.warnings.length).toBeGreaterThan(0);
+
+    // Legacy saved selection with primaryHandId: 'allChow' still scores identically
+    const legacy = evaluateMahjongHand(
+      { ...empty, primaryHandId: 'allChow', suitId: 'halfColour' },
+      sgCfg,
+      { winMethod: 'discard', winnerSeatWind: 'south', tableWind: 'east' }
+    );
+    expect(legacy.valid).toBe(true);
+    expect(legacy.effectiveScore).toBe(3);
+    expect(legacy.primaryHandName).toBe('Half Flush · All Chow');
+
+    // True 0-Tai Chicken Hand still reports Chicken Hand
+    const trueChicken = evaluateMahjongHand(
+      empty,
+      { ...sgCfg, minScore: 0 },
+      { winMethod: 'discard', winnerSeatWind: 'south', tableWind: 'east' }
+    );
+    expect(trueChicken.primaryHandName).toBe('Chicken Hand');
+    expect(trueChicken.breakdown.map((b) => b.id)).toEqual(['chicken']);
+  });
 });
 
 describe('Hong Kong Mahjong scoring', () => {
@@ -209,6 +302,21 @@ describe('Hong Kong Mahjong scoring', () => {
     );
     expect(chickenRes.valid).toBe(true);
     expect(chickenRes.effectiveScore).toBe(0);
+    expect(chickenRes.primaryHandName).toBe('Chicken Hand');
+
+    // Additive All Chow + Half Flush = 4 Fan in HK
+    const hkFlushAllChow = evaluateMahjongHand(
+      {
+        ...createEmptyWinSelection('hongkong'),
+        suitId: 'halfColour',
+        allChow: true,
+      },
+      hkFull,
+      { winMethod: 'discard', winnerSeatWind: 'south', tableWind: 'east' }
+    );
+    expect(hkFlushAllChow.valid).toBe(true);
+    expect(hkFlushAllChow.effectiveScore).toBe(4);
+    expect(hkFlushAllChow.primaryHandName).toBe('Half Flush · All Chow');
   });
 });
 
@@ -394,5 +502,63 @@ describe('Chinese Official (MCR) Mahjong scoring', () => {
     });
     expect(compRes.valid).toBe(true);
     expect(compRes.effectiveScore).toBe(10); // 6 + 2 + 2
+  });
+
+  it('supports additive MCR All Chows with Flush, Knitted Straight, Lower Tiles, non-overlap No Honors, and legacy allChowsBonus', () => {
+    expect(MCR_EXTRA_FANS.some((f) => f.id === 'allChowsBonus')).toBe(false);
+
+    // Half Flush (6) + All Chows (2) = 8 Pts; No Honors (+1) is excluded by All Chows
+    const flushAllChows = evaluateMahjongHand(
+      {
+        ...createEmptyWinSelection('mcr'),
+        suitId: 'halfColour',
+        allChow: true,
+        mcrExtraFans: ['noHonors'],
+      },
+      mcrCfg,
+      { winMethod: 'discard', winnerSeatWind: 'south', tableWind: 'east' }
+    );
+    expect(flushAllChows.valid).toBe(true);
+    expect(flushAllChows.effectiveScore).toBe(8);
+    expect(flushAllChows.primaryHandName).toBe('Half Flush · All Chows');
+
+    // Lower Tiles (24) + All Chows (2) = 26 Pts
+    const lowerAllChows = evaluateMahjongHand(
+      {
+        ...createEmptyWinSelection('mcr'),
+        primaryHandId: 'lowerTiles',
+        allChow: true,
+      },
+      mcrCfg,
+      { winMethod: 'discard', winnerSeatWind: 'south', tableWind: 'east' }
+    );
+    expect(lowerAllChows.valid).toBe(true);
+    expect(lowerAllChows.effectiveScore).toBe(26);
+
+    // Legacy allChowsBonus in mcrExtraFans normalizes to allChow without double-counting
+    const legacyKnitted = evaluateMahjongHand(
+      {
+        ...createEmptyWinSelection('mcr'),
+        primaryHandId: 'knittedStraight',
+        allChow: true,
+        mcrExtraFans: ['allChowsBonus'],
+      },
+      mcrCfg,
+      { winMethod: 'discard', winnerSeatWind: 'south', tableWind: 'east' }
+    );
+    expect(legacyKnitted.valid).toBe(true);
+    expect(legacyKnitted.effectiveScore).toBe(14); // 12 + 2 (not 16)
+
+    // MCR Chicken Hand rejects allChow
+    const badChicken = evaluateMahjongHand(
+      {
+        ...createEmptyWinSelection('mcr'),
+        primaryHandId: 'chicken',
+        allChow: true,
+      },
+      mcrCfg,
+      { winMethod: 'discard', winnerSeatWind: 'south', tableWind: 'east' }
+    );
+    expect(badChicken.valid).toBe(false);
   });
 });

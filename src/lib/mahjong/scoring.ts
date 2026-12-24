@@ -1,7 +1,9 @@
 import {
   MCR_KNITTED_HAND_IDS,
+  canCombineWithAllChow,
   getPatternById,
   getScoreUnitLabel,
+  normalizeWinSelection,
 } from './catalog';
 import type {
   MahjongBreakdownItem,
@@ -92,7 +94,6 @@ const MCR_IMPLIED_CONCEALED_IDS = new Set([
 ]);
 
 const MCR_IMPLIED_NO_HONORS_PRIMARY_IDS = new Set([
-  'allChow',
   'allEvenPungs',
   'lowerTiles',
   'middleTiles',
@@ -103,8 +104,16 @@ const MCR_IMPLIED_NO_HONORS_PRIMARY_IDS = new Set([
   'sevenShiftedPairs',
 ]);
 
+function getShortSuitLabel(
+  suitId: 'none' | 'halfColour' | 'fullColour'
+): string | null {
+  if (suitId === 'halfColour') return 'Half Flush';
+  if (suitId === 'fullColour') return 'Full Flush';
+  return null;
+}
+
 function evaluateMcrHand(
-  selection: MahjongWinSelection,
+  rawSelection: MahjongWinSelection,
   config: MahjongConfig,
   context: {
     winMethod: MahjongWinMethod;
@@ -112,6 +121,7 @@ function evaluateMcrHand(
     tableWind: MahjongWind;
   }
 ): HandEvaluationResult {
+  const selection = normalizeWinSelection('mcr', rawSelection);
   const errors: string[] = [];
   const warnings: string[] = [];
   const breakdown: MahjongBreakdownItem[] = [];
@@ -135,6 +145,8 @@ function evaluateMcrHand(
   const isSelfDraw = context.winMethod === 'self_draw';
   const isKnitted = MCR_KNITTED_HAND_IDS.has(primary.id);
   const isUnrelatedKnitted = MCR_UNRELATED_KNITTED_IDS.has(primary.id);
+  const hasAllChow = Boolean(selection.allChow);
+  const allChowAllowed = canCombineWithAllChow('mcr', primary.id);
   const flowerPoints = Math.max(0, Math.min(8, Math.trunc(selection.flowersCount ?? 0)));
   const extraIds = Array.from(new Set(selection.mcrExtraFans ?? []));
 
@@ -142,6 +154,7 @@ function evaluateMcrHand(
   if (primary.id === 'chicken') {
     const hasOtherFans =
       isSelfDraw ||
+      hasAllChow ||
       selection.suitId !== 'none' ||
       selection.dragonPongs > 0 ||
       selection.seatWindPong ||
@@ -196,6 +209,23 @@ function evaluateMcrHand(
           ? 'Knitted hands use all 3 suits and cannot combine with Half/Full Flush.'
           : 'Suit bonus does not stack with this special hand.'
       );
+    }
+
+    // Additive All Chows (+2 Pts)
+    if (hasAllChow) {
+      if (allChowAllowed) {
+        const allChowDef = getPatternById('mcr', 'allChow');
+        if (allChowDef) {
+          breakdown.push({
+            id: allChowDef.id,
+            label: allChowDef.name,
+            zh: allChowDef.zh,
+            value: allChowDef.value,
+          });
+        }
+      } else {
+        warnings.push('All Chows does not stack with this winning hand.');
+      }
     }
 
     // Concealed / Fully Concealed / Self-Draw (official MCR implication rules)
@@ -313,13 +343,13 @@ function evaluateMcrHand(
     // Additional selectable official MCR fans (with non-overlap exclusions)
     const impliesNoHonors =
       MCR_IMPLIED_NO_HONORS_PRIMARY_IDS.has(primary.id) ||
+      (hasAllChow && allChowAllowed) ||
       selection.suitId === 'fullColour' ||
       extraIds.includes('allSimples') ||
       extraIds.includes('upperFour') ||
       extraIds.includes('lowerFour') ||
       extraIds.includes('allFives') ||
-      extraIds.includes('threeSuitedTerminalChows') ||
-      extraIds.includes('allChowsBonus');
+      extraIds.includes('threeSuitedTerminalChows');
 
     const excludesVoidedSuit =
       isKnitted ||
@@ -387,12 +417,25 @@ function evaluateMcrHand(
     );
   }
 
+  let primaryHandName = primary.name;
+  if (primary.id === 'standardMcr') {
+    const suitLabel = !primaryIsLimit && !isKnitted ? getShortSuitLabel(selection.suitId) : null;
+    const activeAllChow = hasAllChow && allChowAllowed;
+    if (suitLabel && activeAllChow) {
+      primaryHandName = `${suitLabel} · All Chows`;
+    } else if (suitLabel) {
+      primaryHandName = suitLabel;
+    } else if (activeAllChow) {
+      primaryHandName = 'All Chows';
+    }
+  }
+
   return {
     valid: errors.length === 0,
     errors,
     warnings,
     breakdown,
-    primaryHandName: primary.name,
+    primaryHandName,
     primaryIsLimit,
     calculatedScore,
     effectiveScore,
@@ -401,7 +444,7 @@ function evaluateMcrHand(
 }
 
 export function evaluateMahjongHand(
-  selection: MahjongWinSelection,
+  rawSelection: MahjongWinSelection,
   config: MahjongConfig,
   context: {
     winMethod: MahjongWinMethod;
@@ -410,10 +453,11 @@ export function evaluateMahjongHand(
   }
 ): HandEvaluationResult {
   if (config.variant === 'mcr') {
-    return evaluateMcrHand(selection, config, context);
+    return evaluateMcrHand(rawSelection, config, context);
   }
 
   const variant = config.variant;
+  const selection = normalizeWinSelection(variant, rawSelection);
   const unit = getScoreUnitLabel(variant);
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -436,6 +480,8 @@ export function evaluateMahjongHand(
 
   const primaryIsLimit = primary.category === 'limit';
   const isSelfDraw = context.winMethod === 'self_draw';
+  const hasAllChow = Boolean(selection.allChow);
+  const allChowAllowed = canCombineWithAllChow(variant, primary.id);
 
   // SG Ping Hu check: invalid if any bonus tile (flower/season/animal) is present
   const hasBonusTiles =
@@ -466,7 +512,7 @@ export function evaluateMahjongHand(
     primaryZh = '七对子 自摸';
   }
 
-  if (primaryValue > 0 || primary.id === 'chicken') {
+  if (primaryValue > 0) {
     breakdown.push({
       id: primary.id,
       label: primaryLabel,
@@ -488,6 +534,23 @@ export function evaluateMahjongHand(
     }
   } else if (primaryIsLimit && selection.suitId !== 'none') {
     warnings.push('Suit bonus does not stack with a Limit hand.');
+  }
+
+  // Additive All Chow / Common Hand (+1 Tai SG / +1 Fan HK)
+  if (hasAllChow) {
+    if (allChowAllowed) {
+      const allChowDef = getPatternById(variant, 'allChow');
+      if (allChowDef) {
+        breakdown.push({
+          id: allChowDef.id,
+          label: allChowDef.name,
+          zh: allChowDef.zh,
+          value: allChowDef.value,
+        });
+      }
+    } else {
+      warnings.push('All Chow does not stack with this winning hand.');
+    }
   }
 
   // HK automatic Self-Draw (+1 Fan)
@@ -598,6 +661,15 @@ export function evaluateMahjongHand(
   pushFlag('lastTile', selection.lastTile);
   pushFlag('robKong', selection.robKong);
 
+  if (primary.id === 'chicken' && breakdown.length === 0) {
+    breakdown.push({
+      id: primary.id,
+      label: 'Chicken Hand',
+      zh: variant === 'hongkong' ? '雞糊' : '鸡糊',
+      value: 0,
+    });
+  }
+
   const calculatedScore = breakdown.reduce((sum, item) => sum + item.value, 0);
   const cap = Math.max(0, Math.min(13, Math.trunc(config.maxCap)));
   const effectiveScore = Math.min(calculatedScore, cap);
@@ -610,12 +682,31 @@ export function evaluateMahjongHand(
     );
   }
 
+  let primaryHandName = primaryLabel;
+  if (primary.id === 'chicken') {
+    const suitLabel = !primaryIsLimit ? getShortSuitLabel(selection.suitId) : null;
+    const activeAllChow = hasAllChow && allChowAllowed;
+    const allChowDef = getPatternById(variant, 'allChow');
+    if (suitLabel && activeAllChow) {
+      primaryHandName = `${suitLabel} · All Chow`;
+    } else if (suitLabel) {
+      primaryHandName = suitLabel;
+    } else if (activeAllChow) {
+      primaryHandName = allChowDef?.name ?? 'All Chow';
+    } else if (calculatedScore > 0) {
+      const topItem = [...breakdown].sort((a, b) => b.value - a.value)[0];
+      primaryHandName = topItem?.label ?? 'Standard Hand';
+    } else {
+      primaryHandName = 'Chicken Hand';
+    }
+  }
+
   return {
     valid: errors.length === 0,
     errors,
     warnings,
     breakdown,
-    primaryHandName: primaryLabel,
+    primaryHandName,
     primaryIsLimit,
     calculatedScore,
     effectiveScore,
