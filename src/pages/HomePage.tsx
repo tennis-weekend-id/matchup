@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   Calendar,
+  Gamepad2,
   MapPin,
   MessageCircle,
   Plus,
@@ -269,6 +270,31 @@ export function HomePage() {
       {/* Subtle Push Notification Opt-in Banner (when installed / supported) */}
       <NotificationPromptBanner />
 
+      {/* Virtual Mahjong Quick-Launch Strip */}
+      {(sportFilter === 'all' || sportFilter === 'mahjong') && (
+        <Link
+          to="/mahjong/virtual"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-600 to-teal-700 p-3.5 text-white shadow-xs transition hover:brightness-105 dark:border-emerald-800/70"
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15">
+              <Gamepad2 className="h-5 w-5 text-emerald-100" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-black tracking-tight">
+                Virtual Mahjong Rooms
+              </p>
+              <p className="truncate text-[11px] text-emerald-100/90">
+                Play SG, HK &amp; China MCR online · 4 players + spectators
+              </p>
+            </div>
+          </div>
+          <span className="shrink-0 rounded-xl bg-white/20 px-2.5 py-1.5 text-[11px] font-extrabold">
+            Play →
+          </span>
+        </Link>
+      )}
+
       {nextMeet && !hasActiveFilters && (
         <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 dark:border-emerald-800/70 dark:bg-emerald-950/50">
           <Link to={`/meets/${nextMeet.id}`} className="min-w-0 flex-1">
@@ -406,6 +432,11 @@ export function HomePage() {
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                     <SportBadge sport={meet.sport} />
+                    {meet.isVirtualMahjong && (
+                      <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-black uppercase text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
+                        Virtual
+                      </span>
+                    )}
                     <span className="truncate text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                       · {preset?.label ?? meet.scoringPresetId}
                     </span>

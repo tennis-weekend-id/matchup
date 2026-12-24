@@ -1,0 +1,15 @@
+name = "matchup-mahjong"
+main = "src/index.ts"
+compatibility_date = "2025-05-01"
+
+[vars]
+FIREBASE_PROJECT_ID = "tennis-weekend"
+ALLOWED_ORIGINS = "https://tennis-weekend-id.github.io,http://localhost:5173"
+
+[[durable_objects.bindings]]
+name = "MAHJONG_ROOMS"
+class_name = "MahjongRoomDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["MahjongRoomDO"]

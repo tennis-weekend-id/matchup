@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "WebWorker"],
+    "types": ["@cloudflare/workers-types"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true
+  },
+  "include": [
+    "src/**/*.ts",
+    "../../src/types/index.ts",
+    "../../src/lib/mahjong/**/*.ts"
+  ],
+  "exclude": [
+    "../../src/lib/mahjong/**/__tests__/**",
+    "../../src/lib/mahjong/virtual/sounds.ts"
+  ]
+}

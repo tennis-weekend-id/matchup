@@ -4,3 +4,4 @@ export * from './rotation';
 export * from './tileDetector';
 export * from './mahjongLeaderboard';
 export * from './winEdit';
+export * from './virtual';

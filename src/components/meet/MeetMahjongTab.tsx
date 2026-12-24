@@ -3,6 +3,7 @@ import {
   ArrowLeftRight,
   Compass,
   Crown,
+  Gamepad2,
   MinusCircle,
   Pencil,
   Plus,
@@ -11,6 +12,13 @@ import {
   Trophy,
   Zap,
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../../contexts/AuthContext';
+import { useToast } from '../../contexts/ToastContext';
+import {
+  createVirtualMahjongRoom,
+  isMahjongWorkerConfigured,
+} from '../../lib/mahjongVirtualService';
 import { ConfirmModal } from '../ConfirmModal';
 import { MahjongInstantModal } from '../mahjong/MahjongInstantModal';
 import { MahjongReplacePlayerModal } from '../mahjong/MahjongReplacePlayerModal';
@@ -170,6 +178,73 @@ export function MeetMahjongTab({
   const [confirmDraw, setConfirmDraw] = useState(false);
   const [voidTarget, setVoidTarget] = useState<MahjongEvent | null>(null);
   const [showVoided, setShowVoided] = useState(false);
+  const [launchingVirtual, setLaunchingVirtual] = useState(false);
+  const navigate = useNavigate();
+  const { user, profile } = useAuth();
+  const toast = useToast();
+  const workerConfigured = isMahjongWorkerConfigured();
+
+  async function handleLaunchOrEnterVirtualTable() {
+    if (meet.virtualRoomId) {
+      navigate(`/mahjong/rooms/${meet.virtualRoomId}`);
+      return;
+    }
+    if (!user || !profile) return;
+    setLaunchingVirtual(true);
+    try {
+      const room = await createVirtualMahjongRoom({
+        title: meet.title,
+        config,
+        spectatorOpenHands: false,
+        turnTimeLimitSec: 30,
+        host: { uid: user.uid, displayName: profile.displayName },
+        existingMeetId: meet.id,
+        tableId: activeTableId,
+      });
+      toast.success(`Virtual Table ${room.roomCode} opened!`);
+      navigate(`/mahjong/rooms/${room.id}`);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : 'Failed to open virtual table.'
+      );
+      setLaunchingVirtual(false);
+    }
+  }
+
+  const virtualBanner =
+    !isCompleted && (meet.virtualRoomId || (isHost && workerConfigured)) ? (
+      <section className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-600 to-teal-700 p-3 text-white shadow-2xs dark:border-emerald-800/70">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/15">
+            <Gamepad2 className="h-4 w-4 text-emerald-100" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs font-black">
+              {meet.virtualRoomId
+                ? `Virtual Table Active${meet.virtualRoomCode ? ` · ${meet.virtualRoomCode}` : ''}`
+                : 'Play Virtually in Browser'}
+            </p>
+            <p className="truncate text-[11px] text-emerald-100/90">
+              {meet.virtualRoomId
+                ? 'Join a seat or spectate live — hands auto-sync to this meet'
+                : 'Launch a 4-player live web table using these exact rules'}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          disabled={launchingVirtual}
+          onClick={() => void handleLaunchOrEnterVirtualTable()}
+          className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-xl bg-white px-3 text-xs font-black text-emerald-900 shadow-xs transition hover:bg-emerald-50 disabled:opacity-60"
+        >
+          {launchingVirtual
+            ? 'Opening...'
+            : meet.virtualRoomId
+            ? 'Enter Table →'
+            : 'Launch Virtual'}
+        </button>
+      </section>
+    ) : null;
 
   useEffect(() => {
     setEditingSeats(false);
@@ -365,6 +440,7 @@ export function MeetMahjongTab({
   if (!seats || editingSeats) {
     return (
       <div className="space-y-3">
+        {virtualBanner}
         {tableSwitcher}
         {seats && (
           <div className="flex justify-end">
@@ -401,6 +477,7 @@ export function MeetMahjongTab({
 
   return (
     <div className="space-y-4">
+      {virtualBanner}
       {tableSwitcher}
 
       {/* Live Round & Table Wind Status Banner */}

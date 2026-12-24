@@ -1,0 +1,519 @@
+import {
+  addDoc,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  onSnapshot,
+  query,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import { auth, db } from './firebase';
+import {
+  computeMahjongMultiTableMeetSummary,
+  getDefaultMahjongConfig,
+  resolveMahjongTables,
+  resolveMeetMahjongConfig,
+} from './mahjong';
+import type { CreateVirtualRoomWorkerPayload } from './mahjong/virtual';
+import {
+  buildGmt7StartsAtMs,
+  formatIsoDateInGmt7,
+} from './meetStatus';
+import type {
+  MahjongConfig,
+  MahjongEvent,
+  MahjongSeat,
+  MahjongTableRecord,
+  Meet,
+  Participant,
+  ScoringPresetId,
+  VirtualClientViewState,
+  VirtualRoomDirectoryDoc,
+  VirtualRoomDirectorySeatSummary,
+} from '../types';
+
+const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+export function getMahjongWorkerBaseUrl(): string {
+  const raw = import.meta.env.VITE_MAHJONG_WS_URL;
+  return typeof raw === 'string' ? raw.trim().replace(/\/+$/, '') : '';
+}
+
+export function isMahjongWorkerConfigured(): boolean {
+  return Boolean(getMahjongWorkerBaseUrl());
+}
+
+export function toWebSocketUrl(httpBaseUrl: string, path: string): string {
+  const normalized = httpBaseUrl.replace(/\/+$/, '');
+  const wsBase = normalized.startsWith('https://')
+    ? `wss://${normalized.slice('https://'.length)}`
+    : normalized.startsWith('http://')
+    ? `ws://${normalized.slice('http://'.length)}`
+    : normalized;
+  return `${wsBase}${path}`;
+}
+
+export function generateRoomCode(): string {
+  const bytes = new Uint8Array(6);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 6; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  let chars = '';
+  for (let i = 0; i < 6; i++) {
+    chars += ROOM_CODE_ALPHABET[bytes[i] % ROOM_CODE_ALPHABET.length];
+  }
+  return chars;
+}
+
+export function normalizeRoomCode(raw: string): string {
+  return raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+}
+
+function variantToPresetId(variant: MahjongConfig['variant']): ScoringPresetId {
+  if (variant === 'hongkong') return 'mj_hongkong';
+  if (variant === 'mcr') return 'mj_mcr';
+  return 'mj_singapore';
+}
+
+function getCurrentGmt7Hour(): number {
+  const gmt7 = new Date(Date.now() + 7 * 60 * 60 * 1000);
+  return Math.max(0, Math.min(23, gmt7.getUTCHours()));
+}
+
+function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (value !== null && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefinedDeep(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
+export interface CreateVirtualRoomInput {
+  title: string;
+  config: MahjongConfig;
+  spectatorOpenHands: boolean;
+  turnTimeLimitSec: number;
+  host: { uid: string; displayName: string };
+  /** Optional existing Mahjong Meet to link this virtual table to */
+  existingMeetId?: string | null;
+  tableId?: string;
+}
+
+/**
+ * Creates a new Virtual Mahjong room:
+ * 1. Creates (or links to) a backing Mahjong Meet so finished rounds always sync to Leaderboard & History.
+ * 2. Initializes the authoritative Cloudflare Durable Object room via POST /rooms.
+ * 3. Writes the lightweight Firestore directory document `mahjongRooms/{roomId}` for lobby discovery & code lookup.
+ */
+export async function createVirtualMahjongRoom(
+  input: CreateVirtualRoomInput
+): Promise<VirtualRoomDirectoryDoc> {
+  if (!db) throw new Error('Firestore is not configured.');
+  const workerBase = getMahjongWorkerBaseUrl();
+  if (!workerBase) {
+    throw new Error(
+      'Virtual Mahjong server is not configured (VITE_MAHJONG_WS_URL is missing).'
+    );
+  }
+  const currentUser = auth?.currentUser;
+  if (!currentUser) {
+    throw new Error('Sign in before creating a Virtual Mahjong room.');
+  }
+
+  const now = Date.now();
+  const roomCode = generateRoomCode();
+  const roomRef = doc(collection(db, 'mahjongRooms'));
+  const roomId = roomRef.id;
+  const title = input.title.trim() || `Virtual Mahjong · ${roomCode}`;
+  const tableId = input.tableId || 'table-1';
+
+  // 1. Create backing virtual Meet if not launched from an existing Meet
+  let meetId = input.existingMeetId ?? null;
+  if (!meetId) {
+    const date = formatIsoDateInGmt7(now);
+    const startHour = getCurrentGmt7Hour();
+    const startsAtMs = buildGmt7StartsAtMs(date, startHour);
+    const hostParticipant: Participant = {
+      id: input.host.uid,
+      displayName: input.host.displayName,
+      isGuestWalkIn: false,
+      joinedAt: now,
+    };
+
+    const meetDoc = {
+      title,
+      clubName: 'Virtual Table',
+      sport: 'mahjong' as const,
+      scoringPresetId: variantToPresetId(input.config.variant),
+      mahjongConfig: input.config,
+      isVirtualMahjong: true,
+      virtualRoomId: roomId,
+      virtualRoomCode: roomCode,
+      date,
+      startHour,
+      durationHours: 2 as const,
+      startsAtMs,
+      maxPlayers: 4,
+      hostId: input.host.uid,
+      hostName: input.host.displayName,
+      coHostIds: [] as string[],
+      status: 'live' as const,
+      participants: [hostParticipant],
+      participantUids: [input.host.uid],
+      createdAt: now,
+      updatedAt: now,
+    };
+    const createdMeetRef = await addDoc(collection(db, 'meets'), meetDoc);
+    meetId = createdMeetRef.id;
+  } else {
+    // Link existing meet to this virtual room
+    await updateDoc(doc(db, 'meets', meetId), {
+      virtualRoomId: roomId,
+      virtualRoomCode: roomCode,
+      updatedAt: now,
+    });
+  }
+
+  // 2. Initialize Cloudflare Durable Object
+  const idToken = await currentUser.getIdToken();
+  const workerPayload: CreateVirtualRoomWorkerPayload = {
+    roomId,
+    roomCode,
+    title,
+    meetId,
+    tableId,
+    hostName: input.host.displayName,
+    config: input.config,
+    spectatorOpenHands: input.spectatorOpenHands,
+    turnTimeLimitSec: input.turnTimeLimitSec,
+    autoSitHost: true,
+  };
+
+  const res = await fetch(`${workerBase}/rooms`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify(workerPayload),
+  });
+
+  if (!res.ok) {
+    const errBody = (await res.json().catch(() => null)) as {
+      error?: string;
+    } | null;
+    throw new Error(
+      errBody?.error || `Failed to initialize virtual room (${res.status}).`
+    );
+  }
+
+  // 3. Create Firestore directory doc
+  const directoryDoc: VirtualRoomDirectoryDoc = {
+    id: roomId,
+    roomCode,
+    title,
+    meetId,
+    tableId,
+    hostId: input.host.uid,
+    hostName: input.host.displayName,
+    variant: input.config.variant,
+    config: input.config,
+    spectatorOpenHands: input.spectatorOpenHands,
+    turnTimeLimitSec: input.turnTimeLimitSec,
+    status: 'lobby',
+    seats: [
+      {
+        seatIndex: 0,
+        uid: input.host.uid,
+        displayName: input.host.displayName,
+      },
+      null,
+      null,
+      null,
+    ],
+    seatUids: [input.host.uid],
+    spectatorCount: 0,
+    currentRound: 1,
+    tableWind: 'east',
+    handsCompleted: 0,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  await setDoc(roomRef, directoryDoc);
+  return directoryDoc;
+}
+
+export function subscribeActiveVirtualRooms(
+  onData: (rooms: VirtualRoomDirectoryDoc[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  if (!db) {
+    onData([]);
+    return () => {};
+  }
+
+  const q = query(
+    collection(db, 'mahjongRooms'),
+    where('status', 'in', ['lobby', 'countdown', 'playing', 'hand_result'])
+  );
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: VirtualRoomDirectoryDoc[] = snap.docs
+        .map((d) => ({
+          ...(d.data() as Omit<VirtualRoomDirectoryDoc, 'id'>),
+          id: d.id,
+        }))
+        .sort((a, b) => b.updatedAt - a.updatedAt);
+      onData(list);
+    },
+    (err) => onError?.(err)
+  );
+}
+
+export async function findVirtualRoomByCode(
+  rawCode: string
+): Promise<VirtualRoomDirectoryDoc | null> {
+  if (!db) throw new Error('Firestore is not configured.');
+  const code = normalizeRoomCode(rawCode);
+  if (code.length < 4) return null;
+
+  const q = query(
+    collection(db, 'mahjongRooms'),
+    where('roomCode', '==', code)
+  );
+  const snap = await getDocs(q);
+  if (snap.empty) return null;
+
+  const matches = snap.docs
+    .map((d) => ({
+      ...(d.data() as Omit<VirtualRoomDirectoryDoc, 'id'>),
+      id: d.id,
+    }))
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+
+  return matches.find((r) => r.status !== 'ended') ?? matches[0] ?? null;
+}
+
+export async function getVirtualRoomDirectoryDoc(
+  roomId: string
+): Promise<VirtualRoomDirectoryDoc | null> {
+  if (!db || !roomId) return null;
+  const snap = await getDoc(doc(db, 'mahjongRooms', roomId));
+  if (!snap.exists()) return null;
+  return {
+    ...(snap.data() as Omit<VirtualRoomDirectoryDoc, 'id'>),
+    id: snap.id,
+  };
+}
+
+/**
+ * Low-frequency sync of the room directory card (only invoked on lobby seat changes,
+ * config changes, hand completion, or session end — never per discard!).
+ */
+export async function syncVirtualRoomDirectory(
+  view: VirtualClientViewState
+): Promise<void> {
+  if (!db) return;
+  const seatSummaries: (VirtualRoomDirectorySeatSummary | null)[] =
+    view.seats.map((s) =>
+      s.player
+        ? {
+            seatIndex: s.seatIndex,
+            uid: s.player.uid,
+            displayName: s.player.displayName,
+          }
+        : null
+    );
+  const seatUids = seatSummaries
+    .filter((s): s is VirtualRoomDirectorySeatSummary => Boolean(s))
+    .map((s) => s.uid);
+
+  const handsCompleted = view.ledgerEvents.filter(
+    (e) => !e.voided && (e.type === 'win' || e.type === 'draw')
+  ).length;
+
+  await updateDoc(doc(db, 'mahjongRooms', view.roomId), {
+    status: view.status,
+    variant: view.config.variant,
+    config: view.config,
+    spectatorOpenHands: view.spectatorOpenHands,
+    turnTimeLimitSec: view.turnTimeLimitSec,
+    seats: seatSummaries,
+    seatUids,
+    spectatorCount: view.spectators.length,
+    currentRound: view.roundNumber,
+    tableWind: view.tableWind,
+    handsCompleted,
+    updatedAt: Date.now(),
+  });
+}
+
+/**
+ * Idempotently syncs completed Virtual Mahjong events (`win`, `draw`, `instant`)
+ * into the linked MatchUp `Meet` document (`meets/{meetId}/mahjongEvents/{eventId}`
+ * + `mahjongTables` + `mahjongSummary`) so every completed virtual session
+ * automatically counts toward the MatchUp Mahjong Leaderboard and History!
+ */
+export async function syncVirtualLedgerToMeet(
+  view: VirtualClientViewState,
+  options?: { finalizeMeetAsCompleted?: boolean }
+): Promise<void> {
+  if (!db || !view.meetId) return;
+
+  const seatedPlayers: MahjongSeat[] = view.seats
+    .filter((s) => s.player !== null)
+    .map((s) => ({
+      seatIndex: s.seatIndex,
+      playerId: s.player!.uid,
+      displayName: s.player!.displayName,
+      isGuestWalkIn: false,
+    }));
+
+  if (seatedPlayers.length !== 4) return;
+
+  const meetRef = doc(db, 'meets', view.meetId);
+  const meetSnap = await getDoc(meetRef);
+  if (!meetSnap.exists()) return;
+  const meet = {
+    ...(meetSnap.data() as Omit<Meet, 'id'>),
+    id: meetSnap.id,
+  };
+
+  // Load any existing events on the meet (in case linked to a multi-table physical+virtual meet)
+  const existingSnap = await getDocs(
+    collection(db, 'meets', view.meetId, 'mahjongEvents')
+  );
+  const existingMap = new Map<string, MahjongEvent>();
+  for (const d of existingSnap.docs) {
+    existingMap.set(d.id, {
+      ...(d.data() as Omit<MahjongEvent, 'id'>),
+      id: d.id,
+    });
+  }
+
+  const eventsToWrite: MahjongEvent[] = [];
+  for (const ev of view.ledgerEvents) {
+    if (!existingMap.has(ev.id)) {
+      const fullEv: MahjongEvent = stripUndefinedDeep({
+        ...ev,
+        meetId: view.meetId,
+        tableId: view.tableId || 'table-1',
+      });
+      eventsToWrite.push(fullEv);
+      existingMap.set(fullEv.id, fullEv);
+    }
+  }
+
+  const allEvents = Array.from(existingMap.values());
+  const config = resolveMeetMahjongConfig(
+    meet.scoringPresetId,
+    view.config ?? meet.mahjongConfig ?? getDefaultMahjongConfig()
+  );
+  const now = Date.now();
+
+  // Ensure all 4 seated players are listed on the meet's participants roster
+  const existingParticipants = [...(meet.participants ?? [])];
+  const existingUidSet = new Set(meet.participantUids ?? []);
+  let rosterChanged = false;
+  for (const seat of seatedPlayers) {
+    if (!existingUidSet.has(seat.playerId)) {
+      existingUidSet.add(seat.playerId);
+      existingParticipants.push({
+        id: seat.playerId,
+        displayName: seat.displayName,
+        isGuestWalkIn: false,
+        joinedAt: now,
+      });
+      rosterChanged = true;
+    }
+  }
+
+  const resolvedTables = resolveMahjongTables(meet, allEvents);
+  const targetTableId = view.tableId || resolvedTables[0]?.tableId || 'table-1';
+  const updatedTables = resolvedTables.map((t) =>
+    t.tableId === targetTableId ? { ...t, seats: seatedPlayers } : t
+  );
+  if (!updatedTables.some((t) => t.tableId === targetTableId)) {
+    updatedTables.push({
+      tableId: targetTableId,
+      tableIndex: updatedTables.length,
+      label: `Virtual Table`,
+      seats: seatedPlayers,
+      storedSummary: null,
+    });
+  }
+
+  const { meetSummary, perTableSummaries } = computeMahjongMultiTableMeetSummary(
+    updatedTables,
+    allEvents,
+    config,
+    now
+  );
+
+  const mahjongTables: Record<string, MahjongTableRecord> = {};
+  for (const t of updatedTables) {
+    const existingRec = meet.mahjongTables?.[t.tableId];
+    const summary =
+      perTableSummaries.get(t.tableId) ?? existingRec?.summary ?? null;
+    if (t.seats && t.seats.length === 4) {
+      mahjongTables[t.tableId] = {
+        tableId: t.tableId,
+        label: t.label,
+        seats: t.seats,
+        summary,
+        updatedAt: t.tableId === targetTableId ? now : existingRec?.updatedAt ?? now,
+      };
+    }
+  }
+
+  const hasHands =
+    (meetSummary?.totalHands ?? 0) > 0 || (meetSummary?.totalInstants ?? 0) > 0;
+  const shouldComplete =
+    Boolean(options?.finalizeMeetAsCompleted) &&
+    Boolean(meet.isVirtualMahjong) &&
+    hasHands;
+
+  const meetUpdates: Record<string, unknown> = {
+    mahjongConfig: config,
+    mahjongTables,
+    mahjongSummary: meetSummary,
+    updatedAt: now,
+  };
+  if (updatedTables[0]?.seats?.length === 4) {
+    meetUpdates.mahjongSeats = updatedTables[0].seats;
+  }
+  if (rosterChanged && meet.isVirtualMahjong) {
+    meetUpdates.participants = existingParticipants;
+    meetUpdates.participantUids = Array.from(existingUidSet);
+    meetUpdates.maxPlayers = Math.max(meet.maxPlayers, existingParticipants.length);
+  }
+  if (shouldComplete) {
+    meetUpdates.status = 'completed';
+  }
+
+  const batch = writeBatch(db);
+  for (const ev of eventsToWrite) {
+    const { id, ...docData } = ev;
+    batch.set(doc(db, 'meets', view.meetId, 'mahjongEvents', id), docData);
+  }
+  batch.update(meetRef, meetUpdates);
+  await batch.commit();
+}

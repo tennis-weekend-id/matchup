@@ -357,6 +357,9 @@ export interface Meet {
   mahjongSeats?: MahjongSeat[];
   mahjongTables?: Record<string, MahjongTableRecord>;
   mahjongSummary?: MahjongMeetSummary | null;
+  isVirtualMahjong?: boolean;
+  virtualRoomId?: string | null;
+  virtualRoomCode?: string | null;
   date: string; // YYYY-MM-DD
   startHour: number; // 0..23 integer only
   durationHours: 1 | 2 | 3 | 4;
@@ -849,3 +852,221 @@ export type PushEventPayload =
       nextUpMatchSummary?: string;
       nextUpRecipientUids?: string[];
     };
+
+// ============================================================================
+// Virtual Mahjong Mode Types
+// ============================================================================
+
+export type VirtualBonusTileCode =
+  | 'f1' | 'f2' | 'f3' | 'f4'
+  | 'q1' | 'q2' | 'q3' | 'q4';
+
+export type VirtualTileCode = MahjongTileCode | VirtualBonusTileCode;
+
+export interface VirtualTile {
+  uid: number;
+  code: VirtualTileCode;
+}
+
+export interface VirtualMeld {
+  kind: 'chow' | 'pong' | 'kong';
+  tiles: VirtualTile[];
+  concealed: boolean;
+  claimedFromSeat?: MahjongSeatIndex | null;
+  addedFromPong?: boolean;
+}
+
+export type VirtualRoomStatus =
+  | 'lobby'
+  | 'countdown'
+  | 'playing'
+  | 'hand_result'
+  | 'ended';
+
+export type VirtualTurnPhase =
+  | 'awaiting_action'
+  | 'claim_window'
+  | 'rob_kong_window';
+
+export type VirtualClaimType = 'hu' | 'kong' | 'pong' | 'chow' | 'pass';
+
+export interface VirtualRoomSeat {
+  seatIndex: MahjongSeatIndex;
+  uid: string;
+  displayName: string;
+  ready: boolean;
+  connected: boolean;
+  joinedAt: number;
+}
+
+export interface VirtualSpectator {
+  uid: string;
+  displayName: string;
+  joinedAt: number;
+}
+
+export interface VirtualChowOption {
+  tiles: [MahjongTileCode, MahjongTileCode];
+  tileUids: [number, number];
+  sequence: [MahjongTileCode, MahjongTileCode, MahjongTileCode];
+}
+
+export interface VirtualClaimOptions {
+  canHu: boolean;
+  huScorePreview?: number | null;
+  huPrimaryName?: string | null;
+  huBlockedReason?: string | null;
+  canKong: boolean;
+  canPong: boolean;
+  chowOptions: VirtualChowOption[];
+}
+
+export interface VirtualTurnSelfActions {
+  canSelfDrawHu: boolean;
+  huScorePreview?: number | null;
+  huPrimaryName?: string | null;
+  huBlockedReason?: string | null;
+  concealedKongCodes: MahjongTileCode[];
+  addedKongCodes: MahjongTileCode[];
+}
+
+export interface VirtualInstantNotice {
+  id: string;
+  kind: MahjongInstantKind;
+  receiverSeat: MahjongSeatIndex;
+  receiverName: string;
+  deltas: [number, number, number, number];
+  label: string;
+  createdAt: number;
+}
+
+export interface VirtualHandResult {
+  handNumber: number;
+  roundNumber: number;
+  tableWind: MahjongWind;
+  dealerSeat: MahjongSeatIndex;
+  outcome: 'win' | 'draw';
+  winnerSeat?: MahjongSeatIndex | null;
+  winMethod?: MahjongWinMethod | null;
+  shooterSeat?: MahjongSeatIndex | null;
+  baoSeat?: MahjongSeatIndex | null;
+  baoReason?: MahjongBaoReason | null;
+  winningTile?: VirtualTile | null;
+  primaryHandName?: string | null;
+  breakdown?: MahjongBreakdownItem[];
+  calculatedScore?: number;
+  effectiveScore?: number;
+  capped?: boolean;
+  basePoints?: number;
+  deltas: [number, number, number, number];
+  revealedHands: [VirtualTile[], VirtualTile[], VirtualTile[], VirtualTile[]];
+  revealedMelds: [VirtualMeld[], VirtualMeld[], VirtualMeld[], VirtualMeld[]];
+  revealedBonuses: [VirtualTile[], VirtualTile[], VirtualTile[], VirtualTile[]];
+  eventRecord: Omit<MahjongEvent, 'meetId'>;
+}
+
+export interface VirtualSeatPublicView {
+  seatIndex: MahjongSeatIndex;
+  player: VirtualRoomSeat | null;
+  seatWind: MahjongWind;
+  isDealer: boolean;
+  score: number;
+  netPoints: number;
+  handCount: number;
+  /** Populated only for the owning player, during hand_result, or for spectators when spectatorOpenHands is enabled */
+  hand: VirtualTile[] | null;
+  /** The newly drawn tile UID (for visual separation in the player's hand) */
+  drawnTileUid: number | null;
+  melds: VirtualMeld[];
+  bonuses: VirtualTile[];
+  discards: VirtualTile[];
+  /** Number of concealed tiles if hand is hidden */
+  hasSubmittedClaim?: boolean;
+}
+
+export interface VirtualLastDiscard {
+  seat: MahjongSeatIndex;
+  tile: VirtualTile;
+  discardIndex: number;
+}
+
+export interface VirtualPendingRobKong {
+  kongSeat: MahjongSeatIndex;
+  tile: VirtualTile;
+}
+
+export interface VirtualClientViewState {
+  roomId: string;
+  roomCode: string;
+  title: string;
+  meetId: string | null;
+  tableId: string;
+  hostId: string;
+  hostName: string;
+  config: MahjongConfig;
+  spectatorOpenHands: boolean;
+  turnTimeLimitSec: number; // 0 = no limit
+  claimTimeLimitSec: number;
+  status: VirtualRoomStatus;
+  countdownEndsAt: number | null;
+  roundNumber: number;
+  handNumber: number;
+  tableWind: MahjongWind;
+  dealerSeat: MahjongSeatIndex;
+  dealerStreak: number;
+  wallRemaining: number;
+  deadWallCount: number;
+  turnSeat: MahjongSeatIndex;
+  turnPhase: VirtualTurnPhase;
+  phaseDeadlineAt: number | null;
+  timerPaused: boolean;
+  lastDiscard: VirtualLastDiscard | null;
+  pendingRobKong: VirtualPendingRobKong | null;
+  seats: [
+    VirtualSeatPublicView,
+    VirtualSeatPublicView,
+    VirtualSeatPublicView,
+    VirtualSeatPublicView,
+  ];
+  spectators: VirtualSpectator[];
+  viewerRole: 'player' | 'spectator';
+  viewerSeat: MahjongSeatIndex | null;
+  myTurnActions: VirtualTurnSelfActions | null;
+  myClaimOptions: VirtualClaimOptions | null;
+  mySubmittedClaim: VirtualClaimType | null;
+  lastInstantNotice: VirtualInstantNotice | null;
+  lastHandResult: VirtualHandResult | null;
+  /** Completed hand/instant MahjongEvents awaiting or available for Firestore ledger sync */
+  ledgerEvents: Omit<MahjongEvent, 'meetId'>[];
+  version: number;
+  updatedAt: number;
+}
+
+export interface VirtualRoomDirectorySeatSummary {
+  seatIndex: MahjongSeatIndex;
+  uid: string;
+  displayName: string;
+}
+
+export interface VirtualRoomDirectoryDoc {
+  id: string;
+  roomCode: string;
+  title: string;
+  meetId: string | null;
+  tableId: string;
+  hostId: string;
+  hostName: string;
+  variant: MahjongVariant;
+  config: MahjongConfig;
+  spectatorOpenHands: boolean;
+  turnTimeLimitSec: number;
+  status: VirtualRoomStatus;
+  seats: (VirtualRoomDirectorySeatSummary | null)[];
+  seatUids: string[];
+  spectatorCount: number;
+  currentRound: number;
+  tableWind: MahjongWind;
+  handsCompleted: number;
+  createdAt: number;
+  updatedAt: number;
+}

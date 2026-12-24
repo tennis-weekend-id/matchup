@@ -1,5 +1,5 @@
 import { Suspense, lazy } from 'react';
-import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { BottomNav } from './components/BottomNav';
 import { BrandLogo } from './components/BrandLogo';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -43,6 +43,16 @@ const ProfilePage = lazy(() =>
 const VerifyEmailPage = lazy(() =>
   import('./pages/VerifyEmailPage').then((m) => ({ default: m.VerifyEmailPage }))
 );
+const VirtualMahjongLobbyPage = lazy(() =>
+  import('./pages/VirtualMahjongLobbyPage').then((m) => ({
+    default: m.VirtualMahjongLobbyPage,
+  }))
+);
+const VirtualMahjongRoomPage = lazy(() =>
+  import('./pages/VirtualMahjongRoomPage').then((m) => ({
+    default: m.VirtualMahjongRoomPage,
+  }))
+);
 
 function RouteLoadingFallback() {
   return (
@@ -54,6 +64,8 @@ function RouteLoadingFallback() {
 
 function AppRoutes() {
   const { user, loading } = useAuth();
+  const location = useLocation();
+  const isImmersiveVirtualTable = location.pathname.startsWith('/mahjong/rooms/');
 
   if (loading) {
     return (
@@ -115,10 +127,15 @@ function AppRoutes() {
               <Route path="/players" element={<PlayersPage />} />
               <Route path="/leaderboard" element={<LeaderboardPage />} />
               <Route path="/profile" element={<ProfilePage />} />
+              <Route path="/mahjong/virtual" element={<VirtualMahjongLobbyPage />} />
+              <Route
+                path="/mahjong/rooms/:roomId"
+                element={<VirtualMahjongRoomPage />}
+              />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </Suspense>
-          <BottomNav />
+          {!isImmersiveVirtualTable && <BottomNav />}
         </div>
       </ChatReadsProvider>
     </AppDataProvider>

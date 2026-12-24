@@ -324,7 +324,13 @@ service cloud.firestore {
       allow create: if isVerifiedOrGuest()
         && request.resource.data.hostId == request.auth.uid
         && hasValidMeetCoreFields(request.resource.data)
-        && request.resource.data.status == 'upcoming'
+        && (
+          request.resource.data.status == 'upcoming'
+          || (
+            request.resource.data.get('isVirtualMahjong', false) == true
+            && request.resource.data.status == 'live'
+          )
+        )
         && request.resource.data.participants is list
         && request.resource.data.participantUids is list;
 
@@ -467,6 +473,34 @@ service cloud.firestore {
         allow read: if isVerifiedOrGuest();
         allow create, update, delete: if isSuperAdmin();
       }
+    }
+
+    match /mahjongRooms/{roomId} {
+      allow read: if isVerifiedOrGuest();
+
+      allow create: if isVerifiedOrGuest()
+        && request.resource.data.id == roomId
+        && request.resource.data.hostId == request.auth.uid
+        && request.resource.data.roomCode is string
+        && request.resource.data.roomCode.size() >= 4
+        && request.resource.data.roomCode.size() <= 16
+        && request.resource.data.status in ['lobby', 'countdown', 'playing', 'hand_result', 'ended'];
+
+      allow update: if isSuperAdmin() || (
+        isVerifiedOrGuest()
+        && (
+          resource.data.hostId == request.auth.uid
+          || (
+            resource.data.seatUids is list
+            && request.auth.uid in resource.data.seatUids
+          )
+        )
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.hostId == resource.data.hostId
+      );
+
+      allow delete: if isSuperAdmin()
+        || (isVerifiedOrGuest() && resource.data.hostId == request.auth.uid);
     }
   }
 }
