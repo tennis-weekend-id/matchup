@@ -299,5 +299,59 @@ describe('virtual mahjong engine', () => {
 
     const view = projectRoomStateForClient(afterPong, P0.uid);
     expect(view.lastActionEvent?.kind).toBe('pong');
+    // Claimed p3 was removed from the central discardPool
+    expect(view.discardPool?.some((e) => e.tile.uid === 800)).toBe(false);
+  });
+
+  it('maintains chronological discardPool with thrower attribution across turns', () => {
+    const lobby = createFourPlayerRoom('singapore');
+    const { state } = dealNewHand(lobby, 8000, () => 0.11);
+
+    const crafted: VirtualRoomServerState = structuredClone(state);
+    crafted.turnSeat = 0;
+    crafted.turnPhase = 'awaiting_action';
+    crafted.seats[0].hand = makeTiles(
+      ['w4', 'm1', 'm2', 'm3', 'p1', 'p2', 'p3', 's1', 's2', 's3', 'w1', 'w2', 'd2', 'd3'],
+      1000
+    );
+    crafted.seats[1].hand = makeTiles(
+      ['w3', 'm4', 'm5', 'm9', 'p4', 'p5', 'p9', 's4', 's5', 's9', 'd1', 'd2', 'd3'],
+      1050
+    );
+    crafted.seats[2].hand = makeTiles(
+      ['m1', 'm4', 'm8', 'p1', 'p4', 'p8', 's1', 's4', 's8', 'w1', 'w2', 'd1', 'd2'],
+      1100
+    );
+    crafted.seats[3].hand = makeTiles(
+      ['m2', 'm5', 'm9', 'p2', 'p5', 'p9', 's2', 's5', 's9', 'w1', 'w2', 'd1', 'd3'],
+      1150
+    );
+
+    // P0 discards w4 (unclaimed -> advances to P1 draw)
+    const afterP0 = applyVirtualAction(
+      crafted,
+      P0,
+      { type: 'discard', tileUid: 1000 },
+      8100
+    ).state;
+    expect(afterP0.discardPool).toHaveLength(1);
+    expect(afterP0.discardPool[0].seat).toBe(0);
+    expect(afterP0.discardPool[0].tile.code).toBe('w4');
+
+    // P1 discards w3 (uid 1050)
+    const afterP1 = applyVirtualAction(
+      afterP0,
+      P1,
+      { type: 'discard', tileUid: 1050 },
+      8200
+    ).state;
+    expect(afterP1.discardPool).toHaveLength(2);
+    expect(afterP1.discardPool[0].seq).toBeLessThan(afterP1.discardPool[1].seq);
+    expect(afterP1.discardPool[1].seat).toBe(1);
+    expect(afterP1.discardPool[1].tile.code).toBe('w3');
+
+    const view = projectRoomStateForClient(afterP1, P0.uid);
+    expect(view.discardPool).toHaveLength(2);
+    expect(view.discardPool![1].seat).toBe(1);
   });
 });

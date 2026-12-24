@@ -397,6 +397,8 @@ export const MahjongTile = memo(function MahjongTile({
   freshDraw = false,
   disabled = false,
   showIndex = false,
+  cornerTag = null,
+  title,
   onClick,
   onMouseEnter,
   onMouseLeave,
@@ -413,6 +415,8 @@ export const MahjongTile = memo(function MahjongTile({
   freshDraw?: boolean;
   disabled?: boolean;
   showIndex?: boolean;
+  cornerTag?: string | null;
+  title?: string;
   onClick?: () => void;
   onMouseEnter?: () => void;
   onMouseLeave?: () => void;
@@ -438,6 +442,8 @@ export const MahjongTile = memo(function MahjongTile({
 
   const stateCls = selected
     ? 'z-10 -translate-y-3 border-amber-400 ring-2 ring-amber-400 shadow-[0_8px_16px_rgba(0,0,0,0.45)]'
+    : (isLatestDiscard || highlighted) && matched
+    ? 'z-10 border-sky-300 ring-2 ring-amber-400 shadow-[0_0_16px_rgba(56,189,248,0.85),0_2.5px_0_#92400e]'
     : isLatestDiscard || highlighted
     ? 'z-10 border-amber-400 ring-2 ring-amber-400 shadow-[0_0_14px_rgba(251,191,36,0.75),0_2.5px_0_#92400e]'
     : matched
@@ -456,6 +462,7 @@ export const MahjongTile = memo(function MahjongTile({
       onClick={interactive ? onClick : undefined}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
+      title={title}
       aria-label={formatVirtualTileShortIndex(code)}
       className={`relative inline-flex shrink-0 select-none items-center justify-center border bg-gradient-to-b from-[#ffffff] via-[#fcf8ee] to-[#ece3ce] transition-transform duration-150 ${sizeCls} ${stateCls} ${animCls} ${
         interactive
@@ -483,6 +490,12 @@ export const MahjongTile = memo(function MahjongTile({
           }`}
         >
           {indexLabel}
+        </span>
+      )}
+
+      {cornerTag && (
+        <span className="pointer-events-none absolute bottom-[1px] right-[1px] rounded bg-amber-400/95 px-[3px] py-[0.5px] text-[8px] font-black leading-none text-slate-950 shadow-2xs">
+          {cornerTag}
         </span>
       )}
     </Wrapper>

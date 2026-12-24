@@ -43,6 +43,8 @@ import type {
   MahjongTileCode,
   VirtualClaimType,
   VirtualClientViewState,
+  VirtualDiscardPoolEntry,
+  VirtualMeld,
   VirtualSeatPublicView,
   VirtualTableActionEvent,
   VirtualTableActionKind,
@@ -119,6 +121,26 @@ const CALLOUT_META: Partial<
   },
 };
 
+interface TileInspection {
+  code: VirtualTileCode;
+  sourceLabel?: string | null;
+}
+
+interface TileBreakdown {
+  discarded: number;
+  melded: number;
+  inHand: number;
+  seenTotal: number;
+  leftUnknown: number;
+}
+
+function getMeldBadge(meld: VirtualMeld): { zh: string; label: string } {
+  if (meld.kind === 'chow') return { zh: '吃', label: 'Chow' };
+  if (meld.kind === 'pong') return { zh: '碰', label: 'Pong' };
+  if (meld.concealed) return { zh: '暗杠', label: 'Concealed Kong' };
+  return { zh: '杠', label: 'Kong' };
+}
+
 function readInitialShowIndex(): boolean {
   if (typeof window === 'undefined') return false;
   try {
@@ -136,6 +158,107 @@ function isWideLandscapeViewport(): boolean {
     .matches;
 }
 
+function SeatMeldTray({
+  seat,
+  tileSize,
+  showIndex,
+  activeRadarCode,
+  hideConcealedOuter,
+  onInspectTile,
+  onPinTile,
+}: {
+  seat: VirtualSeatPublicView;
+  tileSize: 'xs' | 'sm';
+  showIndex: boolean;
+  activeRadarCode: VirtualTileCode | null;
+  hideConcealedOuter: boolean;
+  onInspectTile: (info: TileInspection | null) => void;
+  onPinTile: (info: TileInspection) => void;
+}) {
+  if (seat.melds.length === 0 && seat.bonuses.length === 0) {
+    return null;
+  }
+
+  const seatName = seat.player?.displayName ?? `Seat ${seat.seatIndex + 1}`;
+  const windZh = WIND_BY_ID[seat.seatWind].zh;
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {seat.melds.map((meld, mIdx) => {
+        const badge = getMeldBadge(meld);
+        return (
+          <div
+            key={mIdx}
+            className="mj-meld-pop flex items-center gap-0.5 rounded-lg border border-white/10 bg-black/40 p-1"
+            title={`${seatName} (${windZh}) · ${badge.label}`}
+          >
+            <span className="mr-0.5 rounded bg-emerald-500/20 px-1 py-0.5 text-[8px] font-black leading-none text-emerald-200">
+              {badge.zh}
+            </span>
+            {meld.tiles.map((t, ti) => {
+              const faceDown =
+                meld.concealed &&
+                hideConcealedOuter &&
+                (ti === 0 || ti === 3);
+              const info: TileInspection = {
+                code: t.code,
+                sourceLabel: `${seatName} (${windZh}) · ${badge.label}`,
+              };
+              return (
+                <MahjongTile
+                  key={t.uid}
+                  code={t.code}
+                  size={tileSize}
+                  faceDown={faceDown}
+                  showIndex={showIndex}
+                  matched={
+                    !faceDown &&
+                    activeRadarCode !== null &&
+                    t.code === activeRadarCode
+                  }
+                  title={
+                    faceDown
+                      ? 'Concealed Kong'
+                      : `${formatVirtualTileLabel(t.code)} (${formatVirtualTileShortIndex(
+                          t.code
+                        )}) — ${info.sourceLabel}`
+                  }
+                  onMouseEnter={
+                    faceDown ? undefined : () => onInspectTile(info)
+                  }
+                  onMouseLeave={
+                    faceDown ? undefined : () => onInspectTile(null)
+                  }
+                  onClick={faceDown ? undefined : () => onPinTile(info)}
+                />
+              );
+            })}
+          </div>
+        );
+      })}
+
+      {seat.bonuses.length > 0 && (
+        <div
+          className="flex items-center gap-0.5 rounded-lg border border-rose-400/25 bg-rose-950/45 p-1"
+          title={`${seatName} (${windZh}) · Bonus Flowers/Seasons`}
+        >
+          <span className="mr-0.5 text-[9px] font-black leading-none text-rose-200">
+            花
+          </span>
+          {seat.bonuses.map((b) => (
+            <MahjongTile
+              key={b.uid}
+              code={b.code}
+              size={tileSize}
+              showIndex={showIndex}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function OpponentSeatPanel({
   seat,
   directionTag,
@@ -143,9 +266,9 @@ function OpponentSeatPanel({
   isSpectatorInteractive,
   showIndex,
   activeRadarCode,
-  compactMobile = false,
+  layout = 'side',
   onFocusSeat,
-  onHoverTile,
+  onInspectTile,
   onPinTile,
 }: {
   seat: VirtualSeatPublicView;
@@ -154,14 +277,17 @@ function OpponentSeatPanel({
   isSpectatorInteractive: boolean;
   showIndex: boolean;
   activeRadarCode: VirtualTileCode | null;
-  compactMobile?: boolean;
+  layout?: 'top' | 'side' | 'mobile';
   onFocusSeat?: () => void;
-  onHoverTile: (code: VirtualTileCode | null) => void;
-  onPinTile: (code: VirtualTileCode) => void;
+  onInspectTile: (info: TileInspection | null) => void;
+  onPinTile: (info: TileInspection) => void;
 }) {
   const wind = WIND_BY_ID[seat.seatWind];
   const player = seat.player;
   const isBot = Boolean(player?.isBot);
+  const hasExposed = seat.melds.length > 0 || seat.bonuses.length > 0;
+  const isMobile = layout === 'mobile';
+  const tileSize = isMobile ? 'xs' : 'sm';
 
   return (
     <div
@@ -175,18 +301,21 @@ function OpponentSeatPanel({
             }
           : undefined
       }
-      className={`rounded-xl border text-white transition ${
-        compactMobile ? 'px-2 py-1.5' : 'px-2.5 py-2'
+      className={`flex flex-col rounded-xl border text-white transition ${
+        isMobile ? 'px-2 py-1.5' : 'px-3 py-2'
+      } ${
+        layout === 'side' ? 'h-full justify-between' : ''
       } ${
         isTurn
-          ? 'border-amber-400 bg-amber-500/20 shadow-[0_0_18px_rgba(251,191,36,0.32)]'
+          ? 'border-amber-400 bg-amber-500/20 shadow-[0_0_18px_rgba(251,191,36,0.3)]'
           : 'border-white/15 bg-slate-950/65'
       } ${
         isSpectatorInteractive ? 'cursor-pointer hover:border-emerald-400/60' : ''
       }`}
     >
-      <div className="flex items-center justify-between gap-1">
-        <div className="flex min-w-0 items-center gap-1">
+      {/* Header Row: Wind + Name + Score */}
+      <div className="flex items-center justify-between gap-1.5">
+        <div className="flex min-w-0 items-center gap-1.5">
           <span
             className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[11px] font-black ${
               seat.isDealer
@@ -198,35 +327,29 @@ function OpponentSeatPanel({
           </span>
           <div className="min-w-0 leading-tight">
             <div className="flex items-center gap-1">
-              <span className="truncate text-[11px] font-extrabold sm:text-xs">
+              <span className="truncate text-xs font-extrabold">
                 {player?.displayName ?? `Seat ${seat.seatIndex + 1}`}
               </span>
               {seat.isDealer && (
                 <Crown className="h-3 w-3 shrink-0 text-amber-400" />
               )}
-              {isBot && !compactMobile && (
-                <Bot className="h-3 w-3 shrink-0 text-sky-300" />
+              {isBot && <Bot className="h-3 w-3 shrink-0 text-sky-300" />}
+              {player && !player.connected && !isBot && (
+                <span className="rounded bg-rose-500/30 px-1 text-[9px] font-bold text-rose-200">
+                  Off
+                </span>
               )}
             </div>
-            {!compactMobile && (
-              <div className="text-[9px] font-bold uppercase tracking-wider text-emerald-200/65">
-                {directionTag} · {seat.handCount} tiles
-              </div>
-            )}
+            <div className="text-[9px] font-bold uppercase tracking-wider text-emerald-200/70">
+              {directionTag} · {seat.handCount} in hand
+            </div>
           </div>
-          {player && !player.connected && !isBot && (
-            <span className="rounded bg-rose-500/30 px-1 text-[9px] font-bold text-rose-200">
-              Off
-            </span>
-          )}
         </div>
 
         <div className="flex shrink-0 flex-col items-end leading-tight">
-          <span className="text-[11px] font-black tabular-nums sm:text-xs">
-            {seat.score}
-          </span>
+          <span className="text-xs font-black tabular-nums">{seat.score}</span>
           <span
-            className={`text-[9px] font-bold tabular-nums sm:text-[10px] ${
+            className={`text-[10px] font-bold tabular-nums ${
               seat.netPoints > 0
                 ? 'text-emerald-300'
                 : seat.netPoints < 0
@@ -239,182 +362,359 @@ function OpponentSeatPanel({
         </div>
       </div>
 
-      {compactMobile && (
-        <div className="mt-1 flex items-center justify-between text-[9px] font-bold text-emerald-200/75">
-          <span>{directionTag}</span>
-          <span>
-            {seat.handCount}t
-            {seat.melds.length > 0 ? ` · ${seat.melds.length}m` : ''}
-            {seat.bonuses.length > 0 ? ` · ${seat.bonuses.length}🌸` : ''}
-          </span>
+      {/* Always-Visible Exposed Melds (Chow / Pong / Kong) & Flowers */}
+      {hasExposed ? (
+        <div className="mt-2 border-t border-white/10 pt-1.5">
+          <SeatMeldTray
+            seat={seat}
+            tileSize={tileSize}
+            showIndex={showIndex}
+            activeRadarCode={activeRadarCode}
+            hideConcealedOuter={!seat.hand}
+            onInspectTile={onInspectTile}
+            onPinTile={onPinTile}
+          />
         </div>
+      ) : (
+        layout === 'side' && (
+          <div className="my-2 flex flex-1 items-center justify-center rounded-lg border border-dashed border-white/10 bg-black/15 px-2 py-3 text-center text-[10px] font-semibold text-emerald-200/45">
+            No exposed Chow / Pong / Kong
+          </div>
+        )
       )}
 
-      {/* Desktop / Expanded Melds, Flowers & Hand Backs / Open Hand */}
-      {!compactMobile && (
-        <>
-          {(seat.melds.length > 0 || seat.bonuses.length > 0) && (
-            <div className="mt-1.5 flex flex-wrap items-center gap-1">
-              {seat.melds.map((m, idx) => (
+      {/* Open Hand (Spectator Open Hands / Practice Peek) or Compact Tile Backs */}
+      {seat.hand ? (
+        <div className="mt-1.5 flex flex-wrap items-center gap-0.5 border-t border-white/10 pt-1.5">
+          {sortVirtualTiles(seat.hand).map((t) => {
+            const info: TileInspection = {
+              code: t.code,
+              sourceLabel: `${
+                player?.displayName ?? `Seat ${seat.seatIndex + 1}`
+              } (Hand)`,
+            };
+            return (
+              <MahjongTile
+                key={t.uid}
+                code={t.code}
+                size="xs"
+                showIndex={showIndex}
+                matched={activeRadarCode !== null && t.code === activeRadarCode}
+                onMouseEnter={() => onInspectTile(info)}
+                onMouseLeave={() => onInspectTile(null)}
+                onClick={() => onPinTile(info)}
+              />
+            );
+          })}
+        </div>
+      ) : (
+        !isMobile && (
+          <div className="mt-1.5 flex items-center gap-0.5 pt-1">
+            {Array.from({ length: Math.min(seat.handCount, 14) }).map(
+              (_, idx) => (
                 <div
                   key={idx}
-                  className="mj-meld-pop flex items-center gap-0.5 rounded bg-black/35 p-0.5"
-                >
-                  {m.tiles.map((t, ti) => {
-                    const hiddenTile =
-                      m.concealed && !seat.hand && (ti === 0 || ti === 3);
-                    return (
-                      <MahjongTile
-                        key={t.uid}
-                        code={t.code}
-                        size="xs"
-                        faceDown={hiddenTile}
-                        showIndex={showIndex}
-                        matched={
-                          !hiddenTile &&
-                          activeRadarCode !== null &&
-                          t.code === activeRadarCode
-                        }
-                        onMouseEnter={
-                          hiddenTile ? undefined : () => onHoverTile(t.code)
-                        }
-                        onMouseLeave={
-                          hiddenTile ? undefined : () => onHoverTile(null)
-                        }
-                        onClick={
-                          hiddenTile ? undefined : () => onPinTile(t.code)
-                        }
-                      />
-                    );
-                  })}
-                </div>
-              ))}
-              {seat.bonuses.length > 0 && (
-                <div className="flex items-center gap-0.5 rounded bg-rose-950/45 p-0.5">
-                  {seat.bonuses.map((b) => (
-                    <MahjongTile
-                      key={b.uid}
-                      code={b.code}
-                      size="xs"
-                      showIndex={showIndex}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {seat.hand ? (
-            <div className="mt-1.5 flex flex-wrap items-center gap-0.5">
-              {sortVirtualTiles(seat.hand).map((t) => (
-                <MahjongTile
-                  key={t.uid}
-                  code={t.code}
-                  size="xs"
-                  showIndex={showIndex}
-                  matched={
-                    activeRadarCode !== null && t.code === activeRadarCode
-                  }
-                  onMouseEnter={() => onHoverTile(t.code)}
-                  onMouseLeave={() => onHoverTile(null)}
-                  onClick={() => onPinTile(t.code)}
+                  className="h-3.5 w-2 rounded-[2px] border border-emerald-950 bg-gradient-to-b from-emerald-500 to-emerald-700 shadow-2xs"
                 />
-              ))}
-            </div>
-          ) : (
-            <div className="mt-1.5 flex items-center gap-0.5">
-              {Array.from({ length: Math.min(seat.handCount, 14) }).map(
-                (_, idx) => (
-                  <div
-                    key={idx}
-                    className="h-4 w-2.5 rounded-[2px] border border-emerald-950 bg-gradient-to-b from-emerald-500 to-emerald-700 shadow-2xs"
-                  />
-                )
-              )}
-            </div>
-          )}
-        </>
+              )
+            )}
+          </div>
+        )
       )}
     </div>
   );
 }
 
-function DiscardPond({
-  label,
-  subLabel,
-  discards,
-  seatIndex,
-  lastDiscardSeat,
-  lastDiscardIndex,
+function CentralDiscardPond({
+  state,
+  entries,
+  turnRemainingSec,
   showIndex,
-  isTurn,
   activeRadarCode,
-  onHoverTile,
+  activeInspection,
+  activeBreakdown,
+  isPinned,
+  onOpenTileTracker,
+  onInspectTile,
   onPinTile,
+  onClearPin,
 }: {
-  label: string;
-  subLabel?: string;
-  discards: VirtualTile[];
-  seatIndex: MahjongSeatIndex;
-  lastDiscardSeat: MahjongSeatIndex | null;
-  lastDiscardIndex: number | null;
+  state: VirtualClientViewState;
+  entries: readonly VirtualDiscardPoolEntry[];
+  turnRemainingSec: number | null;
   showIndex: boolean;
-  isTurn: boolean;
   activeRadarCode: VirtualTileCode | null;
-  onHoverTile: (code: VirtualTileCode | null) => void;
-  onPinTile: (code: VirtualTileCode) => void;
+  activeInspection: TileInspection | null;
+  activeBreakdown: TileBreakdown | null;
+  isPinned: boolean;
+  onOpenTileTracker: () => void;
+  onInspectTile: (info: TileInspection | null) => void;
+  onPinTile: (info: TileInspection) => void;
+  onClearPin: () => void;
 }) {
+  const pondScrollRef = useRef<HTMLDivElement | null>(null);
+  const tableWindMeta = WIND_BY_ID[state.tableWind];
+  const lastDiscard = state.lastDiscard;
+  const lastDiscardSeatView =
+    lastDiscard !== null ? state.seats[lastDiscard.seat] : null;
+  const lastDiscardActorName =
+    lastDiscardSeatView?.player?.displayName ??
+    (lastDiscard !== null ? `Seat ${lastDiscard.seat + 1}` : null);
+  const lastDiscardWindZh = lastDiscardSeatView
+    ? WIND_BY_ID[lastDiscardSeatView.seatWind].zh
+    : null;
+
+  // Auto-scroll mobile pond to the newest discard whenever a tile is thrown
+  useEffect(() => {
+    const el = pondScrollRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [entries.length]);
+
+  const latestSpotlightInfo: TileInspection | null =
+    lastDiscard && lastDiscardActorName
+      ? {
+          code: lastDiscard.tile.code,
+          sourceLabel: `Last discard by ${lastDiscardActorName} (${lastDiscardWindZh})`,
+        }
+      : null;
+
   return (
-    <div
-      className={`flex min-h-[86px] flex-col rounded-xl border p-1.5 transition sm:min-h-[104px] sm:p-2 ${
-        isTurn
-          ? 'border-amber-400/55 bg-emerald-950/60 shadow-[inset_0_0_18px_rgba(251,191,36,0.08)]'
-          : 'border-white/12 bg-emerald-950/40'
-      }`}
-    >
-      <div className="mb-1 flex items-center justify-between gap-1 text-[9px] font-extrabold uppercase tracking-wider text-emerald-200/80 sm:text-[10px]">
-        <span className="truncate">
-          {label}
-          {subLabel && (
-            <span className="ml-1 font-bold text-emerald-300/60">
-              {subLabel}
+    <section className="flex h-full flex-col justify-between overflow-hidden rounded-2xl border border-emerald-300/25 bg-emerald-950/60 shadow-[inset_0_2px_24px_rgba(0,0,0,0.42)] backdrop-blur-xs">
+      {/* Top Bar: Compass + Wall + Turn + Latest Discard Spotlight */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-slate-950/75 px-3 py-2">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenTileTracker}
+            className="flex items-center gap-2 text-left transition hover:opacity-90"
+            title="Open Full 34-Tile Counter"
+          >
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-base font-black text-white shadow sm:h-9 sm:w-9 sm:text-lg">
+              {tableWindMeta.zh}
             </span>
-          )}
-        </span>
-        <span className="shrink-0 tabular-nums text-emerald-300/75">
-          {discards.length}
-        </span>
+            <div className="leading-tight">
+              <div className="text-[11px] font-black sm:text-xs">
+                R{state.roundNumber} · {tableWindMeta.label}
+                {state.dealerStreak > 0 && (
+                  <span className="ml-1 rounded bg-amber-400/25 px-1 text-[9px] text-amber-200">
+                    ×{state.dealerStreak}
+                  </span>
+                )}
+              </div>
+              <div className="text-[10px] font-semibold text-emerald-200/85">
+                Wall <strong className="text-white">{state.wallRemaining}</strong>{' '}
+                ·{' '}
+                {state.timerPaused ? (
+                  <span className="text-amber-300">PAUSED</span>
+                ) : state.turnPhase === 'rob_kong_window' ? (
+                  <span className="text-amber-300">抢杠 Rob Kong!</span>
+                ) : state.turnPhase === 'claim_window' ? (
+                  <span className="text-amber-300">Claim Window</span>
+                ) : (
+                  <span className="text-amber-200">
+                    Turn:{' '}
+                    <strong>
+                      {state.seats[state.turnSeat].player?.displayName ??
+                        `Seat ${state.turnSeat + 1}`}
+                    </strong>
+                  </span>
+                )}
+                {turnRemainingSec !== null && !state.timerPaused && (
+                  <span
+                    className={`ml-1 rounded px-1 py-0.5 text-[10px] font-black tabular-nums ${
+                      turnRemainingSec <= 5
+                        ? 'bg-rose-500/30 text-rose-200'
+                        : 'bg-white/10 text-emerald-200'
+                    }`}
+                  >
+                    {turnRemainingSec}s
+                  </span>
+                )}
+              </div>
+            </div>
+          </button>
+        </div>
+
+        {/* Latest Discard Spotlight (Who threw what!) */}
+        {lastDiscard && latestSpotlightInfo ? (
+          <button
+            type="button"
+            onClick={() => onPinTile(latestSpotlightInfo)}
+            onMouseEnter={() => onInspectTile(latestSpotlightInfo)}
+            onMouseLeave={() => onInspectTile(null)}
+            className="flex items-center gap-2 rounded-xl border border-amber-400/45 bg-amber-500/12 px-2.5 py-1 text-left transition hover:bg-amber-500/20"
+            title="Latest discard — hover or tap to track copies"
+          >
+            <MahjongTile
+              code={lastDiscard.tile.code}
+              size="sm"
+              highlighted
+              showIndex={showIndex}
+            />
+            <div className="leading-tight">
+              <div className="flex items-center gap-1 text-[9px] font-black uppercase tracking-wider text-amber-300">
+                <span>Last Discard</span>
+                {lastDiscardWindZh && (
+                  <span className="rounded bg-amber-400/25 px-1 text-amber-100">
+                    {lastDiscardWindZh}
+                  </span>
+                )}
+              </div>
+              <div className="text-xs font-extrabold text-white">
+                {formatVirtualTileLabel(lastDiscard.tile.code)}{' '}
+                <span className="text-[10px] font-bold text-amber-200/90">
+                  ({formatVirtualTileShortIndex(lastDiscard.tile.code)})
+                </span>
+              </div>
+              <div className="max-w-[8.5rem] truncate text-[10px] font-semibold text-slate-200">
+                by {lastDiscardActorName}
+              </div>
+            </div>
+          </button>
+        ) : (
+          <span className="rounded-lg bg-white/5 px-2.5 py-1 text-[10px] font-semibold text-emerald-200/60">
+            Waiting for first discard...
+          </span>
+        )}
       </div>
-      {discards.length === 0 ? (
-        <div className="flex flex-1 items-center justify-center text-[10px] font-semibold text-emerald-200/35">
-          No discards yet
+
+      {/* Unified Central Felt Discard Pool */}
+      <div className="flex flex-1 flex-col px-2.5 py-2 sm:px-3 sm:py-2.5">
+        <div className="mb-1.5 flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-emerald-200/75">
+          <span>Center Discard Pond</span>
+          <span className="tabular-nums text-emerald-300/80">
+            {entries.length} tile{entries.length === 1 ? '' : 's'} discarded
+          </span>
         </div>
-      ) : (
-        <div className="flex flex-wrap content-start gap-1">
-          {discards.map((t, idx) => {
-            const isLatest =
-              lastDiscardSeat === seatIndex && lastDiscardIndex === idx;
-            const isMatched =
-              !isLatest &&
-              activeRadarCode !== null &&
-              t.code === activeRadarCode;
-            return (
-              <MahjongTile
-                key={t.uid}
-                code={t.code}
-                size="discard"
-                showIndex={showIndex}
-                isLatestDiscard={isLatest}
-                matched={isMatched}
-                onMouseEnter={() => onHoverTile(t.code)}
-                onMouseLeave={() => onHoverTile(null)}
-                onClick={() => onPinTile(t.code)}
-              />
-            );
-          })}
+
+        <div
+          ref={pondScrollRef}
+          className="max-h-[210px] min-h-[96px] flex-1 overflow-y-auto pt-1.5 md:max-h-none md:min-h-[150px] md:overflow-visible"
+        >
+          {entries.length === 0 ? (
+            <div className="flex h-full min-h-[88px] items-center justify-center rounded-xl border border-dashed border-white/10 bg-black/15 text-xs font-semibold text-emerald-200/45">
+              Discarded tiles from all 4 players appear here
+            </div>
+          ) : (
+            <div className="flex flex-wrap content-start gap-1 sm:gap-1.5">
+              {entries.map((entry) => {
+                const isLatest =
+                  lastDiscard !== null &&
+                  entry.tile.uid === lastDiscard.tile.uid;
+                const seatView = state.seats[entry.seat];
+                const throwerName =
+                  seatView?.player?.displayName ?? `Seat ${entry.seat + 1}`;
+                const throwerWindZh = seatView
+                  ? WIND_BY_ID[seatView.seatWind].zh
+                  : '';
+                const info: TileInspection = {
+                  code: entry.tile.code,
+                  sourceLabel: `Discarded by ${throwerName} (${throwerWindZh})`,
+                };
+                const isMatched =
+                  activeRadarCode !== null &&
+                  entry.tile.code === activeRadarCode;
+
+                return (
+                  <MahjongTile
+                    key={entry.tile.uid}
+                    code={entry.tile.code}
+                    size="discard"
+                    showIndex={showIndex}
+                    isLatestDiscard={isLatest}
+                    matched={isMatched}
+                    cornerTag={isLatest ? throwerWindZh : null}
+                    title={`${formatVirtualTileLabel(
+                      entry.tile.code
+                    )} (${formatVirtualTileShortIndex(
+                      entry.tile.code
+                    )}) — ${info.sourceLabel}`}
+                    onMouseEnter={() => onInspectTile(info)}
+                    onMouseLeave={() => onInspectTile(null)}
+                    onClick={() => onPinTile(info)}
+                  />
+                );
+              })}
+            </div>
+          )}
         </div>
-      )}
-    </div>
+      </div>
+
+      {/* Fixed Bottom Strategy Tile Tracker Bar (zero layout jump) */}
+      <div className="min-h-[42px] border-t border-white/10 bg-slate-950/78 px-3 py-1.5">
+        {activeInspection && activeBreakdown ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-black text-sky-200">
+                <span className="rounded bg-sky-500/25 px-1.5 py-0.5 text-[11px] text-sky-100">
+                  {formatVirtualTileLabel(activeInspection.code)}{' '}
+                  {formatVirtualTileShortIndex(activeInspection.code)}
+                </span>
+              </span>
+
+              {activeInspection.sourceLabel && (
+                <span className="max-w-[12rem] truncate text-[11px] font-semibold text-slate-300">
+                  {activeInspection.sourceLabel}
+                </span>
+              )}
+
+              <div className="flex flex-wrap items-center gap-1 text-[10px] font-extrabold sm:text-[11px]">
+                <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-slate-200">
+                  {activeBreakdown.discarded} discarded
+                </span>
+                <span className="rounded-md bg-emerald-500/20 px-1.5 py-0.5 text-emerald-200">
+                  {activeBreakdown.melded} melded
+                </span>
+                {activeBreakdown.inHand > 0 && (
+                  <span className="rounded-md bg-indigo-500/25 px-1.5 py-0.5 text-indigo-200">
+                    {activeBreakdown.inHand} in hand
+                  </span>
+                )}
+                <span
+                  className={`rounded-md px-1.5 py-0.5 font-black ${
+                    activeBreakdown.leftUnknown === 0
+                      ? 'bg-slate-700/80 text-slate-300'
+                      : activeBreakdown.leftUnknown === 1
+                      ? 'bg-rose-500/25 text-rose-200'
+                      : activeBreakdown.leftUnknown === 2
+                      ? 'bg-amber-500/25 text-amber-200'
+                      : 'bg-emerald-500/25 text-emerald-200'
+                  }`}
+                >
+                  {activeBreakdown.leftUnknown} left (wall / others)
+                </span>
+              </div>
+            </div>
+
+            {isPinned && (
+              <button
+                type="button"
+                onClick={onClearPin}
+                aria-label="Clear tracked tile"
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-white/10 text-slate-200 hover:bg-white/20"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="flex min-h-[26px] items-center justify-between gap-2 text-[11px] font-medium text-emerald-200/65">
+            <span>
+              Hover or tap any discard or exposed Chow / Pong / Kong to see how
+              many copies remain.
+            </span>
+            <button
+              type="button"
+              onClick={onOpenTileTracker}
+              className="shrink-0 rounded-md border border-white/15 bg-white/8 px-2 py-0.5 text-[10px] font-extrabold text-emerald-200 hover:bg-white/15"
+            >
+              All 34 Tiles
+            </button>
+          </div>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -483,10 +783,10 @@ export function VirtualTableBoard({
   );
   const [unreadChatCount, setUnreadChatCount] = useState(0);
   const [chatToast, setChatToast] = useState<VirtualChatMessage | null>(null);
-  const [hoveredTileCode, setHoveredTileCode] =
-    useState<VirtualTileCode | null>(null);
-  const [pinnedRadarCode, setPinnedRadarCode] =
-    useState<VirtualTileCode | null>(null);
+  const [hoveredInspection, setHoveredInspection] =
+    useState<TileInspection | null>(null);
+  const [pinnedInspection, setPinnedInspection] =
+    useState<TileInspection | null>(null);
   const [activeCallout, setActiveCallout] =
     useState<VirtualTableActionEvent | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -517,7 +817,6 @@ export function VirtualTableBoard({
     state.turnPhase === 'awaiting_action' &&
     state.turnSeat === state.viewerSeat;
 
-  // Persist showIndex preference
   function toggleShowIndex() {
     setShowIndex((prev) => {
       const next = !prev;
@@ -542,7 +841,7 @@ export function VirtualTableBoard({
     return () => window.clearInterval(id);
   }, [state.phaseDeadlineAt, state.timerPaused]);
 
-  // Trigger dramatic callout stamp whenever lastActionEvent changes to a call/win/flower
+  // Dramatic callout stamps on Pong / Chow / Kong / Hu / Flower
   useEffect(() => {
     const evt = state.lastActionEvent ?? null;
     if (!evt || evt.id === lastCalloutIdRef.current) return;
@@ -556,7 +855,7 @@ export function VirtualTableBoard({
     return () => window.clearTimeout(id);
   }, [state.lastActionEvent]);
 
-  // Track unread chat messages and show brief preview bubble when chat is collapsed
+  // Unread chat messages + brief preview pill when chat is collapsed
   useEffect(() => {
     if (chatOpen) {
       setUnreadChatCount(0);
@@ -581,12 +880,12 @@ export function VirtualTableBoard({
     }
   }, [chatMessages, chatOpen, currentUid]);
 
-  // Keyboard shortcuts on desktop: Enter confirms selected discard, Escape clears selection/overlays
+  // Keyboard shortcuts on desktop: Enter confirms selected discard, Escape clears overlays
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setSelectedTileUid(null);
-        setPinnedRadarCode(null);
+        setPinnedInspection(null);
         setShowTileTracker(false);
         setShowEmotePicker(false);
         if (!isWideLandscapeViewport()) {
@@ -617,7 +916,41 @@ export function VirtualTableBoard({
       ? Math.max(0, Math.ceil((state.phaseDeadlineAt - nowMs) / 1000))
       : null;
 
-  // Displayed bottom hand (separating newly drawn tile on the right!)
+  // Unified chronological central discard pool (with safe fallback for older snapshots)
+  const centralDiscards = useMemo<VirtualDiscardPoolEntry[]>(() => {
+    const totalSeatDiscards = state.seats.reduce(
+      (sum, s) => sum + s.discards.length,
+      0
+    );
+    if (state.discardPool && (state.discardPool.length > 0 || totalSeatDiscards === 0)) {
+      return state.discardPool;
+    }
+    const merged: VirtualDiscardPoolEntry[] = [];
+    const maxLen = Math.max(...state.seats.map((s) => s.discards.length), 0);
+    let seq = 1;
+    for (let i = 0; i < maxLen; i++) {
+      for (let seatOffset = 0; seatOffset < 4; seatOffset++) {
+        const seatIdx = ((state.dealerSeat + seatOffset) %
+          4) as MahjongSeatIndex;
+        const t = state.seats[seatIdx].discards[i];
+        if (t) {
+          merged.push({ tile: t, seat: seatIdx, seq: seq++ });
+        }
+      }
+    }
+    if (state.lastDiscard) {
+      const idx = merged.findIndex(
+        (e) => e.tile.uid === state.lastDiscard!.tile.uid
+      );
+      if (idx !== -1 && idx !== merged.length - 1) {
+        const [latest] = merged.splice(idx, 1);
+        merged.push(latest);
+      }
+    }
+    return merged;
+  }, [state.discardPool, state.seats, state.dealerSeat, state.lastDiscard]);
+
+  // Displayed bottom hand (separating newly drawn tile on the right)
   const displayedBottomHand = useMemo(() => {
     const raw = bottomSeat.hand;
     if (!raw) return null;
@@ -642,47 +975,67 @@ export function VirtualTableBoard({
     return drawn ? [...orderedRest, drawn] : orderedRest;
   }, [bottomSeat.hand, bottomSeat.drawnTileUid, autoSort, customOrderUids]);
 
-  // Honest visible tile counter (discards + exposed melds + your own hand)
-  const seenTileCounts = useMemo(() => {
-    const counts = new Map<VirtualTileCode, number>();
-    const bump = (code: VirtualTileCode) => {
-      counts.set(code, (counts.get(code) ?? 0) + 1);
+  // Honest visible tile breakdown (discarded vs exposed melds vs your own hand)
+  const tileBreakdowns = useMemo(() => {
+    const discardedMap = new Map<VirtualTileCode, number>();
+    const meldedMap = new Map<VirtualTileCode, number>();
+    const inHandMap = new Map<VirtualTileCode, number>();
+    const seenTotalMap = new Map<VirtualTileCode, number>();
+
+    const bump = (map: Map<VirtualTileCode, number>, code: VirtualTileCode) => {
+      map.set(code, (map.get(code) ?? 0) + 1);
+      seenTotalMap.set(code, (seenTotalMap.get(code) ?? 0) + 1);
     };
 
+    for (const entry of centralDiscards) {
+      bump(discardedMap, entry.tile.code);
+    }
     for (const s of state.seats) {
-      for (const d of s.discards) bump(d.code);
       for (const m of s.melds) {
+        // Never leak opponent concealed kong identities unless hands are revealed
         if (m.concealed && !s.hand) continue;
-        for (const t of m.tiles) bump(t.code);
+        for (const t of m.tiles) bump(meldedMap, t.code);
       }
     }
     if (bottomSeat.hand) {
-      for (const t of bottomSeat.hand) bump(t.code);
+      for (const t of bottomSeat.hand) bump(inHandMap, t.code);
     }
-    return counts;
-  }, [state.seats, bottomSeat.hand]);
+
+    return {
+      seenTotalMap,
+      getBreakdown(code: VirtualTileCode): TileBreakdown | null {
+        if (!isStandardTileCode(code)) return null;
+        const discarded = discardedMap.get(code) ?? 0;
+        const melded = meldedMap.get(code) ?? 0;
+        const inHand = inHandMap.get(code) ?? 0;
+        const seenTotal = discarded + melded + inHand;
+        return {
+          discarded,
+          melded,
+          inHand,
+          seenTotal,
+          leftUnknown: Math.max(0, 4 - seenTotal),
+        };
+      },
+    };
+  }, [centralDiscards, state.seats, bottomSeat.hand]);
 
   const selectedHandTile = useMemo(() => {
     if (selectedTileUid === null || !bottomSeat.hand) return null;
     return bottomSeat.hand.find((t) => t.uid === selectedTileUid) ?? null;
   }, [selectedTileUid, bottomSeat.hand]);
 
-  // Active tile code for Matching-Tile Radar (hover > selected hand tile > pinned discard/tracker)
-  const activeRadarCode: VirtualTileCode | null =
-    hoveredTileCode ?? selectedHandTile?.code ?? pinnedRadarCode;
+  const activeInspection: TileInspection | null =
+    hoveredInspection ??
+    (selectedHandTile
+      ? { code: selectedHandTile.code, sourceLabel: 'Selected in your hand' }
+      : null) ??
+    pinnedInspection;
 
-  const activeRadarStats = useMemo(() => {
-    if (!activeRadarCode || !isStandardTileCode(activeRadarCode)) return null;
-    const seen = seenTileCounts.get(activeRadarCode) ?? 0;
-    const left = Math.max(0, 4 - seen);
-    return {
-      code: activeRadarCode,
-      short: formatVirtualTileShortIndex(activeRadarCode),
-      zh: formatVirtualTileLabel(activeRadarCode),
-      seen,
-      left,
-    };
-  }, [activeRadarCode, seenTileCounts]);
+  const activeRadarCode: VirtualTileCode | null = activeInspection?.code ?? null;
+  const activeBreakdown = activeRadarCode
+    ? tileBreakdowns.getBreakdown(activeRadarCode)
+    : null;
 
   // Tenpai / Waiting tiles when bottom player has 13 - 3*melds tiles
   const waitingTiles = useMemo(() => {
@@ -707,7 +1060,7 @@ export function VirtualTableBoard({
     state.status,
   ]);
 
-  // Post-Discard Tenpai Preview when selecting a tile on your 14-tile turn!
+  // Post-Discard Tenpai Preview when selecting a tile on your 14-tile turn
   const postDiscardWaitingTiles = useMemo(() => {
     if (
       !isMyTurnToDiscard ||
@@ -740,9 +1093,19 @@ export function VirtualTableBoard({
     state.status,
   ]);
 
+  function handlePinInspection(info: TileInspection) {
+    setPinnedInspection((prev) =>
+      prev &&
+      prev.code === info.code &&
+      prev.sourceLabel === info.sourceLabel
+        ? null
+        : info
+    );
+  }
+
   function handleTileTap(tile: VirtualTile) {
     if (!isMyTurnToDiscard) {
-      handlePinRadarTile(tile.code);
+      handlePinInspection({ code: tile.code, sourceLabel: 'In your hand' });
       return;
     }
     if (selectedTileUid === tile.uid) {
@@ -753,10 +1116,6 @@ export function VirtualTableBoard({
     }
   }
 
-  function handlePinRadarTile(code: VirtualTileCode) {
-    setPinnedRadarCode((prev) => (prev === code ? null : code));
-  }
-
   function handleSortClick() {
     setAutoSort(true);
     if (bottomSeat.hand) {
@@ -765,14 +1124,6 @@ export function VirtualTableBoard({
   }
 
   const unit = getScoreUnitLabel(state.config.variant);
-  const tableWindMeta = WIND_BY_ID[state.tableWind];
-  const lastDiscardSeat = state.lastDiscard?.seat ?? null;
-  const lastDiscardIndex = state.lastDiscard?.discardIndex ?? null;
-  const lastDiscardActorName =
-    lastDiscardSeat !== null
-      ? state.seats[lastDiscardSeat].player?.displayName ??
-        `Seat ${lastDiscardSeat + 1}`
-      : null;
 
   const claimTile =
     state.turnPhase === 'rob_kong_window'
@@ -792,18 +1143,24 @@ export function VirtualTableBoard({
     state.lastInstantNotice &&
     nowMs - state.lastInstantNotice.createdAt < 4500;
 
-  const opponentsHavePublicCards = [leftSeat, topSeat, rightSeat].some(
-    (s) => s.melds.length > 0 || s.bonuses.length > 0 || Boolean(s.hand)
-  );
-
   const botSpeedLabel =
     botSpeed === 'fast' ? '2×' : botSpeed === 'slow' ? 'Slow' : '1×';
 
   const activeTenpaiList =
     postDiscardWaitingTiles.length > 0 ? postDiscardWaitingTiles : waitingTiles;
   const isPostDiscardPreview = postDiscardWaitingTiles.length > 0;
-
   const calloutMeta = activeCallout ? CALLOUT_META[activeCallout.kind] : null;
+
+  const mobileOpponents = [
+    { seat: leftSeat, idx: leftSeatIdx, tag: '← Left' },
+    { seat: topSeat, idx: topSeatIdx, tag: '↑ Across' },
+    { seat: rightSeat, idx: rightSeatIdx, tag: '→ Right' },
+  ] as const;
+
+  const anyMobileOpponentExpanded = mobileOpponents.some(
+    ({ seat }) =>
+      seat.melds.length > 0 || seat.bonuses.length > 0 || Boolean(seat.hand)
+  );
 
   return (
     <div className="flex min-h-dvh flex-col justify-between bg-[radial-gradient(ellipse_at_center,_#166534_0%,_#064e3b_55%,_#022c22_100%)] text-white">
@@ -854,7 +1211,6 @@ export function VirtualTableBoard({
         </div>
 
         <div className="flex items-center gap-1 sm:gap-1.5">
-          {/* Practice Bot Speed & Peek Controls */}
           {practiceMode && onCycleBotSpeed && (
             <button
               type="button"
@@ -891,7 +1247,6 @@ export function VirtualTableBoard({
             </button>
           )}
 
-          {/* Online Spectator Indicator / Host Toggle */}
           {!practiceMode &&
             (isHost ? (
               <button
@@ -934,7 +1289,6 @@ export function VirtualTableBoard({
               </span>
             ))}
 
-          {/* Live Tile Counter Button */}
           <button
             type="button"
             onClick={() => setShowTileTracker(true)}
@@ -945,7 +1299,6 @@ export function VirtualTableBoard({
             <span className="hidden sm:inline">Tiles</span>
           </button>
 
-          {/* Toggle English Tile Indices (now works on ALL tiles including discards!) */}
           <button
             type="button"
             onClick={toggleShowIndex}
@@ -1087,7 +1440,7 @@ export function VirtualTableBoard({
         </div>
       )}
 
-      {/* Floating Instant Bonus Payout & Emote Toasts */}
+      {/* Floating Instant Bonus Payout, Emote & Chat Preview Toasts */}
       <div className="pointer-events-none fixed left-1/2 top-14 z-30 flex -translate-x-1/2 flex-col items-center gap-1.5">
         {showInstantToast && state.lastInstantNotice && (
           <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/50 bg-slate-950/92 px-4 py-1.5 text-xs font-black text-amber-200 shadow-2xl backdrop-blur-md">
@@ -1127,339 +1480,77 @@ export function VirtualTableBoard({
       </div>
 
       {/* Main Felt Table + Optional Docked Side Chat (Wide Desktop/Laptop) */}
-      <div className="relative flex flex-1 min-h-0">
-      <main className="relative mx-auto flex min-w-0 w-full max-w-7xl flex-1 flex-col justify-between gap-2 px-2 py-2 sm:gap-2.5 sm:px-3.5 sm:py-2.5">
-        {/* ================================================================
-            MOBILE LAYOUT (< md): Compact 3-Opponent Strip + Spotlight + 2x2 Ponds
-           ================================================================ */}
-        <div className="flex flex-col gap-2 md:hidden">
-          <div className="grid grid-cols-3 gap-1.5">
-            <OpponentSeatPanel
-              seat={leftSeat}
-              directionTag="← Left"
-              isTurn={state.turnSeat === leftSeatIdx}
-              isSpectatorInteractive={isSpectator}
-              showIndex={showIndex}
-              activeRadarCode={activeRadarCode}
-              compactMobile
-              onFocusSeat={() => setFocusedSpectatorSeat(leftSeatIdx)}
-              onHoverTile={setHoveredTileCode}
-              onPinTile={handlePinRadarTile}
-            />
-            <OpponentSeatPanel
-              seat={topSeat}
-              directionTag="↑ Across"
-              isTurn={state.turnSeat === topSeatIdx}
-              isSpectatorInteractive={isSpectator}
-              showIndex={showIndex}
-              activeRadarCode={activeRadarCode}
-              compactMobile
-              onFocusSeat={() => setFocusedSpectatorSeat(topSeatIdx)}
-              onHoverTile={setHoveredTileCode}
-              onPinTile={handlePinRadarTile}
-            />
-            <OpponentSeatPanel
-              seat={rightSeat}
-              directionTag="→ Right"
-              isTurn={state.turnSeat === rightSeatIdx}
-              isSpectatorInteractive={isSpectator}
-              showIndex={showIndex}
-              activeRadarCode={activeRadarCode}
-              compactMobile
-              onFocusSeat={() => setFocusedSpectatorSeat(rightSeatIdx)}
-              onHoverTile={setHoveredTileCode}
-              onPinTile={handlePinRadarTile}
-            />
-          </div>
-
-          {/* Mobile Opponent Exposed Melds / Flowers / Peeked Hands Strip */}
-          {opponentsHavePublicCards && (
-            <div className="flex flex-col gap-1.5 rounded-xl border border-white/10 bg-slate-950/55 p-2">
-              {(
-                [
-                  { seat: leftSeat, tag: '←' },
-                  { seat: topSeat, tag: '↑' },
-                  { seat: rightSeat, tag: '→' },
-                ] as const
-              )
-                .filter(
-                  ({ seat }) =>
-                    seat.melds.length > 0 ||
-                    seat.bonuses.length > 0 ||
-                    Boolean(seat.hand)
-                )
-                .map(({ seat, tag }) => (
-                  <div
-                    key={seat.seatIndex}
-                    className="flex flex-wrap items-center gap-1"
-                  >
-                    <span className="mr-0.5 text-[10px] font-black text-emerald-300">
-                      {tag} {WIND_BY_ID[seat.seatWind].zh}
-                    </span>
-                    {seat.melds.map((m, idx) => (
-                      <div
-                        key={idx}
-                        className="flex items-center gap-0.5 rounded bg-black/35 p-0.5"
-                      >
-                        {m.tiles.map((t, ti) => {
-                          const hidden =
-                            m.concealed && !seat.hand && (ti === 0 || ti === 3);
-                          return (
-                            <MahjongTile
-                              key={t.uid}
-                              code={t.code}
-                              size="xs"
-                              faceDown={hidden}
-                              showIndex={showIndex}
-                              matched={
-                                !hidden &&
-                                activeRadarCode !== null &&
-                                t.code === activeRadarCode
-                              }
-                              onClick={
-                                hidden
-                                  ? undefined
-                                  : () => handlePinRadarTile(t.code)
-                              }
-                            />
-                          );
-                        })}
-                      </div>
-                    ))}
-                    {seat.bonuses.length > 0 && (
-                      <div className="flex items-center gap-0.5 rounded bg-rose-950/45 p-0.5">
-                        {seat.bonuses.map((b) => (
-                          <MahjongTile
-                            key={b.uid}
-                            code={b.code}
-                            size="xs"
-                            showIndex={showIndex}
-                          />
-                        ))}
-                      </div>
-                    )}
-                    {seat.hand && (
-                      <div className="flex flex-wrap items-center gap-0.5">
-                        {sortVirtualTiles(seat.hand).map((t) => (
-                          <MahjongTile
-                            key={t.uid}
-                            code={t.code}
-                            size="xs"
-                            showIndex={showIndex}
-                            matched={
-                              activeRadarCode !== null &&
-                              t.code === activeRadarCode
-                            }
-                            onClick={() => handlePinRadarTile(t.code)}
-                          />
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ))}
-            </div>
-          )}
-
-          {/* Mobile Center Compass + Large Latest-Discard Spotlight */}
-          <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/25 bg-slate-950/75 px-3 py-2 shadow-xl backdrop-blur-md">
-            <button
-              type="button"
-              onClick={() => setShowTileTracker(true)}
-              className="flex items-center gap-2 text-left"
-              title="Open live tile counter"
+      <div className="relative flex min-h-0 flex-1">
+        <main className="relative mx-auto flex w-full min-w-0 max-w-7xl flex-1 flex-col justify-between gap-2 px-2 py-2 sm:gap-2.5 sm:px-3.5 sm:py-2.5">
+          {/* ================================================================
+              MOBILE LAYOUT (< md): Opponents w/ Always-Visible Melds + Central Pond
+             ================================================================ */}
+          <div className="flex flex-1 flex-col gap-2 md:hidden">
+            <div
+              className={
+                anyMobileOpponentExpanded
+                  ? 'flex flex-col gap-1.5'
+                  : 'grid grid-cols-3 gap-1.5'
+              }
             >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-base font-black text-white shadow">
-                {tableWindMeta.zh}
-              </span>
-              <div className="leading-tight">
-                <div className="text-[11px] font-black">
-                  R{state.roundNumber} · {tableWindMeta.label}
-                  {state.dealerStreak > 0 && (
-                    <span className="ml-1 rounded bg-amber-400/25 px-1 text-[9px] text-amber-200">
-                      ×{state.dealerStreak}
-                    </span>
-                  )}
-                </div>
-                <div className="text-[10px] font-semibold text-emerald-200/85">
-                  Wall <strong className="text-white">{state.wallRemaining}</strong>{' '}
-                  ·{' '}
-                  {state.timerPaused ? (
-                    <span className="text-amber-300">PAUSED</span>
-                  ) : state.turnPhase === 'rob_kong_window' ? (
-                    <span className="text-amber-300">Rob Kong!</span>
-                  ) : state.turnPhase === 'claim_window' ? (
-                    <span className="text-amber-300">Claim</span>
-                  ) : (
-                    <span className="text-amber-200">
-                      {state.seats[state.turnSeat].player?.displayName ??
-                        `S${state.turnSeat + 1}`}
-                    </span>
-                  )}
-                  {turnRemainingSec !== null && !state.timerPaused && (
-                    <span
-                      className={`ml-1 font-black tabular-nums ${
-                        turnRemainingSec <= 5 ? 'text-rose-300' : 'text-emerald-300'
-                      }`}
-                    >
-                      ({turnRemainingSec}s)
-                    </span>
-                  )}
-                </div>
-              </div>
-            </button>
-
-            {/* Mobile Latest Discard Spotlight */}
-            {state.lastDiscard && (
-              <button
-                type="button"
-                onClick={() => handlePinRadarTile(state.lastDiscard!.tile.code)}
-                className="flex shrink-0 items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-500/10 px-2 py-1 text-left"
-                title="Tap to highlight matching tiles"
-              >
-                <div className="text-right leading-tight">
-                  <div className="text-[9px] font-black uppercase text-amber-300">
-                    Last
-                  </div>
-                  <div className="max-w-[4.5rem] truncate text-[10px] font-bold text-slate-200">
-                    {lastDiscardActorName}
-                  </div>
-                </div>
-                <MahjongTile
-                  code={state.lastDiscard.tile.code}
-                  size="sm"
-                  highlighted
+              {mobileOpponents.map(({ seat, idx, tag }) => (
+                <OpponentSeatPanel
+                  key={idx}
+                  seat={seat}
+                  directionTag={tag}
+                  isTurn={state.turnSeat === idx}
+                  isSpectatorInteractive={isSpectator}
                   showIndex={showIndex}
+                  activeRadarCode={activeRadarCode}
+                  layout="mobile"
+                  onFocusSeat={() => setFocusedSpectatorSeat(idx)}
+                  onInspectTile={setHoveredInspection}
+                  onPinTile={handlePinInspection}
                 />
-              </button>
-            )}
-          </div>
-
-          {/* Mobile Matching-Tile Radar Banner */}
-          {activeRadarStats && (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-sky-400/45 bg-sky-950/75 px-3 py-1.5 text-xs shadow-md">
-              <div className="flex items-center gap-2">
-                <MahjongTile
-                  code={activeRadarStats.code}
-                  size="xs"
-                  showIndex={showIndex}
-                />
-                <span className="font-black text-sky-100">
-                  {activeRadarStats.zh} ({activeRadarStats.short})
-                </span>
-                <span className="text-[11px] font-bold text-sky-200/85">
-                  {activeRadarStats.seen} seen ·{' '}
-                  <strong
-                    className={
-                      activeRadarStats.left === 0
-                        ? 'text-slate-400'
-                        : activeRadarStats.left === 1
-                        ? 'text-rose-300'
-                        : 'text-emerald-300'
-                    }
-                  >
-                    {activeRadarStats.left} left
-                  </strong>
-                </span>
-              </div>
-              {pinnedRadarCode && (
-                <button
-                  type="button"
-                  onClick={() => setPinnedRadarCode(null)}
-                  className="rounded-lg bg-white/10 p-1 text-slate-200 hover:bg-white/20"
-                  aria-label="Clear tile highlight"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
+              ))}
             </div>
-          )}
 
-          {/* Mobile 4-Pond Discards with Directional Badges */}
-          <div className="grid grid-cols-2 gap-1.5">
-            <DiscardPond
-              label={`← ${WIND_BY_ID[leftSeat.seatWind].zh} ${
-                leftSeat.player?.displayName ?? 'Left'
-              }`}
-              discards={leftSeat.discards}
-              seatIndex={leftSeatIdx}
-              lastDiscardSeat={lastDiscardSeat}
-              lastDiscardIndex={lastDiscardIndex}
-              showIndex={showIndex}
-              isTurn={state.turnSeat === leftSeatIdx}
-              activeRadarCode={activeRadarCode}
-              onHoverTile={setHoveredTileCode}
-              onPinTile={handlePinRadarTile}
-            />
-            <DiscardPond
-              label={`↑ ${WIND_BY_ID[topSeat.seatWind].zh} ${
-                topSeat.player?.displayName ?? 'Across'
-              }`}
-              discards={topSeat.discards}
-              seatIndex={topSeatIdx}
-              lastDiscardSeat={lastDiscardSeat}
-              lastDiscardIndex={lastDiscardIndex}
-              showIndex={showIndex}
-              isTurn={state.turnSeat === topSeatIdx}
-              activeRadarCode={activeRadarCode}
-              onHoverTile={setHoveredTileCode}
-              onPinTile={handlePinRadarTile}
-            />
-            <DiscardPond
-              label={`↓ ${WIND_BY_ID[bottomSeat.seatWind].zh} ${
-                isSpectator
-                  ? bottomSeat.player?.displayName ?? 'Focus'
-                  : 'You'
-              }`}
-              discards={bottomSeat.discards}
-              seatIndex={bottomSeatIdx}
-              lastDiscardSeat={lastDiscardSeat}
-              lastDiscardIndex={lastDiscardIndex}
-              showIndex={showIndex}
-              isTurn={state.turnSeat === bottomSeatIdx}
-              activeRadarCode={activeRadarCode}
-              onHoverTile={setHoveredTileCode}
-              onPinTile={handlePinRadarTile}
-            />
-            <DiscardPond
-              label={`→ ${WIND_BY_ID[rightSeat.seatWind].zh} ${
-                rightSeat.player?.displayName ?? 'Right'
-              }`}
-              discards={rightSeat.discards}
-              seatIndex={rightSeatIdx}
-              lastDiscardSeat={lastDiscardSeat}
-              lastDiscardIndex={lastDiscardIndex}
-              showIndex={showIndex}
-              isTurn={state.turnSeat === rightSeatIdx}
-              activeRadarCode={activeRadarCode}
-              onHoverTile={setHoveredTileCode}
-              onPinTile={handlePinRadarTile}
-            />
-          </div>
-        </div>
-
-        {/* ================================================================
-            TABLET / LAPTOP / DESKTOP LAYOUT (md+): True 4-Sided Compass Table
-           ================================================================ */}
-        <div className="hidden flex-1 flex-col justify-between gap-2.5 md:flex">
-          {/* Top Seat (Across) */}
-          <div className="mx-auto w-full max-w-xl">
-            <OpponentSeatPanel
-              seat={topSeat}
-              directionTag="Across · 对家"
-              isTurn={state.turnSeat === topSeatIdx}
-              isSpectatorInteractive={isSpectator}
-              showIndex={showIndex}
-              activeRadarCode={activeRadarCode}
-              onFocusSeat={() => setFocusedSpectatorSeat(topSeatIdx)}
-              onHoverTile={setHoveredTileCode}
-              onPinTile={handlePinRadarTile}
-            />
+            <div className="flex-1">
+              <CentralDiscardPond
+                state={state}
+                entries={centralDiscards}
+                turnRemainingSec={turnRemainingSec}
+                showIndex={showIndex}
+                activeRadarCode={activeRadarCode}
+                activeInspection={activeInspection}
+                activeBreakdown={activeBreakdown}
+                isPinned={Boolean(pinnedInspection && !hoveredInspection)}
+                onOpenTileTracker={() => setShowTileTracker(true)}
+                onInspectTile={setHoveredInspection}
+                onPinTile={handlePinInspection}
+                onClearPin={() => setPinnedInspection(null)}
+              />
+            </div>
           </div>
 
-          {/* 3-Column Classic Compass Table */}
-          <div className="grid flex-1 grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,1fr)] items-stretch gap-2.5 lg:gap-3">
-            {/* Left Flank: Left Seat + Left Discards */}
-            <div className="flex flex-col gap-2">
+          {/* ================================================================
+              DESKTOP / TABLET / LAPTOP LAYOUT (md+):
+              4-Sided Compass Seats w/ Dedicated Meld Trays + Unified Center Pond
+             ================================================================ */}
+          <div className="hidden flex-1 flex-col justify-between gap-2.5 md:flex">
+            {/* Top Seat (Across) */}
+            <div className="mx-auto w-full max-w-3xl">
+              <OpponentSeatPanel
+                seat={topSeat}
+                directionTag="Across · 对家"
+                isTurn={state.turnSeat === topSeatIdx}
+                isSpectatorInteractive={isSpectator}
+                showIndex={showIndex}
+                activeRadarCode={activeRadarCode}
+                layout="top"
+                onFocusSeat={() => setFocusedSpectatorSeat(topSeatIdx)}
+                onInspectTile={setHoveredInspection}
+                onPinTile={handlePinInspection}
+              />
+            </div>
+
+            {/* 3-Column Arena: Left Melds | Unified Central Discard Pond | Right Melds */}
+            <div className="grid flex-1 grid-cols-[minmax(185px,230px)_minmax(0,1fr)_minmax(185px,230px)] items-stretch gap-2.5 lg:grid-cols-[245px_minmax(0,1fr)_245px] lg:gap-3">
               <OpponentSeatPanel
                 seat={leftSeat}
                 directionTag="Left · 上家 (Feeds Chow)"
@@ -1467,216 +1558,27 @@ export function VirtualTableBoard({
                 isSpectatorInteractive={isSpectator}
                 showIndex={showIndex}
                 activeRadarCode={activeRadarCode}
+                layout="side"
                 onFocusSeat={() => setFocusedSpectatorSeat(leftSeatIdx)}
-                onHoverTile={setHoveredTileCode}
-                onPinTile={handlePinRadarTile}
+                onInspectTile={setHoveredInspection}
+                onPinTile={handlePinInspection}
               />
-              <div className="flex-1">
-                <DiscardPond
-                  label={`← ${WIND_BY_ID[leftSeat.seatWind].zh} ${
-                    leftSeat.player?.displayName ?? 'Left'
-                  }`}
-                  subLabel="Discards"
-                  discards={leftSeat.discards}
-                  seatIndex={leftSeatIdx}
-                  lastDiscardSeat={lastDiscardSeat}
-                  lastDiscardIndex={lastDiscardIndex}
-                  showIndex={showIndex}
-                  isTurn={state.turnSeat === leftSeatIdx}
-                  activeRadarCode={activeRadarCode}
-                  onHoverTile={setHoveredTileCode}
-                  onPinTile={handlePinRadarTile}
-                />
-              </div>
-            </div>
 
-            {/* Center Column: Across Discards -> Compass + Spotlight -> Your Discards */}
-            <div className="flex flex-col justify-between gap-2">
-              <DiscardPond
-                label={`↑ ${WIND_BY_ID[topSeat.seatWind].zh} ${
-                  topSeat.player?.displayName ?? 'Across'
-                }`}
-                subLabel="Discards"
-                discards={topSeat.discards}
-                seatIndex={topSeatIdx}
-                lastDiscardSeat={lastDiscardSeat}
-                lastDiscardIndex={lastDiscardIndex}
+              <CentralDiscardPond
+                state={state}
+                entries={centralDiscards}
+                turnRemainingSec={turnRemainingSec}
                 showIndex={showIndex}
-                isTurn={state.turnSeat === topSeatIdx}
                 activeRadarCode={activeRadarCode}
-                onHoverTile={setHoveredTileCode}
-                onPinTile={handlePinRadarTile}
+                activeInspection={activeInspection}
+                activeBreakdown={activeBreakdown}
+                isPinned={Boolean(pinnedInspection && !hoveredInspection)}
+                onOpenTileTracker={() => setShowTileTracker(true)}
+                onInspectTile={setHoveredInspection}
+                onPinTile={handlePinInspection}
+                onClearPin={() => setPinnedInspection(null)}
               />
 
-              {/* Center Compass Hub + Latest Discard Spotlight + Radar */}
-              <div className="flex flex-col gap-1.5 rounded-2xl border border-emerald-400/30 bg-slate-950/78 px-3.5 py-2.5 shadow-xl backdrop-blur-md">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowTileTracker(true)}
-                    className="flex items-center gap-2 text-left transition hover:opacity-90"
-                    title="Click to open Live Tile Counter"
-                  >
-                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-600 text-lg font-black text-white shadow">
-                      {tableWindMeta.zh}
-                    </span>
-                    <div className="leading-tight">
-                      <div className="text-xs font-black">
-                        R{state.roundNumber} · {tableWindMeta.label} Wind
-                        {state.dealerStreak > 0 && (
-                          <span className="ml-1 rounded bg-amber-400/25 px-1 text-[10px] text-amber-200">
-                            ×{state.dealerStreak}
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[11px] font-semibold text-emerald-200/85">
-                        Wall:{' '}
-                        <strong className="text-white">
-                          {state.wallRemaining}
-                        </strong>{' '}
-                        left
-                      </div>
-                    </div>
-                  </button>
-
-                  <div className="flex items-center gap-2">
-                    <div className="text-right text-xs font-bold text-slate-200">
-                      {state.turnPhase === 'rob_kong_window' ? (
-                        <span className="text-amber-300">
-                          抢杠 Robbing Kong!
-                        </span>
-                      ) : state.turnPhase === 'claim_window' ? (
-                        <span className="text-amber-300">Claim Window</span>
-                      ) : (
-                        <span>
-                          Turn:{' '}
-                          <strong className="text-amber-300">
-                            {state.seats[state.turnSeat].player?.displayName ??
-                              `Seat ${state.turnSeat + 1}`}
-                          </strong>
-                        </span>
-                      )}
-                    </div>
-
-                    {state.timerPaused ? (
-                      <span className="rounded-md bg-amber-500/25 px-2 py-0.5 text-[10px] font-black text-amber-200">
-                        PAUSED
-                      </span>
-                    ) : (
-                      turnRemainingSec !== null && (
-                        <span
-                          className={`rounded-md px-2 py-0.5 text-xs font-black tabular-nums ${
-                            turnRemainingSec <= 5
-                              ? 'bg-rose-500/30 text-rose-200'
-                              : 'bg-white/10 text-emerald-200'
-                          }`}
-                        >
-                          {turnRemainingSec}s
-                        </span>
-                      )
-                    )}
-                  </div>
-                </div>
-
-                {/* Large Latest Discard Spotlight + Matching-Tile Radar */}
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2">
-                  {state.lastDiscard ? (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handlePinRadarTile(state.lastDiscard!.tile.code)
-                      }
-                      onMouseEnter={() =>
-                        setHoveredTileCode(state.lastDiscard!.tile.code)
-                      }
-                      onMouseLeave={() => setHoveredTileCode(null)}
-                      className="flex items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/10 px-2.5 py-1 text-left transition hover:bg-amber-500/20"
-                      title="Latest discard — click or hover to highlight matching tiles"
-                    >
-                      <MahjongTile
-                        code={state.lastDiscard.tile.code}
-                        size="sm"
-                        highlighted
-                        showIndex={showIndex}
-                      />
-                      <div className="leading-tight">
-                        <div className="text-[9px] font-black uppercase tracking-wider text-amber-300">
-                          Latest Discard
-                        </div>
-                        <div className="text-xs font-extrabold text-white">
-                          {formatVirtualTileLabel(state.lastDiscard.tile.code)}{' '}
-                          <span className="text-[11px] font-bold text-amber-200/90">
-                            ({formatVirtualTileShortIndex(
-                              state.lastDiscard.tile.code
-                            )}
-                            )
-                          </span>
-                        </div>
-                        <div className="max-w-[9rem] truncate text-[10px] font-semibold text-slate-300">
-                          by {lastDiscardActorName}
-                        </div>
-                      </div>
-                    </button>
-                  ) : (
-                    <span className="text-[11px] font-semibold text-emerald-200/60">
-                      Waiting for first discard...
-                    </span>
-                  )}
-
-                  {activeRadarStats && (
-                    <div className="flex items-center gap-2 rounded-xl border border-sky-400/45 bg-sky-950/75 px-2.5 py-1.5 text-xs">
-                      <span className="font-black text-sky-100">
-                        {activeRadarStats.zh} ({activeRadarStats.short})
-                      </span>
-                      <span className="text-[11px] font-bold text-sky-200/85">
-                        {activeRadarStats.seen} seen ·{' '}
-                        <strong
-                          className={
-                            activeRadarStats.left === 0
-                              ? 'text-slate-400'
-                              : activeRadarStats.left === 1
-                              ? 'text-rose-300'
-                              : 'text-emerald-300'
-                          }
-                        >
-                          {activeRadarStats.left} left
-                        </strong>
-                      </span>
-                      {pinnedRadarCode && (
-                        <button
-                          type="button"
-                          onClick={() => setPinnedRadarCode(null)}
-                          className="rounded bg-white/10 p-0.5 text-slate-200 hover:bg-white/20"
-                          aria-label="Clear highlight"
-                        >
-                          <X className="h-3 w-3" />
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <DiscardPond
-                label={`↓ ${WIND_BY_ID[bottomSeat.seatWind].zh} ${
-                  isSpectator
-                    ? bottomSeat.player?.displayName ?? 'Focus'
-                    : 'Your Discards'
-                }`}
-                discards={bottomSeat.discards}
-                seatIndex={bottomSeatIdx}
-                lastDiscardSeat={lastDiscardSeat}
-                lastDiscardIndex={lastDiscardIndex}
-                showIndex={showIndex}
-                isTurn={state.turnSeat === bottomSeatIdx}
-                activeRadarCode={activeRadarCode}
-                onHoverTile={setHoveredTileCode}
-                onPinTile={handlePinRadarTile}
-              />
-            </div>
-
-            {/* Right Flank: Right Seat + Right Discards */}
-            <div className="flex flex-col gap-2">
               <OpponentSeatPanel
                 seat={rightSeat}
                 directionTag="Right · 下家"
@@ -1684,308 +1586,257 @@ export function VirtualTableBoard({
                 isSpectatorInteractive={isSpectator}
                 showIndex={showIndex}
                 activeRadarCode={activeRadarCode}
+                layout="side"
                 onFocusSeat={() => setFocusedSpectatorSeat(rightSeatIdx)}
-                onHoverTile={setHoveredTileCode}
-                onPinTile={handlePinRadarTile}
+                onInspectTile={setHoveredInspection}
+                onPinTile={handlePinInspection}
               />
-              <div className="flex-1">
-                <DiscardPond
-                  label={`→ ${WIND_BY_ID[rightSeat.seatWind].zh} ${
-                    rightSeat.player?.displayName ?? 'Right'
-                  }`}
-                  subLabel="Discards"
-                  discards={rightSeat.discards}
-                  seatIndex={rightSeatIdx}
-                  lastDiscardSeat={lastDiscardSeat}
-                  lastDiscardIndex={lastDiscardIndex}
-                  showIndex={showIndex}
-                  isTurn={state.turnSeat === rightSeatIdx}
-                  activeRadarCode={activeRadarCode}
-                  onHoverTile={setHoveredTileCode}
-                  onPinTile={handlePinRadarTile}
-                />
-              </div>
             </div>
           </div>
-        </div>
 
-        {/* Floating Call Action Bar (with Large Claimed Tile Preview!) */}
-        <VirtualActionBar
-          config={state.config}
-          turnActions={state.myTurnActions}
-          claimOptions={state.myClaimOptions}
-          submittedClaim={state.mySubmittedClaim}
-          isRobKong={state.turnPhase === 'rob_kong_window'}
-          claimTile={claimTile}
-          claimSourceName={claimSourceName}
-          showIndex={showIndex}
-          phaseDeadlineAt={state.phaseDeadlineAt}
-          timerPaused={state.timerPaused}
-          claimTimeLimitSec={state.claimTimeLimitSec}
-          onSelfDrawHu={onSelfDrawHu}
-          onConcealedKong={onConcealedKong}
-          onAddedKong={onAddedKong}
-          onClaim={onClaim}
-        />
+          {/* Floating Call Action Bar (with Large Claimed Tile Preview) */}
+          <VirtualActionBar
+            config={state.config}
+            turnActions={state.myTurnActions}
+            claimOptions={state.myClaimOptions}
+            submittedClaim={state.mySubmittedClaim}
+            isRobKong={state.turnPhase === 'rob_kong_window'}
+            claimTile={claimTile}
+            claimSourceName={claimSourceName}
+            showIndex={showIndex}
+            phaseDeadlineAt={state.phaseDeadlineAt}
+            timerPaused={state.timerPaused}
+            claimTimeLimitSec={state.claimTimeLimitSec}
+            onSelfDrawHu={onSelfDrawHu}
+            onConcealedKong={onConcealedKong}
+            onAddedKong={onAddedKong}
+            onClaim={onClaim}
+          />
 
-        {/* Bottom Player Dock (Hand, Melds, Flowers, Tenpai & Post-Discard Hints, Controls) */}
-        <section
-          className={`pb-safe rounded-2xl border p-2.5 shadow-2xl backdrop-blur-md transition sm:p-3 ${
-            state.turnSeat === bottomSeatIdx &&
-            state.turnPhase === 'awaiting_action'
-              ? 'border-amber-400/75 bg-slate-950/85 shadow-[0_0_24px_rgba(251,191,36,0.24)]'
-              : 'border-white/15 bg-slate-950/75'
-          }`}
-        >
-          {/* Tenpai / Post-Discard Ready Helper Pill */}
-          {activeTenpaiList.length > 0 && (
-            <div
-              className={`mb-2 flex flex-wrap items-center gap-1.5 rounded-xl border px-2.5 py-1.5 ${
-                isPostDiscardPreview
-                  ? 'border-amber-400/45 bg-amber-950/55'
-                  : 'border-emerald-400/35 bg-emerald-950/70'
-              }`}
-            >
-              <span
-                className={`inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider ${
-                  isPostDiscardPreview ? 'text-amber-300' : 'text-emerald-300'
+          {/* Bottom Player Dock (Your Exposed Melds & Flowers, Tenpai Hints, Hand Rail) */}
+          <section
+            className={`pb-safe rounded-2xl border p-2.5 shadow-2xl backdrop-blur-md transition sm:p-3 ${
+              state.turnSeat === bottomSeatIdx &&
+              state.turnPhase === 'awaiting_action'
+                ? 'border-amber-400/75 bg-slate-950/85 shadow-[0_0_24px_rgba(251,191,36,0.24)]'
+                : 'border-white/15 bg-slate-950/75'
+            }`}
+          >
+            {/* Tenpai / Post-Discard Ready Helper Pill */}
+            {activeTenpaiList.length > 0 && (
+              <div
+                className={`mb-2 flex flex-wrap items-center gap-1.5 rounded-xl border px-2.5 py-1.5 ${
+                  isPostDiscardPreview
+                    ? 'border-amber-400/45 bg-amber-950/55'
+                    : 'border-emerald-400/35 bg-emerald-950/70'
                 }`}
               >
-                <Sparkles className="h-3 w-3" />
-                {isPostDiscardPreview
-                  ? 'Discard → Ready (听牌) on:'
-                  : 'Ready (听牌) — Waiting on:'}
-              </span>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {activeTenpaiList.slice(0, 9).map((w) => {
-                  const leftCount = Math.max(
-                    0,
-                    4 - (seenTileCounts.get(w.code) ?? 0)
-                  );
-                  return (
-                    <span
-                      key={w.code}
-                      className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-1.5 py-0.5"
-                      title={`${w.primaryHandName} (${w.maxScore} ${unit}) · ${leftCount} unseen`}
-                    >
-                      <MahjongTile
-                        code={w.code}
-                        size="xs"
-                        showIndex={showIndex}
-                      />
-                      <span className="flex flex-col leading-none">
-                        <span className="text-[10px] font-black text-amber-300">
-                          {w.maxScore} {unit}
-                        </span>
-                        <span
-                          className={`mt-0.5 text-[9px] font-bold ${
-                            leftCount === 0
-                              ? 'text-slate-400'
-                              : leftCount === 1
-                              ? 'text-rose-300'
-                              : 'text-emerald-300'
-                          }`}
-                        >
-                          {leftCount} left
+                <span
+                  className={`inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider ${
+                    isPostDiscardPreview ? 'text-amber-300' : 'text-emerald-300'
+                  }`}
+                >
+                  <Sparkles className="h-3 w-3" />
+                  {isPostDiscardPreview
+                    ? 'Discard → Ready (听牌) on:'
+                    : 'Ready (听牌) — Waiting on:'}
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {activeTenpaiList.slice(0, 9).map((w) => {
+                    const leftCount = Math.max(
+                      0,
+                      4 - (tileBreakdowns.seenTotalMap.get(w.code) ?? 0)
+                    );
+                    return (
+                      <span
+                        key={w.code}
+                        className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-1.5 py-0.5"
+                        title={`${w.primaryHandName} (${w.maxScore} ${unit}) · ${leftCount} left undrawn/concealed`}
+                      >
+                        <MahjongTile
+                          code={w.code}
+                          size="xs"
+                          showIndex={showIndex}
+                        />
+                        <span className="flex flex-col leading-none">
+                          <span className="text-[10px] font-black text-amber-300">
+                            {w.maxScore} {unit}
+                          </span>
+                          <span
+                            className={`mt-0.5 text-[9px] font-bold ${
+                              leftCount === 0
+                                ? 'text-slate-400'
+                                : leftCount === 1
+                                ? 'text-rose-300'
+                                : 'text-emerald-300'
+                            }`}
+                          >
+                            {leftCount} left
+                          </span>
                         </span>
                       </span>
-                    </span>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Bottom Seat Header + Quick Actions */}
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span
-                className={`inline-flex h-6 w-6 items-center justify-center rounded-lg text-xs font-black ${
-                  bottomSeat.isDealer
-                    ? 'bg-amber-400 text-slate-950'
-                    : 'bg-emerald-500/25 text-emerald-200'
-                }`}
-              >
-                {WIND_BY_ID[bottomSeat.seatWind].zh}
-              </span>
-              <span className="text-xs font-black sm:text-sm">
-                {bottomSeat.player?.displayName ?? `Seat ${bottomSeatIdx + 1}`}
-                {!isSpectator && (
-                  <span className="ml-1.5 rounded bg-emerald-500/25 px-1.5 py-0.5 text-[9px] font-black text-emerald-200">
-                    YOU
-                  </span>
-                )}
-              </span>
-              <span className="text-xs font-black tabular-nums text-white">
-                {bottomSeat.score}
-              </span>
-              <span
-                className={`text-[11px] font-bold tabular-nums ${
-                  bottomSeat.netPoints > 0
-                    ? 'text-emerald-300'
-                    : bottomSeat.netPoints < 0
-                    ? 'text-rose-300'
-                    : 'text-slate-400'
-                }`}
-              >
-                (
-                {bottomSeat.netPoints > 0
-                  ? `+${bottomSeat.netPoints}`
-                  : bottomSeat.netPoints}
-                )
-              </span>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              {!isSpectator && (
-                <button
-                  type="button"
-                  onClick={handleSortClick}
-                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-white/15 bg-white/10 px-2.5 text-[11px] font-bold text-slate-200 hover:bg-white/20"
-                >
-                  <ArrowUpDown className="h-3 w-3" />
-                  Sort
-                </button>
-              )}
-
-              {isMyTurnToDiscard && selectedTileUid !== null && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onDiscard(selectedTileUid);
-                    setSelectedTileUid(null);
-                  }}
-                  className="inline-flex h-8 items-center gap-1 rounded-lg bg-amber-400 px-3 text-xs font-black text-slate-950 shadow hover:bg-amber-300"
-                >
-                  <Send className="h-3 w-3" />
-                  Discard
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Bottom Exposed Melds & Bonus Flowers */}
-          {(bottomSeat.melds.length > 0 || bottomSeat.bonuses.length > 0) && (
-            <div className="mb-2 flex flex-wrap items-center gap-1.5">
-              {bottomSeat.melds.map((m, idx) => (
-                <div
-                  key={idx}
-                  className="mj-meld-pop flex items-center gap-0.5 rounded-lg bg-black/35 p-1"
-                >
-                  {m.tiles.map((t, ti) => {
-                    const hidden =
-                      m.concealed &&
-                      isSpectator &&
-                      !state.spectatorOpenHands &&
-                      (ti === 0 || ti === 3);
-                    return (
-                      <MahjongTile
-                        key={t.uid}
-                        code={t.code}
-                        size="sm"
-                        faceDown={hidden}
-                        showIndex={showIndex}
-                        matched={
-                          !hidden &&
-                          activeRadarCode !== null &&
-                          t.code === activeRadarCode
-                        }
-                        onMouseEnter={
-                          hidden
-                            ? undefined
-                            : () => setHoveredTileCode(t.code)
-                        }
-                        onMouseLeave={
-                          hidden ? undefined : () => setHoveredTileCode(null)
-                        }
-                        onClick={
-                          hidden ? undefined : () => handlePinRadarTile(t.code)
-                        }
-                      />
                     );
                   })}
                 </div>
-              ))}
-              {bottomSeat.bonuses.length > 0 && (
-                <div className="flex items-center gap-0.5 rounded-lg bg-rose-950/50 p-1">
-                  {bottomSeat.bonuses.map((b) => (
+              </div>
+            )}
+
+            {/* Bottom Seat Header + Quick Actions */}
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span
+                  className={`inline-flex h-6 w-6 items-center justify-center rounded-lg text-xs font-black ${
+                    bottomSeat.isDealer
+                      ? 'bg-amber-400 text-slate-950'
+                      : 'bg-emerald-500/25 text-emerald-200'
+                  }`}
+                >
+                  {WIND_BY_ID[bottomSeat.seatWind].zh}
+                </span>
+                <span className="text-xs font-black sm:text-sm">
+                  {bottomSeat.player?.displayName ??
+                    `Seat ${bottomSeatIdx + 1}`}
+                  {!isSpectator && (
+                    <span className="ml-1.5 rounded bg-emerald-500/25 px-1.5 py-0.5 text-[9px] font-black text-emerald-200">
+                      YOU
+                    </span>
+                  )}
+                </span>
+                <span className="text-xs font-black tabular-nums text-white">
+                  {bottomSeat.score}
+                </span>
+                <span
+                  className={`text-[11px] font-bold tabular-nums ${
+                    bottomSeat.netPoints > 0
+                      ? 'text-emerald-300'
+                      : bottomSeat.netPoints < 0
+                      ? 'text-rose-300'
+                      : 'text-slate-400'
+                  }`}
+                >
+                  (
+                  {bottomSeat.netPoints > 0
+                    ? `+${bottomSeat.netPoints}`
+                    : bottomSeat.netPoints}
+                  )
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                {!isSpectator && (
+                  <button
+                    type="button"
+                    onClick={handleSortClick}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-white/15 bg-white/10 px-2.5 text-[11px] font-bold text-slate-200 hover:bg-white/20"
+                  >
+                    <ArrowUpDown className="h-3 w-3" />
+                    Sort
+                  </button>
+                )}
+
+                {isMyTurnToDiscard && selectedTileUid !== null && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onDiscard(selectedTileUid);
+                      setSelectedTileUid(null);
+                    }}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg bg-amber-400 px-3 text-xs font-black text-slate-950 shadow hover:bg-amber-300"
+                  >
+                    <Send className="h-3 w-3" />
+                    Discard
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Your Always-Visible Exposed Melds (Chow / Pong / Kong) & Bonus Flowers */}
+            {(bottomSeat.melds.length > 0 || bottomSeat.bonuses.length > 0) && (
+              <div className="mb-2 border-b border-white/10 pb-2">
+                <SeatMeldTray
+                  seat={bottomSeat}
+                  tileSize="sm"
+                  showIndex={showIndex}
+                  activeRadarCode={activeRadarCode}
+                  hideConcealedOuter={isSpectator && !state.spectatorOpenHands}
+                  onInspectTile={setHoveredInspection}
+                  onPinTile={handlePinInspection}
+                />
+              </div>
+            )}
+
+            {/* Hand Tiles Rail */}
+            <div className="flex flex-wrap items-end justify-center gap-1 pt-2 sm:gap-1.5">
+              {displayedBottomHand ? (
+                displayedBottomHand.map((tile) => {
+                  const isFresh =
+                    bottomSeat.drawnTileUid !== null &&
+                    tile.uid === bottomSeat.drawnTileUid;
+                  const isSelected = selectedTileUid === tile.uid;
+                  const isMatched =
+                    !isSelected &&
+                    activeRadarCode !== null &&
+                    tile.code === activeRadarCode;
+                  return (
                     <MahjongTile
-                      key={b.uid}
-                      code={b.code}
-                      size="sm"
+                      key={tile.uid}
+                      code={tile.code}
+                      size="lg"
+                      selected={isSelected}
+                      matched={isMatched}
+                      freshDraw={isFresh}
+                      animateDraw={isFresh}
                       showIndex={showIndex}
+                      onClick={() => handleTileTap(tile)}
+                      onMouseEnter={() =>
+                        setHoveredInspection({
+                          code: tile.code,
+                          sourceLabel: 'In your hand',
+                        })
+                      }
+                      onMouseLeave={() => setHoveredInspection(null)}
                     />
-                  ))}
+                  );
+                })
+              ) : (
+                <div className="flex flex-wrap items-center justify-center gap-1 py-1">
+                  {Array.from({ length: bottomSeat.handCount }).map(
+                    (_, idx) => (
+                      <MahjongTile key={idx} faceDown size="md" />
+                    )
+                  )}
+                  <span className="ml-2 text-xs font-semibold text-slate-300">
+                    Hidden Hand (Spectator Public Mode)
+                  </span>
                 </div>
               )}
             </div>
-          )}
 
-          {/* Hand Tiles Rail */}
-          <div className="flex flex-wrap items-end justify-center gap-1 pt-2 sm:gap-1.5">
-            {displayedBottomHand ? (
-              displayedBottomHand.map((tile) => {
-                const isFresh =
-                  bottomSeat.drawnTileUid !== null &&
-                  tile.uid === bottomSeat.drawnTileUid;
-                const isSelected = selectedTileUid === tile.uid;
-                const isMatched =
-                  !isSelected &&
-                  activeRadarCode !== null &&
-                  tile.code === activeRadarCode;
-                return (
-                  <MahjongTile
-                    key={tile.uid}
-                    code={tile.code}
-                    size="lg"
-                    selected={isSelected}
-                    matched={isMatched}
-                    freshDraw={isFresh}
-                    animateDraw={isFresh}
-                    showIndex={showIndex}
-                    onClick={() => handleTileTap(tile)}
-                    onMouseEnter={() => setHoveredTileCode(tile.code)}
-                    onMouseLeave={() => setHoveredTileCode(null)}
-                  />
-                );
-              })
-            ) : (
-              <div className="flex flex-wrap items-center justify-center gap-1 py-1">
-                {Array.from({ length: bottomSeat.handCount }).map((_, idx) => (
-                  <MahjongTile key={idx} faceDown size="md" />
-                ))}
-                <span className="ml-2 text-xs font-semibold text-slate-300">
-                  Hidden Hand (Spectator Public Mode)
-                </span>
-              </div>
+            {isMyTurnToDiscard && (
+              <p className="mt-1.5 text-center text-[11px] font-semibold text-amber-200/90">
+                {selectedTileUid !== null
+                  ? 'Tap the selected tile again (or press Discard / Enter) to throw it'
+                  : 'Your turn — tap a tile to inspect & discard'}
+              </p>
             )}
-          </div>
+          </section>
+        </main>
 
-          {isMyTurnToDiscard && (
-            <p className="mt-1.5 text-center text-[11px] font-semibold text-amber-200/90">
-              {selectedTileUid !== null
-                ? 'Tap the selected tile again (or press Discard / Enter) to throw it'
-                : 'Your turn — tap a tile to inspect & discard'}
-            </p>
-          )}
-        </section>
-      </main>
-
-      {/* Docked Desktop/Laptop Side Chat Panel (xl+ wide landscape screens) */}
-      {onSendChat && !practiceMode && chatOpen && (
-        <aside className="hidden w-80 shrink-0 border-l border-white/10 p-2.5 xl:block xl:w-[340px]">
-          <div className="sticky top-14 h-[calc(100dvh-4.5rem)]">
-            <VirtualChatPanel
-              messages={chatMessages}
-              currentUid={currentUid}
-              seats={state.seats}
-              onSendChat={onSendChat}
-              variant="sidebar"
-              onClose={() => setChatOpen(false)}
-            />
-          </div>
-        </aside>
-      )}
+        {/* Docked Desktop/Laptop Side Chat Panel (xl+ wide landscape screens) */}
+        {onSendChat && !practiceMode && chatOpen && (
+          <aside className="hidden w-80 shrink-0 border-l border-white/10 p-2.5 xl:block xl:w-[340px]">
+            <div className="sticky top-14 h-[calc(100dvh-4.5rem)]">
+              <VirtualChatPanel
+                messages={chatMessages}
+                currentUid={currentUid}
+                seats={state.seats}
+                onSendChat={onSendChat}
+                variant="sidebar"
+                onClose={() => setChatOpen(false)}
+              />
+            </div>
+          </aside>
+        )}
       </div>
 
       {/* Mobile / Narrow Tablet Slide-Up Chat Drawer */}
@@ -2005,11 +1856,13 @@ export function VirtualTableBoard({
       {/* Live Tile Counter / Discard Tracker Modal */}
       <VirtualDiscardTrackerModal
         open={showTileTracker}
-        seenCounts={seenTileCounts}
+        seenCounts={tileBreakdowns.seenTotalMap}
         activeCode={activeRadarCode}
         showIndex={showIndex}
         wallRemaining={state.wallRemaining}
-        onSelectCode={(code) => setPinnedRadarCode(code)}
+        onSelectCode={(code) =>
+          setPinnedInspection({ code, sourceLabel: 'Tracked from Tile Counter' })
+        }
         onClose={() => setShowTileTracker(false)}
       />
     </div>

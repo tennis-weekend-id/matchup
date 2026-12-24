@@ -32,6 +32,7 @@ import type {
   VirtualClaimOptions,
   VirtualClaimType,
   VirtualClientViewState,
+  VirtualDiscardPoolEntry,
   VirtualHandResult,
   VirtualInstantNotice,
   VirtualLastDiscard,
@@ -98,6 +99,8 @@ export interface VirtualRoomServerState {
   phaseDeadlineAt: number | null;
   timerPaused: boolean;
   lastDiscard: VirtualLastDiscard | null;
+  discardPool: VirtualDiscardPoolEntry[];
+  nextDiscardSeq: number;
   pendingRobKong: VirtualPendingRobKong | null;
   lastDrawWasReplacement: boolean;
   turnCountInHand: number;
@@ -218,6 +221,8 @@ export function createInitialVirtualRoomState(
     phaseDeadlineAt: null,
     timerPaused: false,
     lastDiscard: null,
+    discardPool: [],
+    nextDiscardSeq: 1,
     pendingRobKong: null,
     lastDrawWasReplacement: false,
     turnCountInHand: 0,
@@ -297,6 +302,30 @@ function recordTableActionEvent(
     actorName,
     createdAt: now,
   };
+}
+
+function appendToDiscardPool(
+  state: VirtualRoomServerState,
+  seat: MahjongSeatIndex,
+  tile: VirtualTile
+): void {
+  if (!Array.isArray(state.discardPool)) {
+    state.discardPool = [];
+  }
+  const seq = typeof state.nextDiscardSeq === 'number' ? state.nextDiscardSeq : 1;
+  state.nextDiscardSeq = seq + 1;
+  state.discardPool.push({ tile, seat, seq });
+}
+
+function removeFromDiscardPool(
+  state: VirtualRoomServerState,
+  tileUid: number
+): void {
+  if (!Array.isArray(state.discardPool)) return;
+  const idx = state.discardPool.findIndex((e) => e.tile.uid === tileUid);
+  if (idx !== -1) {
+    state.discardPool.splice(idx, 1);
+  }
 }
 
 function applyDeltasToSeats(
@@ -541,6 +570,8 @@ export function dealNewHand(
   next.turnSeat = next.dealerSeat;
   next.turnPhase = 'awaiting_action';
   next.lastDiscard = null;
+  next.discardPool = [];
+  next.nextDiscardSeq = 1;
   next.pendingRobKong = null;
   next.pendingClaims = {};
   next.lastDrawWasReplacement = false;
@@ -1185,6 +1216,7 @@ function tryResolvePendingClaims(
   if (claim.claimType === 'hu') {
     // Remove claimed tile from discarder's discard pile
     discarder.discards.pop();
+    removeFromDiscardPool(state, lastDiscard.tile.uid);
     finalizeWin(
       state,
       {
@@ -1201,6 +1233,7 @@ function tryResolvePendingClaims(
 
   // Remove claimed tile from discarder's discard pile for Pong / Kong / Chow
   const claimedTile = discarder.discards.pop() ?? lastDiscard.tile;
+  removeFromDiscardPool(state, claimedTile.uid);
   state.lastDiscard = null;
   state.pendingClaims = {};
   state.turnSeat = claimSeat;
@@ -1492,6 +1525,7 @@ export function handleTimerExpired(
       );
       activeSeat.drawnTileUid = null;
       activeSeat.discards.push(autoTile);
+      appendToDiscardPool(next, next.turnSeat, autoTile);
       next.lastDiscard = {
         seat: next.turnSeat,
         tile: autoTile,
@@ -1882,6 +1916,7 @@ export function applyVirtualAction(
       );
       seat.drawnTileUid = null;
       seat.discards.push(tile);
+      appendToDiscardPool(next, actorSeat, tile);
       next.lastDiscard = {
         seat: actorSeat,
         tile,
@@ -2291,6 +2326,11 @@ export function projectRoomStateForClient(
     phaseDeadlineAt: state.phaseDeadlineAt,
     timerPaused: state.timerPaused,
     lastDiscard: state.lastDiscard,
+    discardPool: (state.discardPool ?? []).map((entry) => ({
+      seat: entry.seat,
+      seq: entry.seq,
+      tile: { ...entry.tile },
+    })),
     pendingRobKong: state.pendingRobKong,
     seats: projectedSeats,
     spectators: state.spectators.map((s) => ({ ...s })),

@@ -999,6 +999,12 @@ export interface VirtualLastDiscard {
   discardIndex: number;
 }
 
+export interface VirtualDiscardPoolEntry {
+  tile: VirtualTile;
+  seat: MahjongSeatIndex;
+  seq: number;
+}
+
 export interface VirtualPendingRobKong {
   kongSeat: MahjongSeatIndex;
   tile: VirtualTile;
@@ -1051,6 +1057,8 @@ export interface VirtualClientViewState {
   phaseDeadlineAt: number | null;
   timerPaused: boolean;
   lastDiscard: VirtualLastDiscard | null;
+  /** Unified chronological pool of unclaimed discarded tiles on the table */
+  discardPool?: VirtualDiscardPoolEntry[];
   pendingRobKong: VirtualPendingRobKong | null;
   seats: [
     VirtualSeatPublicView,
