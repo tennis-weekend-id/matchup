@@ -29,6 +29,7 @@ import {
   detectSelectionFromComposition,
   doesWinEditShiftSubsequentRotation,
   evaluateMahjongHand,
+  formatMahjongBreakdownItemLabel,
   formatTileLabel,
   getMahjongCatalog,
   getMahjongVariantLabel,
@@ -255,9 +256,6 @@ export function MahjongWinModal({
       (MCR_KNITTED_HAND_IDS.has(selection.primaryHandId) ||
         selection.primaryHandId === 'chicken')
     );
-  const showAllChowSection =
-    showSuitSection ||
-    (isMcr && selection.primaryHandId === 'knittedStraight');
 
   const finalEffectiveScore = useOverride
     ? Math.max(0, Math.min(maxOverrideScore, overrideScore))
@@ -727,52 +725,6 @@ export function MahjongWinModal({
                 </div>
               </div>
             )}
-
-            {/* All Chow quick add-on button */}
-            {showAllChowSection && allChowDef && (
-              <div>
-                <div className="mb-1 text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                  Hand Add-On
-                </div>
-                <button
-                  type="button"
-                  disabled={!allChowAllowed}
-                  aria-pressed={Boolean(selection.allChow && allChowAllowed)}
-                  onClick={() => updateSel({ allChow: !selection.allChow })}
-                  className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition disabled:cursor-not-allowed disabled:opacity-45 ${
-                    selection.allChow && allChowAllowed
-                      ? 'border-emerald-600 bg-emerald-600 text-white shadow-2xs'
-                      : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div className="truncate text-xs font-bold">
-                      {allChowDef.name} ({allChowDef.zh})
-                    </div>
-                    <div
-                      className={`truncate text-[10px] ${
-                        selection.allChow && allChowAllowed
-                          ? 'text-emerald-100'
-                          : 'text-slate-500 dark:text-slate-400'
-                      }`}
-                    >
-                      {allChowAllowed
-                        ? allChowDef.description
-                        : 'Not combinable with the selected winning hand'}
-                    </div>
-                  </div>
-                  <span
-                    className={`shrink-0 rounded-lg px-2 py-0.5 text-xs font-extrabold ${
-                      selection.allChow && allChowAllowed
-                        ? 'bg-emerald-700 text-emerald-50'
-                        : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
-                    }`}
-                  >
-                    +{allChowDef.value} {unit}
-                  </span>
-                </button>
-              </div>
-            )}
           </div>
 
           {/* 3. Additional Bonuses (Dragons, Winds, Flowers, Circumstances) */}
@@ -794,6 +746,19 @@ export function MahjongWinModal({
                 />
 
                 <div className="grid grid-cols-2 gap-2">
+                  {allChowDef && (
+                    <ToggleChip
+                      label={`${allChowDef.name} (${allChowDef.zh})`}
+                      sublabel={
+                        allChowAllowed
+                          ? `4 chows + non-honor pair · +${allChowDef.value} Pts`
+                          : 'Not combinable with selected hand'
+                      }
+                      active={Boolean(selection.allChow && allChowAllowed)}
+                      disabled={!allChowAllowed}
+                      onClick={() => updateSel({ allChow: !selection.allChow })}
+                    />
+                  )}
                   <ToggleChip
                     label={`Seat Wind (${winnerWindMeta.label} ${winnerWindMeta.zh})`}
                     sublabel="门风刻 · +2 Pts"
@@ -921,6 +886,27 @@ export function MahjongWinModal({
                 />
 
                 <div className="grid grid-cols-2 gap-2">
+                  {allChowDef && (
+                    <ToggleChip
+                      label={`${allChowDef.name} (${allChowDef.zh})`}
+                      sublabel={
+                        allChowAllowed
+                          ? `${isSg ? '4 chows + pair' : 'Common hand'} · +${allChowDef.value} ${unit}`
+                          : 'Not valid with selected hand'
+                      }
+                      active={Boolean(selection.allChow && allChowAllowed)}
+                      disabled={!allChowAllowed}
+                      onClick={() => updateSel({ allChow: !selection.allChow })}
+                    />
+                  )}
+                  <ToggleChip
+                    label="Concealed Hand (门清)"
+                    sublabel={`No claimed melds · +1 ${unit}`}
+                    active={selection.concealedHand}
+                    onClick={() =>
+                      updateSel({ concealedHand: !selection.concealedHand })
+                    }
+                  />
                   <ToggleChip
                     label={`Seat Wind (${winnerWindMeta.label} ${winnerWindMeta.zh})`}
                     sublabel={`门风刻 · +1 ${unit}`}
@@ -961,14 +947,6 @@ export function MahjongWinModal({
                         seatSeason: !selection.seatSeason,
                         noFlowers: false,
                       })
-                    }
-                  />
-                  <ToggleChip
-                    label="Concealed Hand (门清)"
-                    sublabel={`No claimed melds · +1 ${unit}`}
-                    active={selection.concealedHand}
-                    onClick={() =>
-                      updateSel({ concealedHand: !selection.concealedHand })
                     }
                   />
                   {!isSg ? (
@@ -1407,7 +1385,7 @@ export function MahjongWinModal({
                     key={`${b.id}-${idx}`}
                     className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-0.5 text-[11px] font-bold text-slate-800 ring-1 ring-emerald-200/80 dark:bg-slate-900 dark:text-slate-200 dark:ring-emerald-800/70"
                   >
-                    <span>{b.label}</span>
+                    <span>{formatMahjongBreakdownItemLabel(b)}</span>
                     <span className="text-emerald-700 dark:text-emerald-400">
                       +{b.value}
                     </span>

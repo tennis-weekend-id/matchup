@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Calendar,
-  FileDown,
   History,
   MapPin,
   MessageCircle,
@@ -9,12 +8,15 @@ import {
   Users,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { MeetExportMenu } from '../components/MeetExportMenu';
 import { MeetSearchAndDateFilter } from '../components/MeetSearchAndDateFilter';
 import { SportBadge } from '../components/SportBadge';
 import { useAppData } from '../contexts/AppDataContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useChatReads } from '../contexts/ChatReadsContext';
+import { useToast } from '../contexts/ToastContext';
 import { useCurrentTimeMs } from '../hooks/useCurrentTimeMs';
+import { getMahjongEvents } from '../lib/mahjongService';
 import { filterMeets } from '../lib/meetFilters';
 import { exportMeetScorePdfWithAnalytics } from '../lib/pdfExport';
 import {
@@ -30,6 +32,12 @@ import {
   formatTimeRange,
   getScoringPreset,
 } from '../lib/sports';
+import {
+  MAX_WHATSAPP_URL_TEXT_LENGTH,
+  buildWhatsAppShareUrl,
+  copyTextToClipboard,
+  formatMeetWhatsAppResults,
+} from '../lib/whatsappExport';
 import type { Sport } from '../types';
 
 export function HistoryPage() {
@@ -43,6 +51,7 @@ export function HistoryPage() {
     ensureCompletedMatches,
   } = useAppData();
   const { meets, meetsLoading, meetsError, isMeetUnread } = useChatReads();
+  const toast = useToast();
   const [sportFilter, setSportFilter] = useState<Sport | 'all'>('all');
   const [search, setSearch] = useState('');
   const [dateFrom, setDateFrom] = useState('');
@@ -50,17 +59,73 @@ export function HistoryPage() {
   const [exportingMeetId, setExportingMeetId] = useState<string | null>(null);
   const nowMs = useCurrentTimeMs(meets);
 
+  async function buildMeetResultsText(targetMeet: (typeof meets)[number]) {
+    const mahjongEvents =
+      targetMeet.sport === 'mahjong'
+        ? await getMahjongEvents(targetMeet.id).catch(() => [])
+        : undefined;
+    return formatMeetWhatsAppResults(
+      targetMeet,
+      matches.filter((m) => m.meetId === targetMeet.id),
+      {
+        guestLinks,
+        guestNames,
+        userNames,
+        mahjongEvents,
+      }
+    );
+  }
+
   async function handleExportMeetPdf(targetMeet: (typeof meets)[number]) {
     if (exportingMeetId) return;
     setExportingMeetId(targetMeet.id);
     try {
-      await exportMeetScorePdfWithAnalytics({
+      const filename = await exportMeetScorePdfWithAnalytics({
         meet: targetMeet,
         matches: matches.filter((m) => m.meetId === targetMeet.id),
         guestLinks,
         guestNames,
         userNames,
       });
+      toast.success(`Exported PDF (${filename})`);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : 'Failed to export PDF report.'
+      );
+    } finally {
+      setExportingMeetId(null);
+    }
+  }
+
+  async function handleCopyMeetResultsText(targetMeet: (typeof meets)[number]) {
+    if (exportingMeetId) return;
+    setExportingMeetId(targetMeet.id);
+    try {
+      const text = await buildMeetResultsText(targetMeet);
+      await copyTextToClipboard(text);
+      toast.success('Copied WhatsApp results text to clipboard');
+    } catch {
+      toast.error('Unable to copy results text.');
+    } finally {
+      setExportingMeetId(null);
+    }
+  }
+
+  async function handleShareMeetWhatsApp(targetMeet: (typeof meets)[number]) {
+    if (exportingMeetId) return;
+    setExportingMeetId(targetMeet.id);
+    try {
+      const text = await buildMeetResultsText(targetMeet);
+      if (text.length > MAX_WHATSAPP_URL_TEXT_LENGTH) {
+        await copyTextToClipboard(text);
+        toast.info(
+          'Results text is long for a direct WhatsApp link — copied to clipboard instead.'
+        );
+        return;
+      }
+      window.open(buildWhatsAppShareUrl(text), '_blank', 'noopener,noreferrer');
+    } catch {
+      toast.error('Unable to open WhatsApp share.');
     } finally {
       setExportingMeetId(null);
     }
@@ -312,17 +377,18 @@ export function HistoryPage() {
                     )}
                   </Link>
                   {isPastMeet && (
-                    <button
-                      type="button"
-                      disabled={exportingMeetId === meet.id}
-                      onClick={() => handleExportMeetPdf(meet)}
-                      aria-label={`Export ${meet.title} scores as PDF`}
-                      title="Export scores as PDF"
-                      className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 text-xs font-bold text-white transition hover:bg-slate-800 disabled:opacity-50 dark:bg-emerald-600 dark:hover:bg-emerald-500"
-                    >
-                      <FileDown className="h-3.5 w-3.5" />
-                      <span>{exportingMeetId === meet.id ? '...' : 'PDF'}</span>
-                    </button>
+                    <MeetExportMenu
+                      compact
+                      busy={exportingMeetId === meet.id}
+                      ariaLabel={`Export ${meet.title} results`}
+                      onExportPdf={() => handleExportMeetPdf(meet)}
+                      onCopyWhatsAppResults={() =>
+                        handleCopyMeetResultsText(meet)
+                      }
+                      onShareWhatsAppResults={() =>
+                        handleShareMeetWhatsApp(meet)
+                      }
+                    />
                   )}
                 </div>
               </article>

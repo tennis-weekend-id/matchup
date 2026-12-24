@@ -12,11 +12,14 @@ import {
   WIND_BY_ID,
   computeMahjongMultiTableMeetSummary,
   filterMahjongEventsForTable,
+  formatMahjongBreakdownSummary,
+  getMahjongEventTableId,
   getMahjongVariantLabel,
   getScoreUnitLabel,
   isMahjongSeatReplaceEvent,
   resolveMahjongEventSeatTimeline,
   resolveMahjongTables,
+  resolveMahjongWinHandName,
   resolveMeetMahjongConfig,
 } from './mahjong';
 import { getMahjongEvents } from './mahjongService';
@@ -1445,15 +1448,39 @@ export function buildMeetScorePdfBytes({
       builder.y = headerBottom;
 
       ranked.forEach((p, idx) => {
-        builder.ensureSpace(24, drawContinuationHeader);
-        const rowHeight = 20;
+        const bestHandName =
+          p.highestHandScore > 0
+            ? resolveMahjongWinHandName({
+                primaryHandName: p.highestHandName,
+                breakdown: p.highestHandBreakdown,
+                effectiveScore: p.highestHandScore,
+              })
+            : null;
+        const bestBreakdownSummary =
+          p.highestHandScore > 0
+            ? formatMahjongBreakdownSummary(p.highestHandBreakdown)
+            : '';
+        const bestDetailText =
+          p.highestHandScore > 0 && bestHandName
+            ? bestBreakdownSummary
+              ? `Best ${p.highestHandScore} ${unit}: ${bestHandName} (${bestBreakdownSummary})`
+              : `Best ${p.highestHandScore} ${unit}: ${bestHandName}`
+            : '';
+        const bestDetailLines = bestDetailText
+          ? wrapText(bestDetailText, 82)
+          : [];
+        const rowHeight =
+          bestDetailLines.length > 0 ? 22 + bestDetailLines.length * 10 : 20;
+
+        builder.ensureSpace(rowHeight + 4, drawContinuationHeader);
         const rowBottom = builder.y - rowHeight;
         builder.drawRect(MARGIN_X, rowBottom, CONTENT_WIDTH, rowHeight, {
           fill: idx % 2 === 1 ? COLORS.slate50 : COLORS.white,
           stroke: COLORS.slate200,
           lineWidth: 0.5,
         });
-        const textY = rowBottom + 6.5;
+        const textY =
+          bestDetailLines.length > 0 ? rowBottom + rowHeight - 13 : rowBottom + 6.5;
         const netStr = p.netPoints > 0 ? `+${p.netPoints}` : String(p.netPoints);
         builder.drawText(String(idx + 1), MARGIN_X + 8, textY, {
           font: 'F2',
@@ -1502,9 +1529,101 @@ export function buildMeetScorePdfBytes({
               : COLORS.slate700,
           align: 'right',
         });
+        bestDetailLines.forEach((line, lineIdx) => {
+          builder.drawText(line, MARGIN_X + 26, textY - 11 - lineIdx * 10, {
+            font: 'F1',
+            size: 7.5,
+            color: COLORS.slate500,
+          });
+        });
         builder.y = rowBottom;
       });
-      builder.y -= 16;
+      builder.y -= 14;
+    };
+
+    const seatTimelinesByTableId = new Map(
+      tables
+        .filter((t) => t.seats && t.seats.length === 4)
+        .map((t) => [
+          t.tableId,
+          resolveMahjongEventSeatTimeline(
+            t.seats!,
+            filterMahjongEventsForTable(allRawEvents, t.tableId, tables)
+          ),
+        ])
+    );
+
+    const drawHighestHandBox = (
+      scopeEvents: readonly MahjongEvent[],
+      labelPrefix?: string
+    ) => {
+      let best: MahjongEvent | null = null;
+      for (const ev of scopeEvents) {
+        if (ev.voided || ev.type !== 'win' || ev.winnerSeat === undefined) continue;
+        const sc = ev.effectiveScore ?? 0;
+        const bestSc = best?.effectiveScore ?? -1;
+        if (
+          sc > bestSc ||
+          (sc === bestSc &&
+            (ev.deltas[ev.winnerSeat] ?? 0) >
+              (best?.deltas[best.winnerSeat ?? 0] ?? 0))
+        ) {
+          best = ev;
+        }
+      }
+      if (!best || best.winnerSeat === undefined) return;
+
+      const tid = getMahjongEventTableId(best, tables);
+      const evSeats = seatTimelinesByTableId.get(tid)?.seatsAtEventId.get(best.id);
+      const winnerName =
+        evSeats?.[best.winnerSeat]?.displayName ??
+        summary?.players.find((p) => p.seatIndex === best.winnerSeat)
+          ?.displayName ??
+        'Player';
+      const handName = resolveMahjongWinHandName(best);
+      const breakdownSummary = formatMahjongBreakdownSummary(best);
+      const breakdownLines = breakdownSummary
+        ? wrapText(`Bonuses: ${breakdownSummary}`, 84)
+        : [];
+      const boxHeight = 36 + breakdownLines.length * 11;
+
+      builder.ensureSpace(boxHeight + 12, drawContinuationHeader);
+      const boxBottom = builder.y - boxHeight;
+      builder.drawRect(MARGIN_X, boxBottom, CONTENT_WIDTH, boxHeight, {
+        fill: COLORS.amber50,
+        stroke: COLORS.amber100,
+        lineWidth: 0.75,
+      });
+      builder.drawRect(MARGIN_X, boxBottom, 3.5, boxHeight, {
+        fill: COLORS.amber500,
+      });
+      builder.drawText(
+        labelPrefix ? `HIGHEST HAND · ${labelPrefix.toUpperCase()}` : 'HIGHEST HAND',
+        MARGIN_X + 12,
+        boxBottom + boxHeight - 12,
+        { font: 'F2', size: 7.5, color: COLORS.amber700 }
+      );
+      builder.drawText(
+        `${best.effectiveScore ?? 0} ${unit} (+${best.deltas[best.winnerSeat]})`,
+        PAGE_WIDTH - MARGIN_X - 10,
+        boxBottom + boxHeight - 12,
+        { font: 'F2', size: 8.5, color: COLORS.amber700, align: 'right' }
+      );
+      builder.drawText(
+        truncateText(`${winnerName} · ${handName}`, 76),
+        MARGIN_X + 12,
+        boxBottom + boxHeight - 25,
+        { font: 'F2', size: 9.5, color: COLORS.slate900 }
+      );
+      breakdownLines.forEach((line, lineIdx) => {
+        builder.drawText(
+          line,
+          MARGIN_X + 12,
+          boxBottom + boxHeight - 37 - lineIdx * 11,
+          { font: 'F1', size: 8, color: COLORS.slate700 }
+        );
+      });
+      builder.y = boxBottom - 14;
     };
 
     const drawMahjongLedgerSection = (
@@ -1528,25 +1647,28 @@ export function buildMeetScorePdfBytes({
       builder.y -= 14;
 
       tableActiveEvents.forEach((ev) => {
-        builder.ensureSpace(22, drawContinuationHeader);
         const evSeats = timeline.seatsAtEventId.get(ev.id) ?? fallbackSeats;
         const w = WIND_BY_ID[ev.tableWind];
         let desc = `R${ev.roundNumber} (${w.label}): Draw round`;
+        let breakdownLines: string[] = [];
         if (isMahjongSeatReplaceEvent(ev)) {
           desc = `R${ev.roundNumber} (${w.label}): ${ev.outgoingPlayer.displayName} replaced by ${ev.incomingPlayer.displayName} (Seat ${ev.replacedSeat + 1})`;
         } else if (ev.type === 'win' && ev.winnerSeat !== undefined) {
           const winner = evSeats[ev.winnerSeat]?.displayName ?? 'Player';
+          const handName = resolveMahjongWinHandName(ev);
+          const breakdownSummary = formatMahjongBreakdownSummary(ev);
           const how =
             ev.winMethod === 'self_draw'
               ? 'Self-Draw'
               : ev.winMethod === 'bao'
               ? `Pay-All by ${evSeats[ev.baoSeat ?? 0]?.displayName ?? 'opponent'}`
               : `off ${evSeats[ev.shooterSeat ?? 0]?.displayName ?? 'discard'}`;
-          desc = `R${ev.roundNumber} (${w.label}): ${winner} - ${
-            ev.primaryHandName ?? 'Win'
-          } (${ev.effectiveScore ?? 0} ${unit}, ${how}, +${
-            ev.deltas[ev.winnerSeat]
-          })`;
+          desc = `R${ev.roundNumber} (${w.label}): ${winner} - ${handName} (${
+            ev.effectiveScore ?? 0
+          } ${unit}, ${how}, +${ev.deltas[ev.winnerSeat]})`;
+          if (breakdownSummary) {
+            breakdownLines = wrapText(`Bonuses: ${breakdownSummary}`, 84);
+          }
         } else if (
           ev.type === 'instant' &&
           ev.receiverSeat !== undefined &&
@@ -1558,12 +1680,32 @@ export function buildMeetScorePdfBytes({
             ev.deltas[ev.receiverSeat]
           })`;
         }
-        builder.drawText(truncateText(desc, 92), MARGIN_X + 6, builder.y - 10, {
-          font: 'F1',
-          size: 8.5,
-          color: COLORS.slate800,
+
+        const descLines = wrapText(desc, 88);
+        const entryHeight =
+          descLines.length * 12 + breakdownLines.length * 10.5 + 4;
+        builder.ensureSpace(entryHeight + 4, drawContinuationHeader);
+
+        descLines.forEach((line, idx) => {
+          builder.drawText(line, MARGIN_X + 6, builder.y - 10 - idx * 12, {
+            font: ev.type === 'win' && idx === 0 ? 'F2' : 'F1',
+            size: 8.5,
+            color: COLORS.slate800,
+          });
         });
-        builder.y -= 16;
+        breakdownLines.forEach((line, idx) => {
+          builder.drawText(
+            line,
+            MARGIN_X + 16,
+            builder.y - 10 - descLines.length * 12 - idx * 10.5,
+            {
+              font: 'F1',
+              size: 7.5,
+              color: COLORS.slate500,
+            }
+          );
+        });
+        builder.y -= entryHeight;
       });
       builder.y -= 8;
     };
@@ -1590,6 +1732,7 @@ export function buildMeetScorePdfBytes({
           : `Mahjong Standings (${getMahjongVariantLabel(mjConfig.variant)})`,
         summary.players
       );
+      drawHighestHandBox(allRawEvents);
     }
 
     if (!isMultiTable) {

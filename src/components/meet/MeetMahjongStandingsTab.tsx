@@ -4,10 +4,13 @@ import {
   WIND_BY_ID,
   computeMahjongMultiTableMeetSummary,
   filterMahjongEventsForTable,
+  formatMahjongBreakdownItemLabel,
+  getEffectiveMahjongBreakdown,
   getMahjongEventTableId,
   getScoreUnitLabel,
   resolveMahjongEventSeatTimeline,
   resolveMahjongTables,
+  resolveMahjongWinHandName,
   resolveMeetMahjongConfig,
 } from '../../lib/mahjong';
 import type { MahjongEvent, Meet } from '../../types';
@@ -232,6 +235,17 @@ export function MeetMahjongStandingsTab({
             const playedTableLabels = (p.tableIds ?? [])
               .map((tid) => tableLabelById.get(tid))
               .filter(Boolean) as string[];
+            const playerBestBreakdown = getEffectiveMahjongBreakdown(
+              p.highestHandBreakdown
+            );
+            const playerBestName =
+              p.highestHandScore > 0
+                ? resolveMahjongWinHandName({
+                    primaryHandName: p.highestHandName,
+                    breakdown: playerBestBreakdown,
+                    effectiveScore: p.highestHandScore,
+                  })
+                : null;
             return (
               <li
                 key={p.playerId}
@@ -281,9 +295,22 @@ export function MeetMahjongStandingsTab({
                     {p.highestHandScore > 0 && (
                       <span className="font-semibold text-emerald-700 dark:text-emerald-400">
                         Best {p.highestHandScore} {unit}
+                        {playerBestName ? ` · ${playerBestName}` : ''}
                       </span>
                     )}
                   </div>
+                  {p.highestHandScore > 0 && playerBestBreakdown.length > 0 && (
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {playerBestBreakdown.map((b, bIdx) => (
+                        <span
+                          key={`${b.id}-${bIdx}`}
+                          className="rounded bg-slate-100 px-1.5 py-0.5 text-[9.5px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                        >
+                          {formatMahjongBreakdownItemLabel(b)} +{b.value}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div className="text-center font-bold tabular-nums text-slate-800 dark:text-slate-200">
@@ -310,39 +337,42 @@ export function MeetMahjongStandingsTab({
       </div>
 
       {/* Highest Hand Highlight */}
-      {highestWinEvent && highestWinEvent.winnerSeat !== undefined && (
-        <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-3.5 dark:border-amber-800/70 dark:bg-amber-950/30">
-          <div className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-amber-800 dark:text-amber-300">
-              <Sparkles className="h-3.5 w-3.5" />
-              Highest Hand
-              {isShowingCombinedAll && highestWinTableLabel
-                ? ` · ${highestWinTableLabel}`
-                : ''}
-            </span>
-            <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-black text-white">
-              {highestWinEvent.effectiveScore ?? 0} {unit} (+
-              {highestWinEvent.deltas[highestWinEvent.winnerSeat]})
-            </span>
-          </div>
-          <div className="mt-1.5 text-sm font-extrabold text-slate-900 dark:text-slate-100">
-            {highestWinWinnerName ?? 'Player'} ·{' '}
-            {highestWinEvent.primaryHandName || 'Winning Hand'}
-          </div>
-          {highestWinEvent.breakdown && highestWinEvent.breakdown.length > 0 && (
-            <div className="mt-1.5 flex flex-wrap gap-1">
-              {highestWinEvent.breakdown.map((b, idx) => (
-                <span
-                  key={`${b.id}-${idx}`}
-                  className="rounded-md bg-white px-1.5 py-0.5 text-[10px] font-bold text-amber-900 ring-1 ring-amber-200 dark:bg-slate-900 dark:text-amber-200 dark:ring-amber-800"
-                >
-                  {b.label} +{b.value}
-                </span>
-              ))}
+      {highestWinEvent && highestWinEvent.winnerSeat !== undefined && (() => {
+        const highestHandName = resolveMahjongWinHandName(highestWinEvent);
+        const highestBreakdown = getEffectiveMahjongBreakdown(highestWinEvent);
+        return (
+          <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-3.5 dark:border-amber-800/70 dark:bg-amber-950/30">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                <Sparkles className="h-3.5 w-3.5" />
+                Highest Hand
+                {isShowingCombinedAll && highestWinTableLabel
+                  ? ` · ${highestWinTableLabel}`
+                  : ''}
+              </span>
+              <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-black text-white">
+                {highestWinEvent.effectiveScore ?? 0} {unit} (+
+                {highestWinEvent.deltas[highestWinEvent.winnerSeat]})
+              </span>
             </div>
-          )}
-        </div>
-      )}
+            <div className="mt-1.5 text-sm font-extrabold text-slate-900 dark:text-slate-100">
+              {highestWinWinnerName ?? 'Player'} · {highestHandName}
+            </div>
+            {highestBreakdown.length > 0 && (
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                {highestBreakdown.map((b, idx) => (
+                  <span
+                    key={`${b.id}-${idx}`}
+                    className="rounded-md bg-white px-1.5 py-0.5 text-[10px] font-bold text-amber-900 ring-1 ring-amber-200 dark:bg-slate-900 dark:text-amber-200 dark:ring-amber-800"
+                  >
+                    {formatMahjongBreakdownItemLabel(b)} +{b.value}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 }

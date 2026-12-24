@@ -87,6 +87,9 @@ import {
 } from '../lib/scheduleEngine';
 import { getCourtDisplayLabel } from '../lib/sports';
 import {
+  MAX_WHATSAPP_URL_TEXT_LENGTH,
+  buildWhatsAppShareUrl,
+  copyTextToClipboard,
   formatMeetWhatsAppInvite,
   formatMeetWhatsAppResults,
 } from '../lib/whatsappExport';
@@ -139,21 +142,6 @@ const PlayerStatsModal = lazy(() =>
 );
 
 type DetailTab = 'roster' | 'matches' | 'standings' | 'chat';
-
-async function copyTextToClipboard(text: string): Promise<void> {
-  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(text);
-    return;
-  }
-  const textarea = document.createElement('textarea');
-  textarea.value = text;
-  textarea.style.position = 'fixed';
-  textarea.style.opacity = '0';
-  document.body.appendChild(textarea);
-  textarea.select();
-  document.execCommand('copy');
-  document.body.removeChild(textarea);
-}
 
 export function MeetDetailPage() {
   const { meetId } = useParams<{ meetId: string }>();
@@ -1355,6 +1343,7 @@ export function MeetDetailPage() {
       const filename = await exportMeetScorePdfWithAnalytics({
         meet,
         matches,
+        mahjongEvents,
         guestLinks,
         guestNames,
         userNames,
@@ -1390,9 +1379,33 @@ export function MeetDetailPage() {
         mahjongEvents,
       });
       await copyTextToClipboard(text);
-      setNotice('Copied WhatsApp match results & standings to clipboard.');
+      setNotice('Copied WhatsApp results & standings to clipboard.');
     } catch {
       setError('Unable to copy text to clipboard.');
+    }
+  }
+
+  async function handleShareWhatsAppResults() {
+    if (!meet) return;
+    setError(null);
+    try {
+      const text = formatMeetWhatsAppResults(meet, matches, {
+        guestLinks,
+        guestNames,
+        userNames,
+        standings,
+        mahjongEvents,
+      });
+      if (text.length > MAX_WHATSAPP_URL_TEXT_LENGTH) {
+        await copyTextToClipboard(text);
+        setNotice(
+          'Results text is long for a direct WhatsApp link — copied to clipboard so you can paste into WhatsApp.'
+        );
+        return;
+      }
+      window.open(buildWhatsAppShareUrl(text), '_blank', 'noopener,noreferrer');
+    } catch {
+      setError('Unable to open WhatsApp share.');
     }
   }
 
@@ -1727,6 +1740,7 @@ export function MeetDetailPage() {
         onExportPdf={handleExportPdf}
         onCopyWhatsAppInvite={handleCopyWhatsAppInvite}
         onCopyWhatsAppResults={handleCopyWhatsAppResults}
+        onShareWhatsAppResults={handleShareWhatsAppResults}
         onCloneMeet={handleCloneMeet}
       />
 

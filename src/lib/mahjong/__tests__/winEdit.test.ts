@@ -455,7 +455,11 @@ describe('applyMahjongWinEditToEvents and ledger recalculation', () => {
     expect(bob.discardWins).toBe(1);
     expect(bob.netPoints).toBe(64);
     expect(bob.highestHandScore).toBe(4);
-    expect(bob.highestHandName).toBe('All Pong');
+    expect(bob.highestHandName).toBe('Half Flush · All Pong');
+    expect(bob.highestHandBreakdown?.map((b) => b.id)).toEqual([
+      'allPong',
+      'halfColour',
+    ]);
     expect(carol.netPoints).toBe(-16);
     expect(dave.dealIns).toBe(1);
     expect(dave.netPoints).toBe(-32);

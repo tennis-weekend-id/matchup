@@ -8,6 +8,7 @@ import {
 import type {
   MahjongBreakdownItem,
   MahjongConfig,
+  MahjongEvent,
   MahjongHkScaleMode,
   MahjongInstantKind,
   MahjongSeatIndex,
@@ -103,6 +104,158 @@ const MCR_IMPLIED_NO_HONORS_PRIMARY_IDS = new Set([
   'nineGates',
   'sevenShiftedPairs',
 ]);
+
+const GENERIC_PLACEHOLDER_BREAKDOWN_IDS = new Set(['chicken', 'standardMcr']);
+
+const GENERIC_HAND_NAME_PATTERNS = new Set([
+  'chicken hand',
+  'base hand',
+  'base hand / chicken hand',
+  'basehand / chicken hand',
+  'basehand/chicken hand',
+  'base hand/chicken hand',
+  'none / standard hand',
+  'standard hand',
+  'standard / composite hand',
+  'winning hand',
+  'win',
+  'hand',
+]);
+
+function isGenericMahjongHandName(name?: string | null): boolean {
+  if (!name) return true;
+  const normalized = name.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!normalized) return true;
+  return (
+    GENERIC_HAND_NAME_PATTERNS.has(normalized) ||
+    normalized.includes('base hand') ||
+    normalized.includes('basehand')
+  );
+}
+
+/**
+ * Returns the scoring breakdown items for a winning hand while omitting
+ * redundant +0 placeholder entries (e.g. legacy Chicken Hand +0) whenever
+ * positive-value scoring items are present.
+ */
+export function getEffectiveMahjongBreakdown(
+  source:
+    | Pick<MahjongEvent, 'breakdown'>
+    | readonly MahjongBreakdownItem[]
+    | null
+    | undefined
+): MahjongBreakdownItem[] {
+  const raw: readonly MahjongBreakdownItem[] = Array.isArray(source)
+    ? source
+    : (source as Pick<MahjongEvent, 'breakdown'> | null | undefined)
+        ?.breakdown ?? [];
+  if (raw.length === 0) return [];
+  const hasPositive = raw.some((item) => item.value > 0);
+  if (!hasPositive) return [...raw];
+  return raw.filter(
+    (item) =>
+      !(item.value === 0 && GENERIC_PLACEHOLDER_BREAKDOWN_IDS.has(item.id))
+  );
+}
+
+/**
+ * Normalizes verbose pattern labels (such as romanized flush names) for concise
+ * display in standings, PDFs, and WhatsApp exports.
+ */
+export function formatMahjongBreakdownItemLabel(
+  item: Pick<MahjongBreakdownItem, 'id' | 'label'>
+): string {
+  if (item.id === 'halfColour') return 'Half Flush';
+  if (item.id === 'fullColour') return 'Full Flush';
+  return item.label;
+}
+
+/**
+ * Formats a winning hand's effective breakdown/bonuses into a readable summary
+ * string (e.g. "Half Flush +2, Dragon Pong / Kong +1, Matched Seat Flower +1").
+ */
+export function formatMahjongBreakdownSummary(
+  source:
+    | Pick<MahjongEvent, 'breakdown'>
+    | readonly MahjongBreakdownItem[]
+    | null
+    | undefined,
+  separator = ', '
+): string {
+  const items = getEffectiveMahjongBreakdown(source);
+  if (items.length === 0) return '';
+  return items
+    .map((item) => `${formatMahjongBreakdownItemLabel(item)} +${item.value}`)
+    .join(separator);
+}
+
+/**
+ * Resolves the true winning hand display name for both newly recorded and
+ * legacy saved events (upgrading generic names like "Base Hand / Chicken Hand"
+ * or "Chicken Hand" when Flush, All Chow, or bonuses were scored).
+ */
+export function resolveMahjongWinHandName(
+  event: Pick<
+    MahjongEvent,
+    | 'primaryHandName'
+    | 'breakdown'
+    | 'selection'
+    | 'effectiveScore'
+    | 'calculatedScore'
+  >
+): string {
+  const effectiveBreakdown = getEffectiveMahjongBreakdown(event);
+  const hasPositiveBreakdown = effectiveBreakdown.some((b) => b.value > 0);
+  const storedName = event.primaryHandName?.trim() || '';
+
+  const suitFromBreakdown = effectiveBreakdown.find(
+    (b) => b.id === 'halfColour' || b.id === 'fullColour'
+  );
+  const suitLabel =
+    getShortSuitLabel(event.selection?.suitId ?? 'none') ??
+    (suitFromBreakdown
+      ? formatMahjongBreakdownItemLabel(suitFromBreakdown)
+      : null);
+
+  const allChowFromBreakdown = effectiveBreakdown.find(
+    (b) => b.id === 'allChow' || b.id === 'allChowsBonus'
+  );
+  const hasAllChow = Boolean(allChowFromBreakdown || event.selection?.allChow);
+  const allChowStandaloneLabel = allChowFromBreakdown?.label ?? 'All Chow';
+  const allChowCombinedLabel =
+    allChowFromBreakdown?.label === 'All Chows' ? 'All Chows' : 'All Chow';
+
+  if (storedName && !isGenericMahjongHandName(storedName)) {
+    if (
+      suitLabel &&
+      !storedName.toLowerCase().includes('flush') &&
+      !storedName.toLowerCase().includes(suitLabel.toLowerCase())
+    ) {
+      return `${suitLabel} · ${storedName}`;
+    }
+    return storedName;
+  }
+
+  if (suitLabel && hasAllChow) {
+    return `${suitLabel} · ${allChowCombinedLabel}`;
+  }
+  if (suitLabel) {
+    return suitLabel;
+  }
+  if (hasAllChow) {
+    return allChowStandaloneLabel;
+  }
+  if (hasPositiveBreakdown) {
+    const topItem = [...effectiveBreakdown].sort((a, b) => b.value - a.value)[0];
+    if (topItem) {
+      return formatMahjongBreakdownItemLabel(topItem);
+    }
+  }
+
+  const score = event.effectiveScore ?? event.calculatedScore ?? 0;
+  if (score === 0) return 'Chicken Hand';
+  return storedName || 'Winning Hand';
+}
 
 function getShortSuitLabel(
   suitId: 'none' | 'halfColour' | 'fullColour'
@@ -417,9 +570,10 @@ function evaluateMcrHand(
     );
   }
 
+  const suitLabel =
+    !primaryIsLimit && !isKnitted ? getShortSuitLabel(selection.suitId) : null;
   let primaryHandName = primary.name;
   if (primary.id === 'standardMcr') {
-    const suitLabel = !primaryIsLimit && !isKnitted ? getShortSuitLabel(selection.suitId) : null;
     const activeAllChow = hasAllChow && allChowAllowed;
     if (suitLabel && activeAllChow) {
       primaryHandName = `${suitLabel} · All Chows`;
@@ -427,7 +581,14 @@ function evaluateMcrHand(
       primaryHandName = suitLabel;
     } else if (activeAllChow) {
       primaryHandName = 'All Chows';
+    } else if (calculatedScore > 0) {
+      const topItem = [...breakdown].sort((a, b) => b.value - a.value)[0];
+      primaryHandName = topItem
+        ? formatMahjongBreakdownItemLabel(topItem)
+        : primary.name;
     }
+  } else if (suitLabel && primary.id !== 'chicken') {
+    primaryHandName = `${suitLabel} · ${primary.name}`;
   }
 
   return {
@@ -682,9 +843,9 @@ export function evaluateMahjongHand(
     );
   }
 
+  const suitLabel = !primaryIsLimit ? getShortSuitLabel(selection.suitId) : null;
   let primaryHandName = primaryLabel;
   if (primary.id === 'chicken') {
-    const suitLabel = !primaryIsLimit ? getShortSuitLabel(selection.suitId) : null;
     const activeAllChow = hasAllChow && allChowAllowed;
     const allChowDef = getPatternById(variant, 'allChow');
     if (suitLabel && activeAllChow) {
@@ -695,10 +856,14 @@ export function evaluateMahjongHand(
       primaryHandName = allChowDef?.name ?? 'All Chow';
     } else if (calculatedScore > 0) {
       const topItem = [...breakdown].sort((a, b) => b.value - a.value)[0];
-      primaryHandName = topItem?.label ?? 'Standard Hand';
+      primaryHandName = topItem
+        ? formatMahjongBreakdownItemLabel(topItem)
+        : 'Chicken Hand';
     } else {
       primaryHandName = 'Chicken Hand';
     }
+  } else if (suitLabel) {
+    primaryHandName = `${suitLabel} · ${primaryLabel}`;
   }
 
   return {

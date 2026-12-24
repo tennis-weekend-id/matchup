@@ -202,6 +202,7 @@ export interface MahjongPlayerSummary {
   instantPoints: number;
   highestHandScore: number;
   highestHandName?: string | null;
+  highestHandBreakdown?: MahjongBreakdownItem[] | null;
 }
 
 export interface MahjongMeetSummary {
@@ -246,6 +247,7 @@ export interface MahjongPlayerSessionRecord {
   kongs: number;
   highestHandScore: number;
   highestHandName?: string | null;
+  highestHandBreakdown?: MahjongBreakdownItem[] | null;
   rank: number;
 }
 
@@ -267,6 +269,7 @@ export interface MahjongLeaderboardRow {
   firstPlaces: number;
   bestHandScore: number;
   bestHandName?: string | null;
+  bestHandBreakdown?: MahjongBreakdownItem[] | null;
   sgGames: number;
   hkGames: number;
   mcrGames?: number;

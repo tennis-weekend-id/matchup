@@ -5,11 +5,13 @@ import {
   WIND_BY_ID,
   computeMahjongMultiTableMeetSummary,
   filterMahjongEventsForTable,
+  formatMahjongBreakdownSummary,
   getMahjongVariantLabel,
   getScoreUnitLabel,
   isMahjongSeatReplaceEvent,
   resolveMahjongEventSeatTimeline,
   resolveMahjongTables,
+  resolveMahjongWinHandName,
   resolveMeetMahjongConfig,
 } from './mahjong';
 import { splitRoster } from './meetService';
@@ -27,6 +29,27 @@ import type {
   Match,
   Meet,
 } from '../types';
+
+export const MAX_WHATSAPP_URL_TEXT_LENGTH = 2000;
+
+export function buildWhatsAppShareUrl(text: string): string {
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
+
+export async function copyTextToClipboard(text: string): Promise<void> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.style.position = 'fixed';
+  textarea.style.opacity = '0';
+  document.body.appendChild(textarea);
+  textarea.select();
+  document.execCommand('copy');
+  document.body.removeChild(textarea);
+}
 
 /**
  * Formats a meet's details, booked courts, joined roster, and waitlist into
@@ -151,6 +174,8 @@ export function formatMeetWhatsAppResults(
         } else if (ev.type === 'win' && ev.winnerSeat !== undefined) {
           const winner = evSeats[ev.winnerSeat]?.displayName ?? 'Player';
           const gain = ev.deltas[ev.winnerSeat];
+          const handName = resolveMahjongWinHandName(ev);
+          const breakdownSummary = formatMahjongBreakdownSummary(ev);
           const how =
             ev.winMethod === 'self_draw'
               ? 'Self-Draw'
@@ -158,8 +183,11 @@ export function formatMeetWhatsAppResults(
               ? `Pay-All by ${evSeats[ev.baoSeat ?? 0]?.displayName ?? 'opponent'}`
               : `off ${evSeats[ev.shooterSeat ?? 0]?.displayName ?? 'discard'}`;
           lines.push(
-            `• R${ev.roundNumber} ${w.label}: ${winner} — ${ev.primaryHandName ?? 'Win'} (${ev.effectiveScore ?? 0} ${unit}, ${how}, +${gain})`
+            `• R${ev.roundNumber} ${w.label}: ${winner} — ${handName} (${ev.effectiveScore ?? 0} ${unit}, ${how}, +${gain})`
           );
+          if (breakdownSummary) {
+            lines.push(`  ↳ ${breakdownSummary}`);
+          }
         } else if (
           ev.type === 'instant' &&
           ev.receiverSeat !== undefined &&
@@ -186,10 +214,25 @@ export function formatMeetWhatsAppResults(
           ? `*Overall Standings (${summary.totalHands} hands across ${tables.length} tables):*`
           : `*Standings (${summary.totalHands} hands):*`
       );
+      const formatBestHandInline = (p: (typeof summary.players)[number]) => {
+        if (p.highestHandScore <= 0) return '';
+        const bestName = resolveMahjongWinHandName({
+          primaryHandName: p.highestHandName,
+          breakdown: p.highestHandBreakdown,
+          effectiveScore: p.highestHandScore,
+        });
+        const bestBreakdown = formatMahjongBreakdownSummary(
+          p.highestHandBreakdown
+        );
+        if (bestBreakdown) {
+          return `, best ${p.highestHandScore} ${unit}: ${bestName} (${bestBreakdown})`;
+        }
+        return `, best ${p.highestHandScore} ${unit}: ${bestName}`;
+      };
+
       ranked.forEach((p, idx) => {
         const netStr = p.netPoints > 0 ? `+${p.netPoints}` : String(p.netPoints);
-        const bestStr =
-          p.highestHandScore > 0 ? `, best ${p.highestHandScore} ${unit}` : '';
+        const bestStr = formatBestHandInline(p);
         const statusStr = p.isSeated === false ? ' (subbed out)' : '';
         lines.push(
           `${idx + 1}. ${p.displayName}${statusStr} — *${netStr}* (${p.handsWon}W, ${p.selfDraws} Zimo${bestStr})`
@@ -227,9 +270,23 @@ export function formatMeetWhatsAppResults(
           ranked.forEach((p, idx) => {
             const netStr =
               p.netPoints > 0 ? `+${p.netPoints}` : String(p.netPoints);
-            const bestStr =
+            const bestName =
               p.highestHandScore > 0
-                ? `, best ${p.highestHandScore} ${unit}`
+                ? resolveMahjongWinHandName({
+                    primaryHandName: p.highestHandName,
+                    breakdown: p.highestHandBreakdown,
+                    effectiveScore: p.highestHandScore,
+                  })
+                : null;
+            const bestBreakdown =
+              p.highestHandScore > 0
+                ? formatMahjongBreakdownSummary(p.highestHandBreakdown)
+                : '';
+            const bestStr =
+              p.highestHandScore > 0 && bestName
+                ? bestBreakdown
+                  ? `, best ${p.highestHandScore} ${unit}: ${bestName} (${bestBreakdown})`
+                  : `, best ${p.highestHandScore} ${unit}: ${bestName}`
                 : '';
             const statusStr = p.isSeated === false ? ' (subbed out)' : '';
             lines.push(

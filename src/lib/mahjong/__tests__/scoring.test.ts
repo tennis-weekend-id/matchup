@@ -6,9 +6,13 @@ import {
   computeWinDeltas,
   createEmptyWinSelection,
   evaluateMahjongHand,
+  formatMahjongBreakdownSummary,
   getDefaultMahjongConfig,
+  getEffectiveMahjongBreakdown,
   getMahjongCatalog,
+  getPatternById,
   isZeroSumDeltas,
+  resolveMahjongWinHandName,
 } from '../index';
 
 describe('Singapore Mahjong scoring', () => {
@@ -213,6 +217,62 @@ describe('Singapore Mahjong scoring', () => {
     );
     expect(trueChicken.primaryHandName).toBe('Chicken Hand');
     expect(trueChicken.breakdown.map((b) => b.id)).toEqual(['chicken']);
+  });
+
+  it('keeps Chicken Hand label in SG/HK catalogs, combines Flush with base hands, and resolves legacy generic hand names with bonuses', () => {
+    expect(getPatternById('singapore', 'chicken')?.name).toBe('Chicken Hand');
+    expect(getPatternById('singapore', 'chicken')?.zh).toBe('鸡糊');
+    expect(getPatternById('hongkong', 'chicken')?.name).toBe('Chicken Hand');
+    expect(getPatternById('hongkong', 'chicken')?.zh).toBe('雞糊');
+
+    // All Pong + Half Flush + Dragon Pong + Seat Flower
+    const combined = evaluateMahjongHand(
+      {
+        ...createEmptyWinSelection('singapore'),
+        primaryHandId: 'allPong',
+        suitId: 'halfColour',
+        dragonPongs: 1,
+        seatFlower: true,
+      },
+      sgCfg,
+      { winMethod: 'discard', winnerSeatWind: 'east', tableWind: 'east' }
+    );
+    expect(combined.primaryHandName).toBe('Half Flush · All Pong');
+    expect(formatMahjongBreakdownSummary(combined.breakdown)).toBe(
+      'All Pong +2, Half Flush +2, Dragon Pong / Kong +1, Matched Seat Flower +1'
+    );
+
+    // Legacy event stored as "Base Hand / Chicken Hand" with +0 placeholder + Half Flush + bonuses
+    const legacyEvent = {
+      primaryHandName: 'Base Hand / Chicken Hand',
+      effectiveScore: 4,
+      calculatedScore: 4,
+      breakdown: [
+        { id: 'chicken', label: 'Base Hand / Chicken Hand', zh: '鸡糊', value: 0 },
+        { id: 'halfColour', label: 'Half Flush (Hun Yi Se)', zh: '混一色', value: 2 },
+        { id: 'dragonPung', label: 'Dragon Pong / Kong', zh: '箭刻', value: 1 },
+        { id: 'flower', label: 'Matched Seat Flower', zh: '正花', value: 1 },
+      ],
+    };
+    expect(resolveMahjongWinHandName(legacyEvent)).toBe('Half Flush');
+    expect(getEffectiveMahjongBreakdown(legacyEvent).map((b) => b.id)).toEqual([
+      'halfColour',
+      'dragonPung',
+      'flower',
+    ]);
+    expect(formatMahjongBreakdownSummary(legacyEvent)).toBe(
+      'Half Flush +2, Dragon Pong / Kong +1, Matched Seat Flower +1'
+    );
+
+    // True 0-Tai Chicken Hand still resolves cleanly to Chicken Hand
+    const zeroEvent = {
+      primaryHandName: 'Chicken Hand',
+      effectiveScore: 0,
+      calculatedScore: 0,
+      breakdown: [{ id: 'chicken', label: 'Chicken Hand', zh: '鸡糊', value: 0 }],
+    };
+    expect(resolveMahjongWinHandName(zeroEvent)).toBe('Chicken Hand');
+    expect(getEffectiveMahjongBreakdown(zeroEvent)).toHaveLength(1);
   });
 });
 

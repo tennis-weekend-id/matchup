@@ -99,8 +99,8 @@ export const SG_PATTERNS: readonly MahjongPatternDef[] = [
   {
     id: 'chicken',
     category: 'base',
-    name: 'None / Standard Hand',
-    zh: '基本胡 / 鸡糊',
+    name: 'Chicken Hand',
+    zh: '鸡糊',
     value: 0,
     description: 'No special base hand (combine with Flush, All Chow, or bonuses; 0 Tai requires Chicken Hand rule)',
   },
@@ -437,8 +437,8 @@ export const HK_PATTERNS: readonly MahjongPatternDef[] = [
   {
     id: 'chicken',
     category: 'base',
-    name: 'None / Standard Hand',
-    zh: '基本糊 / 雞糊',
+    name: 'Chicken Hand',
+    zh: '雞糊',
     value: 0,
     description: 'No special base hand (combine with Flush, All Chow, or bonuses; 0 Fan requires Chicken Hand rule)',
   },

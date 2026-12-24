@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildWhatsAppShareUrl,
   formatMeetWhatsAppInvite,
   formatMeetWhatsAppResults,
 } from '../whatsappExport';
@@ -261,5 +262,64 @@ describe('whatsappExport', () => {
     expect(text).toContain('*Table 1 (1 hands):*');
     expect(text).toContain('*VIP Table (1 hands):*');
     expect(text).toContain('• R1 East: Eve — Half Flush');
+  });
+
+  it('resolves legacy Base Hand/Chicken Hand to Half Flush and includes all bonuses in Mahjong WhatsApp results', () => {
+    const mjMeet: Meet = {
+      ...sampleMeet,
+      id: 'mj-bonus-wa',
+      title: 'SG Bonus Mahjong',
+      sport: 'mahjong',
+      scoringPresetId: 'mj_singapore',
+      maxPlayers: 4,
+      mahjongSeats: [
+        { seatIndex: 0, playerId: 'p0', displayName: 'Alice', isGuestWalkIn: false },
+        { seatIndex: 1, playerId: 'p1', displayName: 'Bob', isGuestWalkIn: false },
+        { seatIndex: 2, playerId: 'p2', displayName: 'Carol', isGuestWalkIn: false },
+        { seatIndex: 3, playerId: 'p3', displayName: 'Dave', isGuestWalkIn: false },
+      ],
+    };
+
+    const events: MahjongEvent[] = [
+      {
+        id: 'ev-legacy-flush',
+        meetId: 'mj-bonus-wa',
+        seq: 1,
+        type: 'win',
+        deltas: [96, -32, -32, -32],
+        voided: false,
+        roundNumber: 1,
+        tableWind: 'east',
+        dealerSeat: 0,
+        createdAt: 1000,
+        createdBy: 'p0',
+        createdByName: 'Alice',
+        winnerSeat: 0,
+        winMethod: 'self_draw',
+        primaryHandName: 'Base Hand / Chicken Hand',
+        effectiveScore: 4,
+        breakdown: [
+          { id: 'chicken', label: 'Base Hand / Chicken Hand', zh: '鸡糊', value: 0 },
+          { id: 'halfColour', label: 'Half Flush (Hun Yi Se)', zh: '混一色', value: 2 },
+          { id: 'dragonPung', label: 'Dragon Pong / Kong', zh: '箭刻', value: 1 },
+          { id: 'flower', label: 'Matched Seat Flower', zh: '正花', value: 1 },
+        ],
+      },
+    ];
+
+    const text = formatMeetWhatsAppResults(mjMeet, [], {
+      mahjongEvents: events,
+    });
+    expect(text).not.toContain('Base Hand / Chicken Hand');
+    expect(text).toContain(
+      'best 4 Tai: Half Flush (Half Flush +2, Dragon Pong / Kong +1, Matched Seat Flower +1)'
+    );
+    expect(text).toContain('• R1 East: Alice — Half Flush (4 Tai, Self-Draw, +96)');
+    expect(text).toContain(
+      '  ↳ Half Flush +2, Dragon Pong / Kong +1, Matched Seat Flower +1'
+    );
+    expect(buildWhatsAppShareUrl('Hello World')).toBe(
+      'https://wa.me/?text=Hello%20World'
+    );
   });
 });

@@ -4,6 +4,7 @@ import {
 } from '../guestIdentity';
 import type {
   GuestLinkTarget,
+  MahjongBreakdownItem,
   MahjongLeaderboardRow,
   MahjongLeaderboardSortKey,
   MahjongPlayerSessionRecord,
@@ -93,6 +94,7 @@ interface MutableMahjongAgg {
   firstPlaces: number;
   bestHandScore: number;
   bestHandName: string | null;
+  bestHandBreakdown: MahjongBreakdownItem[] | null;
   sgGames: number;
   hkGames: number;
   mcrGames: number;
@@ -180,6 +182,7 @@ export function computeMahjongLeaderboard(
       firstPlaces: 0,
       bestHandScore: 0,
       bestHandName: null,
+      bestHandBreakdown: null,
       sgGames: 0,
       hkGames: 0,
       mcrGames: 0,
@@ -250,12 +253,17 @@ export function computeMahjongLeaderboard(
       if (p.highestHandScore > entry.bestHandScore) {
         entry.bestHandScore = p.highestHandScore;
         entry.bestHandName = p.highestHandName ?? null;
+        entry.bestHandBreakdown = p.highestHandBreakdown ?? null;
       } else if (
         p.highestHandScore === entry.bestHandScore &&
-        !entry.bestHandName &&
-        p.highestHandName
+        ((!entry.bestHandName && p.highestHandName) ||
+          (!entry.bestHandBreakdown?.length &&
+            (p.highestHandBreakdown?.length ?? 0) > 0))
       ) {
-        entry.bestHandName = p.highestHandName;
+        if (p.highestHandName) entry.bestHandName = p.highestHandName;
+        if (p.highestHandBreakdown?.length) {
+          entry.bestHandBreakdown = p.highestHandBreakdown;
+        }
       }
 
       if (summary.variant === 'hongkong') entry.hkGames += 1;
@@ -274,6 +282,7 @@ export function computeMahjongLeaderboard(
         kongs: p.kongs,
         highestHandScore: p.highestHandScore,
         highestHandName: p.highestHandName ?? null,
+        highestHandBreakdown: p.highestHandBreakdown ?? null,
         rank,
       });
     }
@@ -300,6 +309,7 @@ export function computeMahjongLeaderboard(
     firstPlaces: s.firstPlaces,
     bestHandScore: s.bestHandScore,
     bestHandName: s.bestHandName,
+    bestHandBreakdown: s.bestHandBreakdown,
     sgGames: s.sgGames,
     hkGames: s.hkGames,
     mcrGames: s.mcrGames,

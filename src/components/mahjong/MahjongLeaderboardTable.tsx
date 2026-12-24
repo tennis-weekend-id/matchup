@@ -2,7 +2,11 @@ import { Award, ChevronRight, Crown, Sparkles, Trophy, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useDialogA11y } from '../../hooks/useDialogA11y';
 import { getPlayerInitials } from '../../lib/leaderboard';
-import { getMahjongVariantShortLabel } from '../../lib/mahjong';
+import {
+  formatMahjongBreakdownItemLabel,
+  getEffectiveMahjongBreakdown,
+  getMahjongVariantShortLabel,
+} from '../../lib/mahjong';
 import type { MahjongLeaderboardRow } from '../../types';
 
 export function MahjongPlayerStatsModal({
@@ -117,6 +121,21 @@ export function MahjongPlayerStatsModal({
               <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
                 {row.bestHandName || 'No wins yet'}
               </div>
+              {row.bestHandScore > 0 &&
+                getEffectiveMahjongBreakdown(row.bestHandBreakdown).length > 0 && (
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {getEffectiveMahjongBreakdown(row.bestHandBreakdown).map(
+                      (b, bIdx) => (
+                        <span
+                          key={`${b.id}-${bIdx}`}
+                          className="rounded bg-white px-1.5 py-0.5 text-[9.5px] font-semibold text-slate-600 ring-1 ring-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700"
+                        >
+                          {formatMahjongBreakdownItemLabel(b)} +{b.value}
+                        </span>
+                      )
+                    )}
+                  </div>
+                )}
             </div>
 
             <div className="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/70">

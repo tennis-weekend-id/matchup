@@ -3,7 +3,6 @@ import {
   Calendar,
   Copy,
   CopyPlus,
-  FileDown,
   MapPin,
   Pencil,
   Trash2,
@@ -12,6 +11,7 @@ import {
 import { Link } from 'react-router-dom';
 import { ActionMenu, type ActionMenuItem } from '../ActionMenu';
 import { AddToCalendarButton } from '../AddToCalendarModal';
+import { MeetExportMenu } from '../MeetExportMenu';
 import { MeetShareMenu } from '../MeetShareMenu';
 import { SportBadge } from '../SportBadge';
 import {
@@ -50,6 +50,7 @@ export function MeetHeaderCard({
   onExportPdf,
   onCopyWhatsAppInvite,
   onCopyWhatsAppResults,
+  onShareWhatsAppResults,
   onCloneMeet,
 }: {
   meet: Meet;
@@ -75,6 +76,7 @@ export function MeetHeaderCard({
   onExportPdf: () => void;
   onCopyWhatsAppInvite: () => void;
   onCopyWhatsAppResults: () => void;
+  onShareWhatsAppResults: () => void;
   onCloneMeet?: () => void;
 }) {
   const preset = getScoringPreset(meet.scoringPresetId);
@@ -298,14 +300,11 @@ export function MeetHeaderCard({
 
           {isRosterLocked || canExportPdf ? (
             <div className="flex flex-wrap items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={onExportPdf}
-                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-xs font-bold text-white shadow-2xs transition hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
-              >
-                <FileDown className="h-4 w-4" />
-                Export PDF
-              </button>
+              <MeetExportMenu
+                onExportPdf={onExportPdf}
+                onCopyWhatsAppResults={onCopyWhatsAppResults}
+                onShareWhatsAppResults={onShareWhatsAppResults}
+              />
               {isRosterLocked ? (
                 <span
                   className={`inline-flex min-h-[42px] items-center rounded-xl border px-3.5 text-xs font-bold ${

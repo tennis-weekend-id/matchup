@@ -33,7 +33,9 @@ import {
   computeMahjongMultiTableMeetSummary,
   computeMahjongTableState,
   filterMahjongEventsForTable,
+  formatMahjongBreakdownItemLabel,
   formatTileLabel,
+  getEffectiveMahjongBreakdown,
   getMahjongVariantLabel,
   getOtherTablesSeatedPlayerMap,
   getScoreUnitLabel,
@@ -42,6 +44,7 @@ import {
   isMahjongSeatReplaceEvent,
   resolveMahjongEventSeatTimeline,
   resolveMahjongTables,
+  resolveMahjongWinHandName,
   resolveMeetMahjongConfig,
   type MahjongWinEditPayload,
 } from '../../lib/mahjong';
@@ -784,6 +787,8 @@ export function MeetMahjongTab({
               const replacedSeatWind = isSeatReplace
                 ? WIND_BY_ID[getSeatWind(ev.replacedSeat, ev.dealerSeat)]
                 : null;
+              const evHandName = isWin ? resolveMahjongWinHandName(ev) : null;
+              const evBreakdown = isWin ? getEffectiveMahjongBreakdown(ev) : [];
               const canEditThisEvent =
                 isWin && !ev.voided && effectiveCanEditWin;
               const canVoidThisEvent =
@@ -852,7 +857,7 @@ export function MeetMahjongTab({
                       >
                         {isWin && (
                           <>
-                            {winnerName} won · {ev.primaryHandName || 'Hand'}
+                            {winnerName} won · {evHandName || 'Hand'}
                             {ev.winMethod === 'self_draw'
                               ? ' (Self-Draw)'
                               : ev.winMethod === 'bao'
@@ -877,14 +882,14 @@ export function MeetMahjongTab({
                         )}
                       </div>
 
-                      {isWin && ev.breakdown && ev.breakdown.length > 0 && (
+                      {isWin && evBreakdown.length > 0 && (
                         <div className="mt-1 flex flex-wrap gap-1">
-                          {ev.breakdown.map((b, idx) => (
+                          {evBreakdown.map((b, idx) => (
                             <span
                               key={`${b.id}-${idx}`}
                               className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300"
                             >
-                              {b.label} +{b.value}
+                              {formatMahjongBreakdownItemLabel(b)} +{b.value}
                             </span>
                           ))}
                         </div>

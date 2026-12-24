@@ -1,4 +1,8 @@
 import { MAHJONG_WINDS } from './catalog';
+import {
+  getEffectiveMahjongBreakdown,
+  resolveMahjongWinHandName,
+} from './scoring';
 import type {
   CourtBooking,
   MahjongConfig,
@@ -327,6 +331,7 @@ export function computeMahjongMeetSummary(
       instantPoints: 0,
       highestHandScore: 0,
       highestHandName: null,
+      highestHandBreakdown: null,
     };
     playerMap.set(seat.playerId, created);
     return created;
@@ -372,14 +377,19 @@ export function computeMahjongMeetSummary(
         }
 
         const handScore = ev.effectiveScore ?? ev.calculatedScore ?? 0;
+        const resolvedName = resolveMahjongWinHandName(ev);
+        const effectiveBreakdown = getEffectiveMahjongBreakdown(ev);
         if (
           handScore > winner.highestHandScore ||
           (handScore === winner.highestHandScore &&
-            !winner.highestHandName &&
-            ev.primaryHandName)
+            (!winner.highestHandName ||
+              (!winner.highestHandBreakdown?.length &&
+                effectiveBreakdown.length > 0)))
         ) {
           winner.highestHandScore = handScore;
-          winner.highestHandName = ev.primaryHandName ?? null;
+          winner.highestHandName = resolvedName;
+          winner.highestHandBreakdown =
+            effectiveBreakdown.length > 0 ? effectiveBreakdown : null;
         }
       }
     } else if (ev.type === 'instant' && ev.receiverSeat !== undefined) {
@@ -727,11 +737,13 @@ export function computeMahjongMultiTableMeetSummary(
         if (
           p.highestHandScore > existing.highestHandScore ||
           (p.highestHandScore === existing.highestHandScore &&
-            !existing.highestHandName &&
-            p.highestHandName)
+            ((!existing.highestHandName && p.highestHandName) ||
+              (!existing.highestHandBreakdown?.length &&
+                (p.highestHandBreakdown?.length ?? 0) > 0)))
         ) {
           existing.highestHandScore = p.highestHandScore;
           existing.highestHandName = p.highestHandName ?? null;
+          existing.highestHandBreakdown = p.highestHandBreakdown ?? null;
         }
       }
     }

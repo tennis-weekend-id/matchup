@@ -521,4 +521,61 @@ describe('pdfExport', () => {
     expect(text).toContain('VIP Table - Standings \\(1 hands\\)');
     expect(text).toContain('VIP Table - Round Ledger \\(1 entries\\)');
   });
+
+  it('resolves legacy Chicken/Base Hand names to Half Flush and renders all bonuses in Mahjong PDF standings and ledger', () => {
+    const meet = makeCompletedMeet({
+      id: 'mj-pdf-bonuses',
+      title: 'Bonus Breakdown Mahjong',
+      sport: 'mahjong',
+      scoringPresetId: 'mj_singapore',
+      maxPlayers: 4,
+      mahjongSeats: [
+        { seatIndex: 0, playerId: 'p0', displayName: 'Alice', isGuestWalkIn: false },
+        { seatIndex: 1, playerId: 'p1', displayName: 'Bob', isGuestWalkIn: false },
+        { seatIndex: 2, playerId: 'p2', displayName: 'Carol', isGuestWalkIn: false },
+        { seatIndex: 3, playerId: 'p3', displayName: 'Dave', isGuestWalkIn: false },
+      ],
+    });
+
+    const mahjongEvents: MahjongEvent[] = [
+      {
+        id: 'ev-bonus-1',
+        meetId: 'mj-pdf-bonuses',
+        seq: 1,
+        type: 'win',
+        deltas: [96, -32, -32, -32],
+        voided: false,
+        roundNumber: 1,
+        tableWind: 'east',
+        dealerSeat: 0,
+        createdAt: 1000,
+        createdBy: 'p0',
+        createdByName: 'Alice',
+        winnerSeat: 0,
+        winMethod: 'self_draw',
+        primaryHandName: 'Base Hand / Chicken Hand',
+        effectiveScore: 4,
+        breakdown: [
+          { id: 'chicken', label: 'Base Hand / Chicken Hand', zh: '鸡糊', value: 0 },
+          { id: 'halfColour', label: 'Half Flush (Hun Yi Se)', zh: '混一色', value: 2 },
+          { id: 'dragonPung', label: 'Dragon Pong / Kong', zh: '箭刻', value: 1 },
+          { id: 'flower', label: 'Matched Seat Flower', zh: '正花', value: 1 },
+        ],
+      },
+    ];
+
+    const bytes = buildMeetScorePdfBytes({
+      meet,
+      matches: [],
+      mahjongEvents,
+      exportedAt: new Date(2026, 11, 7, 22, 0),
+    });
+
+    const text = new TextDecoder('latin1').decode(bytes);
+    expect(text).not.toContain('Base Hand / Chicken Hand');
+    expect(text).toContain('HIGHEST HAND');
+    expect(text).toContain('Alice \\267 Half Flush');
+    expect(text).toContain('Half Flush +2, Dragon Pong / Kong +1, Matched Seat Flower +1');
+    expect(text).toContain('R1 \\(East\\): Alice - Half Flush \\(4 Tai, Self-Draw, +96\\)');
+  });
 });
