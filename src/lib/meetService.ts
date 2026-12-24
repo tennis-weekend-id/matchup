@@ -22,6 +22,7 @@ import { toggleFlagInList } from './participantFlags';
 import { createOrGetGuest } from './playerService';
 import { buildStartsAtMs } from './sports';
 import { resolveMeetMahjongConfig } from './mahjong';
+import { closeVirtualRoomOnWorker } from './mahjongVirtualService';
 import type {
   CourtBooking,
   MahjongConfig,
@@ -775,11 +776,17 @@ export async function transferMeetHost(
 
 export async function deleteMeet(meetId: string): Promise<void> {
   if (!db) throw new Error('Firestore is not configured.');
-  const [matchSnap, messageSnap, mahjongEventSnap] = await Promise.all([
-    getDocs(query(collection(db, 'matches'), where('meetId', '==', meetId))),
-    getDocs(collection(db, 'meets', meetId, 'messages')).catch(() => null),
-    getDocs(collection(db, 'meets', meetId, 'mahjongEvents')).catch(() => null),
-  ]);
+  const [matchSnap, messageSnap, mahjongEventSnap, virtualRoomsSnap] =
+    await Promise.all([
+      getDocs(query(collection(db, 'matches'), where('meetId', '==', meetId))),
+      getDocs(collection(db, 'meets', meetId, 'messages')).catch(() => null),
+      getDocs(collection(db, 'meets', meetId, 'mahjongEvents')).catch(
+        () => null
+      ),
+      getDocs(
+        query(collection(db, 'mahjongRooms'), where('meetId', '==', meetId))
+      ).catch(() => null),
+    ]);
 
   const refs = [
     ...matchSnap.docs.map((d) => d.ref),
@@ -793,5 +800,15 @@ export async function deleteMeet(meetId: string): Promise<void> {
 
   if (refs.length === 1) {
     await deleteDoc(doc(db, 'meets', meetId)).catch(() => {});
+  }
+
+  // Clean up any Virtual Mahjong lobbies linked to this meet so they don't linger
+  if (virtualRoomsSnap && !virtualRoomsSnap.empty) {
+    await Promise.allSettled(
+      virtualRoomsSnap.docs.map(async (roomDoc) => {
+        await deleteDoc(roomDoc.ref);
+        void closeVirtualRoomOnWorker(roomDoc.id);
+      })
+    );
   }
 }

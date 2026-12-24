@@ -11,6 +11,7 @@ import {
   Settings2,
   Share2,
   Shuffle,
+  Trash2,
   UserPlus,
   Users,
   X,
@@ -22,12 +23,14 @@ import {
   getMahjongVariantLabel,
   getScoreUnitLabel,
 } from '../../../lib/mahjong';
+import type { VirtualChatMessage } from '../../../lib/mahjong/virtual';
 import type {
   MahjongConfig,
   MahjongSeatIndex,
   MahjongVariant,
   VirtualClientViewState,
 } from '../../../types';
+import { VirtualChatPanel } from './VirtualChatPanel';
 
 const TURN_TIMER_OPTIONS = [
   { sec: 15, label: '15s' },
@@ -52,6 +55,9 @@ export function VirtualLobbyOverlay({
   onToggleSpectatorOpenHands,
   onSetTurnTimer,
   onCopyInvite,
+  onCancelLobby,
+  chatMessages = [],
+  onSendChat,
 }: {
   state: VirtualClientViewState;
   currentUid: string;
@@ -68,6 +74,9 @@ export function VirtualLobbyOverlay({
   onToggleSpectatorOpenHands: (openHands: boolean) => void;
   onSetTurnTimer: (seconds: number) => void;
   onCopyInvite: (mode: 'link' | 'code') => void;
+  onCancelLobby?: () => void;
+  chatMessages?: VirtualChatMessage[];
+  onSendChat?: (text: string) => void;
 }) {
   const [showRulesEditor, setShowRulesEditor] = useState(practiceMode);
   const [countdownSec, setCountdownSec] = useState<number | null>(null);
@@ -108,8 +117,17 @@ export function VirtualLobbyOverlay({
     });
   }
 
+  const showChat = Boolean(onSendChat) && !practiceMode;
+
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-3.5 px-3 py-4 sm:px-4">
+    <div
+      className={`mx-auto w-full px-3 py-4 sm:px-4 ${
+        showChat
+          ? 'grid max-w-5xl grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start xl:grid-cols-[minmax(0,1fr)_350px]'
+          : 'max-w-2xl'
+      }`}
+    >
+      <div className="flex flex-col gap-3.5">
       {/* Room Header & Share Bar */}
       <section className="rounded-2xl border border-emerald-400/25 bg-slate-950/80 p-4 text-white shadow-2xl backdrop-blur-md">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -148,7 +166,7 @@ export function VirtualLobbyOverlay({
           </div>
 
           {!practiceMode && (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => onCopyInvite('code')}
@@ -166,6 +184,17 @@ export function VirtualLobbyOverlay({
                 <Share2 className="h-3.5 w-3.5" />
                 <span>Share</span>
               </button>
+              {isHost && onCancelLobby && (
+                <button
+                  type="button"
+                  onClick={onCancelLobby}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-rose-400/40 bg-rose-500/15 px-3 text-xs font-extrabold text-rose-200 transition hover:bg-rose-500/30"
+                  title="Cancel and delete this lobby"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Cancel Lobby</span>
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -491,6 +520,31 @@ export function VirtualLobbyOverlay({
           </div>
         )}
       </section>
+      </div>
+
+      {/* Live Ephemeral Lobby Chat (Docked sidebar on wide desktop/laptop, stacked card on mobile) */}
+      {showChat && onSendChat && (
+        <aside className="lg:sticky lg:top-4 lg:h-[calc(100dvh-5.5rem)]">
+          <div className="hidden h-full lg:block">
+            <VirtualChatPanel
+              messages={chatMessages}
+              currentUid={currentUid}
+              seats={state.seats}
+              onSendChat={onSendChat}
+              variant="sidebar"
+            />
+          </div>
+          <div className="lg:hidden">
+            <VirtualChatPanel
+              messages={chatMessages}
+              currentUid={currentUid}
+              seats={state.seats}
+              onSendChat={onSendChat}
+              variant="embedded"
+            />
+          </div>
+        </aside>
+      )}
     </div>
   );
 }

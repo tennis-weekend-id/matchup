@@ -31,6 +31,7 @@ import {
   setMahjongSoundMuted,
 } from '../lib/mahjong/virtual/sounds';
 import {
+  cancelVirtualMahjongRoom,
   syncVirtualLedgerToMeet,
   syncVirtualRoomDirectory,
 } from '../lib/mahjongVirtualService';
@@ -69,6 +70,8 @@ export function VirtualMahjongRoomPage({
 
   const [muted, setMuted] = useState(() => isMahjongSoundMuted());
   const [confirmEnd, setConfirmEnd] = useState(false);
+  const [confirmCancelLobby, setConfirmCancelLobby] = useState(false);
+  const [cancellingLobby, setCancellingLobby] = useState(false);
 
   const practiceVariant = parseVariantParam(searchParams.get('variant'));
   const practiceAutoDeal = searchParams.get('autodeal') !== '0';
@@ -99,6 +102,9 @@ export function VirtualMahjongRoomPage({
   const recentEmotes = practiceMode
     ? localRoom.recentEmotes
     : onlineRoom.recentEmotes;
+  const chatMessages = practiceMode
+    ? localRoom.chatMessages
+    : onlineRoom.chatMessages;
   const sendAction = practiceMode
     ? localRoom.sendAction
     : onlineRoom.sendAction;
@@ -184,9 +190,10 @@ export function VirtualMahjongRoomPage({
   const lastDirSigRef = useRef<string>('');
   const lastSyncedLedgerCountRef = useRef<number>(-1);
   const lastFinalizedRef = useRef(false);
+  const cancellingRef = useRef(false);
 
   useEffect(() => {
-    if (practiceMode || !state || !user?.uid) return;
+    if (practiceMode || !state || !user?.uid || cancellingRef.current) return;
 
     const hostSeat = state.seats.find((s) => s.player?.uid === state.hostId);
     const hostConnected =
@@ -263,6 +270,30 @@ export function VirtualMahjongRoomPage({
       navigate(`/meets/${state.meetId}?tab=matches`);
     } else {
       navigate('/mahjong/virtual');
+    }
+  }
+
+  async function handleConfirmCancelLobby() {
+    if (!state || practiceMode || cancellingLobby) return;
+    cancellingRef.current = true;
+    setCancellingLobby(true);
+    try {
+      // Notify any other clients connected to the lobby right away
+      sendAction({ type: 'end_session' });
+      await cancelVirtualMahjongRoom({
+        roomId: state.roomId,
+        meetId: state.meetId,
+        handsCompleted: 0,
+      });
+      toast.success('Virtual Mahjong lobby cancelled.');
+      setConfirmCancelLobby(false);
+      navigate('/mahjong/virtual', { replace: true });
+    } catch (err) {
+      cancellingRef.current = false;
+      toast.error(
+        err instanceof Error ? err.message : 'Failed to cancel lobby.'
+      );
+      setCancellingLobby(false);
     }
   }
 
@@ -509,6 +540,13 @@ export function VirtualMahjongRoomPage({
               sendAction({ type: 'set_turn_timer', seconds })
             }
             onCopyInvite={handleCopyInvite}
+            chatMessages={chatMessages}
+            onSendChat={(text) => sendAction({ type: 'chat', text })}
+            onCancelLobby={
+              !practiceMode && currentUid === state.hostId
+                ? () => setConfirmCancelLobby(true)
+                : undefined
+            }
           />
         </div>
       ) : (
@@ -517,6 +555,7 @@ export function VirtualMahjongRoomPage({
           currentUid={currentUid}
           muted={muted}
           recentEmotes={recentEmotes}
+          chatMessages={chatMessages}
           practiceMode={practiceMode}
           botSpeed={practiceMode ? localRoom.botSpeed : undefined}
           onCycleBotSpeed={practiceMode ? localRoom.cycleBotSpeed : undefined}
@@ -544,6 +583,7 @@ export function VirtualMahjongRoomPage({
             sendAction({ type: 'claim', claimType, chowTileUids })
           }
           onSendEmote={(emoji) => sendAction({ type: 'emote', emoji })}
+          onSendChat={(text) => sendAction({ type: 'chat', text })}
         />
       )}
 
@@ -575,6 +615,17 @@ export function VirtualMahjongRoomPage({
           sendAction({ type: 'end_session' });
         }}
         onCancel={() => setConfirmEnd(false)}
+      />
+
+      <ConfirmModal
+        open={confirmCancelLobby}
+        title="Cancel & Delete Lobby?"
+        message="This immediately closes the virtual room and removes it from Live Virtual Tables. Any empty auto-created virtual meet will also be cleaned up."
+        confirmLabel={cancellingLobby ? 'Cancelling...' : 'Cancel Lobby'}
+        tone="danger"
+        busy={cancellingLobby}
+        onConfirm={() => void handleConfirmCancelLobby()}
+        onCancel={() => setConfirmCancelLobby(false)}
       />
     </div>
   );

@@ -1,6 +1,8 @@
 import {
   addDoc,
   collection,
+  deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -517,4 +519,92 @@ export async function syncVirtualLedgerToMeet(
   }
   batch.update(meetRef, meetUpdates);
   await batch.commit();
+}
+
+/**
+ * Best-effort request to close a Cloudflare Durable Object room so any open
+ * WebSocket clients receive the ended state immediately and alarms stop.
+ */
+export async function closeVirtualRoomOnWorker(roomId: string): Promise<void> {
+  const workerBase = getMahjongWorkerBaseUrl();
+  const currentUser = auth?.currentUser;
+  if (!workerBase || !currentUser || !roomId) return;
+
+  try {
+    const idToken = await currentUser.getIdToken();
+    await fetch(`${workerBase}/rooms/${encodeURIComponent(roomId)}/close`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+      },
+    });
+  } catch {
+    // Best-effort only: Firestore deletion still removes the room from the lobby
+  }
+}
+
+/**
+ * Cancels / deletes a Virtual Mahjong room from Firestore (`mahjongRooms/{roomId}`),
+ * closes the Cloudflare Durable Object best-effort, and cleans up or unlinks its
+ * backing `Meet` document:
+ * - If auto-created (`isVirtualMahjong === true`) with 0 hands recorded: deletes the empty Meet.
+ * - If linked to a physical Meet: clears `virtualRoomId` and `virtualRoomCode`.
+ */
+export async function cancelVirtualMahjongRoom(params: {
+  roomId: string;
+  meetId?: string | null;
+  handsCompleted?: number;
+}): Promise<void> {
+  if (!db) throw new Error('Firestore is not configured.');
+  const { roomId } = params;
+  if (!roomId) throw new Error('Room ID is required.');
+
+  let meetId = params.meetId ?? null;
+  let handsCompleted = params.handsCompleted ?? 0;
+
+  if (!meetId) {
+    const roomSnap = await getDoc(doc(db, 'mahjongRooms', roomId)).catch(
+      () => null
+    );
+    if (roomSnap?.exists()) {
+      const data = roomSnap.data() as Partial<VirtualRoomDirectoryDoc>;
+      meetId = data.meetId ?? null;
+      if (typeof data.handsCompleted === 'number') {
+        handsCompleted = Math.max(handsCompleted, data.handsCompleted);
+      }
+    }
+  }
+
+  // 1. Delete room directory entry so it disappears from Live Virtual Tables immediately
+  await deleteDoc(doc(db, 'mahjongRooms', roomId));
+
+  // 2. Best-effort close on Cloudflare Worker
+  void closeVirtualRoomOnWorker(roomId);
+
+  // 3. Clean up or unlink the backing Meet document
+  if (meetId) {
+    try {
+      const meetRef = doc(db, 'meets', meetId);
+      const meetSnap = await getDoc(meetRef);
+      if (meetSnap.exists()) {
+        const meet = meetSnap.data() as Omit<Meet, 'id'>;
+        const hasRecordedEvents =
+          handsCompleted > 0 ||
+          (meet.mahjongSummary?.totalHands ?? 0) > 0 ||
+          (meet.mahjongSummary?.totalInstants ?? 0) > 0;
+
+        if (meet.isVirtualMahjong && !hasRecordedEvents) {
+          await deleteDoc(meetRef);
+        } else if (meet.virtualRoomId === roomId) {
+          await updateDoc(meetRef, {
+            virtualRoomId: deleteField(),
+            virtualRoomCode: deleteField(),
+            updatedAt: Date.now(),
+          });
+        }
+      }
+    } catch {
+      // Meet may already have been deleted or belong to another host
+    }
+  }
 }

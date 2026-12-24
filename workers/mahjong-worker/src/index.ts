@@ -99,6 +99,35 @@ export default {
       return jsonResponse(data, doRes.status, cors);
     }
 
+    // POST /rooms/:roomId/close — Host closes/cancels a room
+    const closeMatch = pathname.match(/^\/rooms\/([a-zA-Z0-9_-]{4,64})\/close$/);
+    if (request.method === 'POST' && closeMatch) {
+      const token = extractBearerToken(request);
+      let user;
+      try {
+        user = await verifyFirebaseIdToken(token, env.FIREBASE_PROJECT_ID);
+      } catch (err) {
+        return jsonResponse(
+          { error: err instanceof Error ? err.message : 'Unauthorized' },
+          401,
+          cors
+        );
+      }
+
+      const roomId = closeMatch[1];
+      const id = env.MAHJONG_ROOMS.idFromName(roomId);
+      const stub = env.MAHJONG_ROOMS.get(id);
+      const doRes = await stub.fetch('https://mahjong-room/close', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Auth-Uid': user.uid,
+        },
+      });
+      const data = await doRes.json().catch(() => ({ ok: doRes.ok }));
+      return jsonResponse(data, doRes.status, cors);
+    }
+
     // GET /rooms/:roomId/ws — Authenticated WebSocket upgrade
     const wsMatch = pathname.match(/^\/rooms\/([a-zA-Z0-9_-]{4,64})\/ws$/);
     if (request.method === 'GET' && wsMatch) {

@@ -10,6 +10,7 @@ import {
   Flag,
   Gauge,
   Layers,
+  MessageCircle,
   Pause,
   Play,
   Send,
@@ -34,6 +35,7 @@ import {
   hasBotSeats,
   isStandardTileCode,
   sortVirtualTiles,
+  type VirtualChatMessage,
   type VirtualEmoteEvent,
 } from '../../../lib/mahjong/virtual';
 import type {
@@ -49,6 +51,7 @@ import type {
 } from '../../../types';
 import { MahjongTile } from './MahjongTile';
 import { VirtualActionBar } from './VirtualActionBar';
+import { VirtualChatPanel } from './VirtualChatPanel';
 import { VirtualDiscardTrackerModal } from './VirtualDiscardTrackerModal';
 
 const QUICK_EMOTES = ['👍', '🔥', '😂', '😱', '👏', '🀄', '🙏', '💀'] as const;
@@ -123,6 +126,14 @@ function readInitialShowIndex(): boolean {
   } catch {
     return false;
   }
+}
+
+function isWideLandscapeViewport(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia('(min-width: 1280px) and (orientation: landscape)')
+    .matches;
 }
 
 function OpponentSeatPanel({
@@ -412,6 +423,7 @@ export function VirtualTableBoard({
   currentUid,
   muted,
   recentEmotes,
+  chatMessages = [],
   practiceMode = false,
   botSpeed,
   onCycleBotSpeed,
@@ -429,11 +441,13 @@ export function VirtualTableBoard({
   onAddedKong,
   onClaim,
   onSendEmote,
+  onSendChat,
 }: {
   state: VirtualClientViewState;
   currentUid: string;
   muted: boolean;
   recentEmotes: VirtualEmoteEvent[];
+  chatMessages?: VirtualChatMessage[];
   practiceMode?: boolean;
   botSpeed?: BotSpeedMode;
   onCycleBotSpeed?: () => void;
@@ -454,6 +468,7 @@ export function VirtualTableBoard({
     chowTileUids?: [number, number]
   ) => void;
   onSendEmote: (emoji: string) => void;
+  onSendChat?: (text: string) => void;
 }) {
   const [focusedSpectatorSeat, setFocusedSpectatorSeat] =
     useState<MahjongSeatIndex>(0);
@@ -463,6 +478,11 @@ export function VirtualTableBoard({
   const [customOrderUids, setCustomOrderUids] = useState<number[]>([]);
   const [showEmotePicker, setShowEmotePicker] = useState(false);
   const [showTileTracker, setShowTileTracker] = useState(false);
+  const [chatOpen, setChatOpen] = useState<boolean>(
+    () => !practiceMode && isWideLandscapeViewport()
+  );
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const [chatToast, setChatToast] = useState<VirtualChatMessage | null>(null);
   const [hoveredTileCode, setHoveredTileCode] =
     useState<VirtualTileCode | null>(null);
   const [pinnedRadarCode, setPinnedRadarCode] =
@@ -472,6 +492,9 @@ export function VirtualTableBoard({
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const lastCalloutIdRef = useRef<string | null>(null);
+  const lastSeenChatIdRef = useRef<string | null>(
+    chatMessages.length > 0 ? chatMessages[chatMessages.length - 1].id : null
+  );
 
   const isHost = currentUid === state.hostId;
   const isSpectator = state.viewerRole === 'spectator';
@@ -533,6 +556,31 @@ export function VirtualTableBoard({
     return () => window.clearTimeout(id);
   }, [state.lastActionEvent]);
 
+  // Track unread chat messages and show brief preview bubble when chat is collapsed
+  useEffect(() => {
+    if (chatOpen) {
+      setUnreadChatCount(0);
+      setChatToast(null);
+      if (chatMessages.length > 0) {
+        lastSeenChatIdRef.current = chatMessages[chatMessages.length - 1].id;
+      }
+      return;
+    }
+    if (chatMessages.length === 0) return;
+    const latest = chatMessages[chatMessages.length - 1];
+    if (latest.id === lastSeenChatIdRef.current) return;
+    lastSeenChatIdRef.current = latest.id;
+
+    if (latest.uid !== currentUid) {
+      setUnreadChatCount((c) => Math.min(99, c + 1));
+      setChatToast(latest);
+      const id = window.setTimeout(() => {
+        setChatToast((prev) => (prev?.id === latest.id ? null : prev));
+      }, 3800);
+      return () => window.clearTimeout(id);
+    }
+  }, [chatMessages, chatOpen, currentUid]);
+
   // Keyboard shortcuts on desktop: Enter confirms selected discard, Escape clears selection/overlays
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -541,6 +589,9 @@ export function VirtualTableBoard({
         setPinnedRadarCode(null);
         setShowTileTracker(false);
         setShowEmotePicker(false);
+        if (!isWideLandscapeViewport()) {
+          setChatOpen(false);
+        }
         return;
       }
       if (
@@ -548,7 +599,9 @@ export function VirtualTableBoard({
         isMyTurnToDiscard &&
         selectedTileUid !== null &&
         !showTileTracker &&
-        !(e.target instanceof HTMLButtonElement)
+        !(e.target instanceof HTMLButtonElement) &&
+        !(e.target instanceof HTMLInputElement) &&
+        !(e.target instanceof HTMLTextAreaElement)
       ) {
         e.preventDefault();
         onDiscard(selectedTileUid);
@@ -920,6 +973,27 @@ export function VirtualTableBoard({
             )}
           </button>
 
+          {onSendChat && !practiceMode && (
+            <button
+              type="button"
+              onClick={() => setChatOpen((prev) => !prev)}
+              title={chatOpen ? 'Hide room chat' : 'Open room chat'}
+              className={`relative inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-bold transition ${
+                chatOpen
+                  ? 'border-emerald-400/60 bg-emerald-500/25 text-emerald-200'
+                  : 'border-white/15 bg-white/10 text-slate-200 hover:bg-white/20'
+              }`}
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              <span className="hidden lg:inline">Chat</span>
+              {unreadChatCount > 0 && !chatOpen && (
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-black text-white shadow">
+                  {unreadChatCount}
+                </span>
+              )}
+            </button>
+          )}
+
           <div className="relative">
             <button
               type="button"
@@ -1039,10 +1113,22 @@ export function VirtualTableBoard({
             <span className="max-w-[8rem] truncate">{em.displayName}</span>
           </div>
         ))}
+        {chatToast && !chatOpen && (
+          <div className="mj-emote-float inline-flex max-w-xs items-center gap-1.5 rounded-full border border-emerald-400/40 bg-slate-950/92 px-3.5 py-1.5 text-xs text-white shadow-2xl backdrop-blur-md">
+            <MessageCircle className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+            <span className="shrink-0 font-black text-emerald-200">
+              {chatToast.displayName}:
+            </span>
+            <span className="truncate font-medium text-slate-100">
+              {chatToast.text}
+            </span>
+          </div>
+        )}
       </div>
 
-      {/* Main Felt Table Area */}
-      <main className="relative mx-auto flex w-full max-w-7xl flex-1 flex-col justify-between gap-2 px-2 py-2 sm:gap-2.5 sm:px-3.5 sm:py-2.5">
+      {/* Main Felt Table + Optional Docked Side Chat (Wide Desktop/Laptop) */}
+      <div className="relative flex flex-1 min-h-0">
+      <main className="relative mx-auto flex min-w-0 w-full max-w-7xl flex-1 flex-col justify-between gap-2 px-2 py-2 sm:gap-2.5 sm:px-3.5 sm:py-2.5">
         {/* ================================================================
             MOBILE LAYOUT (< md): Compact 3-Opponent Strip + Spotlight + 2x2 Ponds
            ================================================================ */}
@@ -1884,6 +1970,37 @@ export function VirtualTableBoard({
           )}
         </section>
       </main>
+
+      {/* Docked Desktop/Laptop Side Chat Panel (xl+ wide landscape screens) */}
+      {onSendChat && !practiceMode && chatOpen && (
+        <aside className="hidden w-80 shrink-0 border-l border-white/10 p-2.5 xl:block xl:w-[340px]">
+          <div className="sticky top-14 h-[calc(100dvh-4.5rem)]">
+            <VirtualChatPanel
+              messages={chatMessages}
+              currentUid={currentUid}
+              seats={state.seats}
+              onSendChat={onSendChat}
+              variant="sidebar"
+              onClose={() => setChatOpen(false)}
+            />
+          </div>
+        </aside>
+      )}
+      </div>
+
+      {/* Mobile / Narrow Tablet Slide-Up Chat Drawer */}
+      {onSendChat && !practiceMode && chatOpen && (
+        <div className="xl:hidden">
+          <VirtualChatPanel
+            messages={chatMessages}
+            currentUid={currentUid}
+            seats={state.seats}
+            onSendChat={onSendChat}
+            variant="drawer"
+            onClose={() => setChatOpen(false)}
+          />
+        </div>
+      )}
 
       {/* Live Tile Counter / Discard Tracker Modal */}
       <VirtualDiscardTrackerModal

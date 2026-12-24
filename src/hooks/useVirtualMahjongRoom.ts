@@ -5,6 +5,7 @@ import {
   toWebSocketUrl,
 } from '../lib/mahjongVirtualService';
 import type {
+  VirtualChatMessage,
   VirtualClientAction,
   VirtualEmoteEvent,
   VirtualServerMessage,
@@ -28,6 +29,7 @@ export function useVirtualMahjongRoom(params: {
     useState<VirtualConnectionStatus>('connecting');
   const [serverError, setServerError] = useState<string | null>(null);
   const [recentEmotes, setRecentEmotes] = useState<VirtualEmoteEvent[]>([]);
+  const [chatMessages, setChatMessages] = useState<VirtualChatMessage[]>([]);
 
   const wsRef = useRef<WebSocket | null>(null);
   const retryCountRef = useRef(0);
@@ -103,6 +105,9 @@ export function useVirtualMahjongRoom(params: {
 
         if (msg.type === 'state') {
           setState(msg.state);
+          if (msg.state.status === 'ended') {
+            setChatMessages([]);
+          }
         } else if (msg.type === 'error') {
           setServerError(msg.message);
         } else if (msg.type === 'emote') {
@@ -112,6 +117,14 @@ export function useVirtualMahjongRoom(params: {
               prev.filter((e) => e.sentAt !== msg.emote.sentAt)
             );
           }, 3200);
+        } else if (msg.type === 'chat_history') {
+          setChatMessages(msg.messages.slice(-60));
+        } else if (msg.type === 'chat') {
+          setChatMessages((prev) =>
+            prev.some((m) => m.id === msg.message.id)
+              ? prev
+              : [...prev.slice(-59), msg.message]
+          );
         }
       };
 
@@ -201,6 +214,7 @@ export function useVirtualMahjongRoom(params: {
     serverError,
     clearError,
     recentEmotes,
+    chatMessages,
     sendAction,
   };
 }

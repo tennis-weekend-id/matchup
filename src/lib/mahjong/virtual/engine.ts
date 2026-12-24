@@ -1529,7 +1529,11 @@ export function applyVirtualAction(
   now = Date.now(),
   nextRand?: () => number
 ): EngineStepResult {
-  if (action.type === 'ping' || action.type === 'emote') {
+  if (
+    action.type === 'ping' ||
+    action.type === 'emote' ||
+    action.type === 'chat'
+  ) {
     return { state };
   }
 

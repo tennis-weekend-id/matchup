@@ -8,6 +8,7 @@ import {
   hasPendingBotAction,
   projectRoomStateForClient,
   stepNextBotAction,
+  type VirtualChatMessage,
   type VirtualClientAction,
   type VirtualEmoteEvent,
   type VirtualRoomServerState,
@@ -87,6 +88,7 @@ export function useLocalVirtualMahjongRoom(params: {
   );
   const [serverError, setServerError] = useState<string | null>(null);
   const [recentEmotes, setRecentEmotes] = useState<VirtualEmoteEvent[]>([]);
+  const [chatMessages, setChatMessages] = useState<VirtualChatMessage[]>([]);
   const [botSpeed, setBotSpeed] = useState<BotSpeedMode>('normal');
   const [peekBotHands, setPeekBotHands] = useState(false);
 
@@ -113,6 +115,7 @@ export function useLocalVirtualMahjongRoom(params: {
       })
     );
     setServerError(null);
+    setChatMessages([]);
   }, [enabled, actorUid, actorName, initialVariant, autoDeal, serverState]);
 
   // Drive countdowns, bot actions, and claim/turn deadlines
@@ -213,6 +216,29 @@ export function useLocalVirtualMahjongRoom(params: {
         return true;
       }
 
+      if (action.type === 'chat') {
+        const cleaned = action.text.replace(/\s+/g, ' ').trim().slice(0, 240);
+        if (!cleaned) return true;
+        const seatIdx =
+          serverState?.seats.find((s) => s.player?.uid === actorUid)
+            ?.seatIndex ?? null;
+        const now = Date.now();
+        const chatMsg: VirtualChatMessage = {
+          id: `${now}_${Math.random().toString(36).slice(2, 8)}`,
+          uid: actorUid,
+          displayName: actorName,
+          seatIndex: seatIdx,
+          text: cleaned,
+          sentAt: now,
+        };
+        setChatMessages((prev) => [...prev.slice(-59), chatMsg]);
+        return true;
+      }
+
+      if (action.type === 'end_session') {
+        setChatMessages([]);
+      }
+
       setServerError(null);
       setServerState((prev) => {
         if (!prev) return prev;
@@ -251,6 +277,7 @@ export function useLocalVirtualMahjongRoom(params: {
     serverError,
     clearError,
     recentEmotes,
+    chatMessages,
     sendAction,
     botSpeed,
     cycleBotSpeed,

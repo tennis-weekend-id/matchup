@@ -12,10 +12,12 @@ import {
   Plus,
   Settings2,
   Sparkles,
+  Trash2,
   Users,
   WifiOff,
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
+import { ConfirmModal } from '../components/ConfirmModal';
 import { MahjongConfigFields } from '../components/mahjong/MahjongConfigFields';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
@@ -26,12 +28,14 @@ import {
   getScoreUnitLabel,
 } from '../lib/mahjong';
 import {
+  cancelVirtualMahjongRoom,
   createVirtualMahjongRoom,
   findVirtualRoomByCode,
   isMahjongWorkerConfigured,
   normalizeRoomCode,
   subscribeActiveVirtualRooms,
 } from '../lib/mahjongVirtualService';
+import { isSuperAdmin } from '../lib/permissions';
 import type {
   MahjongConfig,
   MahjongVariant,
@@ -71,6 +75,9 @@ export function VirtualMahjongLobbyPage() {
   const [turnTimeLimitSec, setTurnTimeLimitSec] = useState(30);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [cancelTarget, setCancelTarget] =
+    useState<VirtualRoomDirectoryDoc | null>(null);
+  const [cancellingRoom, setCancellingRoom] = useState(false);
 
   useEffect(() => {
     const unsub = subscribeActiveVirtualRooms(
@@ -141,6 +148,26 @@ export function VirtualMahjongLobbyPage() {
         err instanceof Error ? err.message : 'Failed to create virtual room.'
       );
       setCreating(false);
+    }
+  }
+
+  async function handleConfirmCancelRoom() {
+    if (!cancelTarget || cancellingRoom) return;
+    setCancellingRoom(true);
+    try {
+      await cancelVirtualMahjongRoom({
+        roomId: cancelTarget.id,
+        meetId: cancelTarget.meetId,
+        handsCompleted: cancelTarget.handsCompleted,
+      });
+      toast.success(`Removed "${cancelTarget.title}" from Live Virtual Tables.`);
+      setCancelTarget(null);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : 'Failed to cancel virtual room.'
+      );
+    } finally {
+      setCancellingRoom(false);
     }
   }
 
@@ -567,19 +594,33 @@ export function VirtualMahjongLobbyPage() {
                       </span>
                     </div>
 
-                    <Link
-                      to={`/mahjong/rooms/${room.id}`}
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-xs font-extrabold text-white transition hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
-                    >
-                      <span>
-                        {isSeated
-                          ? 'Rejoin Seat'
-                          : seatedCount < 4 && !isPlaying
-                          ? 'Join / Spectate'
-                          : 'Watch Live'}
-                      </span>
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </Link>
+                    <div className="flex items-center gap-1.5">
+                      {(user?.uid === room.hostId || isSuperAdmin(user?.uid)) && (
+                        <button
+                          type="button"
+                          onClick={() => setCancelTarget(room)}
+                          title="Cancel / delete virtual room"
+                          aria-label={`Cancel ${room.title}`}
+                          className="flex h-[38px] w-[38px] items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-600 transition hover:bg-rose-100 dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-950/70"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
+
+                      <Link
+                        to={`/mahjong/rooms/${room.id}`}
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-xs font-extrabold text-white transition hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                      >
+                        <span>
+                          {isSeated
+                            ? 'Rejoin Seat'
+                            : seatedCount < 4 && !isPlaying
+                            ? 'Join / Spectate'
+                            : 'Watch Live'}
+                        </span>
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </Link>
+                    </div>
                   </div>
                 </article>
               );
@@ -587,6 +628,29 @@ export function VirtualMahjongLobbyPage() {
           </div>
         )}
       </section>
+
+      <ConfirmModal
+        open={Boolean(cancelTarget)}
+        title={
+          cancelTarget?.status === 'lobby' || cancelTarget?.status === 'countdown'
+            ? 'Cancel & Delete Lobby?'
+            : 'Close & Delete Virtual Table?'
+        }
+        message={
+          cancelTarget
+            ? `Remove "${cancelTarget.title}" (${cancelTarget.roomCode}) from Live Virtual Tables?${
+                (cancelTarget.handsCompleted ?? 0) === 0
+                  ? ' Any empty auto-created virtual meet will also be removed.'
+                  : ' Already-synced hands remain on the meet ledger.'
+              }`
+            : ''
+        }
+        confirmLabel={cancellingRoom ? 'Deleting...' : 'Delete Lobby'}
+        tone="danger"
+        busy={cancellingRoom}
+        onConfirm={() => void handleConfirmCancelRoom()}
+        onCancel={() => setCancelTarget(null)}
+      />
     </div>
   );
 }

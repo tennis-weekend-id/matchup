@@ -8,6 +8,7 @@ import {
   stepNextBotAction,
   updateClientPresence,
   type CreateVirtualRoomWorkerPayload,
+  type VirtualChatMessage,
   type VirtualClientAction,
   type VirtualRoomServerState,
   type VirtualServerMessage,
@@ -19,10 +20,14 @@ interface WsClientAttachment {
 }
 
 const ROOM_STORAGE_KEY = 'room_state_v1';
+const ROOM_CHAT_KEY = 'room_chat_v1';
+const MAX_CHAT_MESSAGES = 60;
+const MAX_CHAT_LENGTH = 240;
 const ALLOWED_EMOTES = new Set(['👍', '🔥', '😂', '😱', '👏', '🀄', '🙏', '💀']);
 
 export class MahjongRoomDO extends DurableObject {
   private roomState: VirtualRoomServerState | null = null;
+  private chatMessages: VirtualChatMessage[] | null = null;
 
   private async loadState(): Promise<VirtualRoomServerState | null> {
     if (this.roomState) return this.roomState;
@@ -32,6 +37,19 @@ export class MahjongRoomDO extends DurableObject {
       this.roomState = stored;
     }
     return this.roomState;
+  }
+
+  private async loadChatMessages(): Promise<VirtualChatMessage[]> {
+    if (this.chatMessages) return this.chatMessages;
+    const stored =
+      await this.ctx.storage.get<VirtualChatMessage[]>(ROOM_CHAT_KEY);
+    this.chatMessages = Array.isArray(stored) ? stored : [];
+    return this.chatMessages;
+  }
+
+  private async clearChatMessages(): Promise<void> {
+    this.chatMessages = [];
+    await this.ctx.storage.delete(ROOM_CHAT_KEY);
   }
 
   private async saveStateAndSchedule(
@@ -136,6 +154,46 @@ export class MahjongRoomDO extends DurableObject {
       );
     }
 
+    // Close / cancel room via internal POST /close
+    if (request.method === 'POST' && url.pathname === '/close') {
+      const uid = request.headers.get('X-Auth-Uid') ?? '';
+      if (!uid) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      const state = await this.loadState();
+      if (!state) {
+        return new Response(JSON.stringify({ ok: true, alreadyClosed: true }), {
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (state.status === 'ended') {
+        return new Response(JSON.stringify({ ok: true, alreadyClosed: true }), {
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      const res = applyVirtualAction(
+        state,
+        { uid, displayName: state.hostName },
+        { type: 'end_session' },
+        Date.now()
+      );
+      if (res.error) {
+        return new Response(JSON.stringify({ error: res.error }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      await this.saveStateAndSchedule(res.state);
+      await this.clearChatMessages();
+      this.broadcastState(res.state);
+      return new Response(JSON.stringify({ ok: true }), {
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
     // WebSocket upgrade via internal GET /ws
     if (request.headers.get('Upgrade') === 'websocket') {
       const uid = request.headers.get('X-Auth-Uid') ?? '';
@@ -168,6 +226,17 @@ export class MahjongRoomDO extends DurableObject {
       );
       await this.saveStateAndSchedule(updated);
       this.broadcastState(updated);
+
+      // Send ephemeral session chat history to the newly connected socket
+      if (updated.status !== 'ended') {
+        const history = await this.loadChatMessages();
+        if (history.length > 0) {
+          this.sendToSocket(server, {
+            type: 'chat_history',
+            messages: history,
+          });
+        }
+      }
 
       return new Response(null, { status: 101, webSocket: client });
     }
@@ -218,6 +287,32 @@ export class MahjongRoomDO extends DurableObject {
       return;
     }
 
+    if (action.type === 'chat') {
+      if (state.status === 'ended') return;
+      const cleaned =
+        typeof action.text === 'string'
+          ? action.text.replace(/\s+/g, ' ').trim().slice(0, MAX_CHAT_LENGTH)
+          : '';
+      if (!cleaned) return;
+
+      const seat = state.seats.find((s) => s.player?.uid === att.uid);
+      const now = Date.now();
+      const chatMsg: VirtualChatMessage = {
+        id: `${now}_${Math.random().toString(36).slice(2, 8)}`,
+        uid: att.uid,
+        displayName: att.displayName,
+        seatIndex: seat ? seat.seatIndex : null,
+        text: cleaned,
+        sentAt: now,
+      };
+      const existing = await this.loadChatMessages();
+      const nextHistory = [...existing.slice(-(MAX_CHAT_MESSAGES - 1)), chatMsg];
+      this.chatMessages = nextHistory;
+      await this.ctx.storage.put(ROOM_CHAT_KEY, nextHistory);
+      this.broadcastMessage({ type: 'chat', message: chatMsg });
+      return;
+    }
+
     const result = applyVirtualAction(
       state,
       { uid: att.uid, displayName: att.displayName },
@@ -232,6 +327,9 @@ export class MahjongRoomDO extends DurableObject {
 
     if (result.state !== state) {
       await this.saveStateAndSchedule(result.state);
+      if (result.state.status === 'ended') {
+        await this.clearChatMessages();
+      }
       this.broadcastState(result.state);
     }
   }

@@ -31,7 +31,8 @@ export type VirtualClientAction =
     }
   | { type: 'ready_next_hand' }
   | { type: 'end_session' }
-  | { type: 'emote'; emoji: string };
+  | { type: 'emote'; emoji: string }
+  | { type: 'chat'; text: string };
 
 export interface VirtualEmoteEvent {
   uid: string;
@@ -41,11 +42,22 @@ export interface VirtualEmoteEvent {
   sentAt: number;
 }
 
+export interface VirtualChatMessage {
+  id: string;
+  uid: string;
+  displayName: string;
+  seatIndex: MahjongSeatIndex | null;
+  text: string;
+  sentAt: number;
+}
+
 export type VirtualServerMessage =
   | { type: 'pong'; serverTime: number }
   | { type: 'state'; state: VirtualClientViewState }
   | { type: 'error'; message: string; code?: string }
-  | { type: 'emote'; emote: VirtualEmoteEvent };
+  | { type: 'emote'; emote: VirtualEmoteEvent }
+  | { type: 'chat'; message: VirtualChatMessage }
+  | { type: 'chat_history'; messages: VirtualChatMessage[] };
 
 export interface CreateVirtualRoomWorkerPayload {
   roomId: string;
