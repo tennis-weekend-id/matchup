@@ -60,6 +60,25 @@ if (isFirebaseConfigured) {
         .catch(() => {});
     }
 
+    if (
+      env.VITE_FIREBASE_RECAPTCHA_SITE_KEY &&
+      typeof window !== 'undefined' &&
+      app
+    ) {
+      const firebaseApp = app;
+      const recaptchaSiteKey = env.VITE_FIREBASE_RECAPTCHA_SITE_KEY.trim();
+      if (recaptchaSiteKey) {
+        import('firebase/app-check')
+          .then(({ initializeAppCheck, ReCaptchaV3Provider }) => {
+            initializeAppCheck(firebaseApp, {
+              provider: new ReCaptchaV3Provider(recaptchaSiteKey),
+              isTokenAutoRefreshEnabled: true,
+            });
+          })
+          .catch(() => {});
+      }
+    }
+
     try {
       db = initializeFirestore(app, {
         localCache: persistentLocalCache({

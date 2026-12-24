@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
   ArrowLeftRight,
+  Camera,
   Compass,
   Crown,
   Gamepad2,
@@ -19,6 +20,7 @@ import {
   createVirtualMahjongRoom,
   isMahjongWorkerConfigured,
 } from '../../lib/mahjongVirtualService';
+import { isTileScannerAvailable } from '../../lib/mahjong/tileVisionService';
 import { ConfirmModal } from '../ConfirmModal';
 import { MahjongInstantModal } from '../mahjong/MahjongInstantModal';
 import { MahjongReplacePlayerModal } from '../mahjong/MahjongReplacePlayerModal';
@@ -176,7 +178,10 @@ export function MeetMahjongTab({
   const [replaceSeatTarget, setReplaceSeatTarget] =
     useState<MahjongSeatIndex | null>(null);
   const [showWinModal, setShowWinModal] = useState(false);
+  const [pendingScanFile, setPendingScanFile] = useState<File | null>(null);
   const [editWinTarget, setEditWinTarget] = useState<MahjongEvent | null>(null);
+  const quickScanInputRef = useRef<HTMLInputElement | null>(null);
+  const tileScannerAvailable = isTileScannerAvailable();
   const [showInstantModal, setShowInstantModal] = useState(false);
   const [confirmDraw, setConfirmDraw] = useState(false);
   const [voidTarget, setVoidTarget] = useState<MahjongEvent | null>(null);
@@ -253,11 +258,20 @@ export function MeetMahjongTab({
     setEditingSeats(false);
     setReplaceSeatTarget(null);
     setShowWinModal(false);
+    setPendingScanFile(null);
     setEditWinTarget(null);
     setShowInstantModal(false);
     setConfirmDraw(false);
     setVoidTarget(null);
   }, [activeTable?.tableId]);
+
+  function handleQuickScanFileChange(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0] ?? null;
+    e.target.value = '';
+    if (!file) return;
+    setPendingScanFile(file);
+    setShowWinModal(true);
+  }
 
   const isMcr = config.variant === 'mcr';
   const unit = getScoreUnitLabel(config.variant);
@@ -694,38 +708,66 @@ export function MeetMahjongTab({
 
       {/* Live Action Bar */}
       {canAct && (
-        <div className="grid grid-cols-3 gap-2">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => setShowWinModal(true)}
-            className={`flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 text-sm font-extrabold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50 ${
-              isMcr ? 'col-span-2' : 'col-span-3 sm:col-span-1'
-            }`}
-          >
-            <Trophy className="h-4 w-4" />
-            Record Win (胡)
-          </button>
-          {!isMcr && (
+        <div className="space-y-2">
+          <input
+            ref={quickScanInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={handleQuickScanFileChange}
+            className="hidden"
+          />
+          <div className="grid grid-cols-5 gap-2">
             <button
               type="button"
               disabled={busy}
-              onClick={() => setShowInstantModal(true)}
-              className="col-span-2 flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-amber-300 bg-amber-50 px-3 text-xs font-extrabold text-amber-900 transition hover:bg-amber-100 disabled:opacity-50 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200 sm:col-span-1"
+              onClick={() => {
+                setPendingScanFile(null);
+                setShowWinModal(true);
+              }}
+              className={`flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 text-sm font-extrabold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50 ${
+                tileScannerAvailable ? 'col-span-3' : 'col-span-5'
+              }`}
             >
-              <Zap className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-              Kong / Bonus
+              <Trophy className="h-4 w-4" />
+              Record Win (胡)
             </button>
-          )}
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => setConfirmDraw(true)}
-            className="col-span-1 flex min-h-[44px] items-center justify-center gap-1 rounded-2xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            {tileScannerAvailable && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => quickScanInputRef.current?.click()}
+                className="col-span-2 flex min-h-[48px] items-center justify-center gap-1.5 rounded-2xl border border-indigo-200 bg-indigo-50 px-3 text-xs font-extrabold text-indigo-900 shadow-2xs transition hover:bg-indigo-100 disabled:opacity-50 dark:border-indigo-800/80 dark:bg-indigo-950/50 dark:text-indigo-200 dark:hover:bg-indigo-950/80"
+              >
+                <Camera className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                Scan Tiles
+              </button>
+            )}
+          </div>
+          <div
+            className={`grid gap-2 ${isMcr ? 'grid-cols-1' : 'grid-cols-2'}`}
           >
-            <MinusCircle className="h-3.5 w-3.5" />
-            Draw
-          </button>
+            {!isMcr && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setShowInstantModal(true)}
+                className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-amber-300 bg-amber-50 px-3 text-xs font-extrabold text-amber-900 transition hover:bg-amber-100 disabled:opacity-50 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200"
+              >
+                <Zap className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                Kong / Bonus
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setConfirmDraw(true)}
+              className="flex min-h-[44px] items-center justify-center gap-1 rounded-2xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <MinusCircle className="h-3.5 w-3.5" />
+              Draw
+            </button>
+          </div>
         </div>
       )}
 
@@ -1029,6 +1071,7 @@ export function MeetMahjongTab({
           tableWind={tableState.tableWind}
           dealerSeat={tableState.dealerSeat}
           config={config}
+          initialScanFile={pendingScanFile}
           onSave={async (payload) => {
             await onRecordWin({
               ...payload,
@@ -1038,7 +1081,10 @@ export function MeetMahjongTab({
               dealerSeat: tableState.dealerSeat,
             });
           }}
-          onClose={() => setShowWinModal(false)}
+          onClose={() => {
+            setShowWinModal(false);
+            setPendingScanFile(null);
+          }}
         />
       )}
 

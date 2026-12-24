@@ -20,6 +20,7 @@ export default defineConfig({
           'firebase-core': ['firebase/app', 'firebase/analytics'],
           'firebase-auth': ['firebase/auth'],
           'firebase-firestore': ['firebase/firestore'],
+          'firebase-ai': ['firebase/ai'],
           'react-vendor': ['react', 'react-dom', 'react-router-dom'],
           icons: ['lucide-react'],
         },

@@ -17,6 +17,7 @@ A mobile-first Progressive Web App (PWA) for organizing club meets and live game
 ### Mahjong Scoring (Physical Meets)
 - **Multi-Table Meets:** Run multiple independent 4-player Mahjong tables inside a single Meet with per-table and combined Meet standings.
 - **Full Rulebook Automation:** Automatic Table Wind & Dealer rotation (including dealer streaks / 连庄), tile-by-tile hand detector & score evaluator, Chicken Hand / Min Tai & Max Cap rules, Bao (pay-all) detection, instant payouts (Kong, Flower/Season sets, Animals), mid-game player substitution/replacement, win editing, and event voiding.
+- **AI Winning Tile Scanner (Gemini via Firebase AI Logic — Spark Free Plan):** Capture or upload a photo of the winning tiles directly from the table action bar or Record Win modal. Gemini transcribes tiles, exposed melds, flowers/seasons, and SG animals into structured JSON, and MatchUp's deterministic SG/HK/MCR solver decomposes and scores the optimal hand — photos stay strictly in memory (0 Firestore storage).
 
 ### Virtual Mahjong (Live Online + Solo Practice vs Bots)
 - **Real-Time 4-Player Online Tables:** Powered by an optional Cloudflare Durable Objects WebSocket server (`workers/mahjong-worker`) sharing the exact same SG / HK / MCR rules engine as the frontend, with 6-letter room codes, host lobby cancellation, unlimited spectators (Public Table or Open Hands mode), turn/claim timers, quick emotes, ephemeral live WebSocket room chat (0 Firestore usage, cleared when the room closes), and automatic Leaderboard / Meet sync for 4-human sessions.
@@ -90,6 +91,7 @@ A mobile-first Progressive Web App (PWA) for organizing club meets and live game
    In Firebase Console, configure:
    - **Authentication:** Enable Email/Password, Google, Apple (if used), and Anonymous sign-in providers.
    - **Cloud Firestore:** Deploy the security rules in `firestore.rules` and composite indexes in `firestore.indexes.json`.
+   - **AI Logic (Optional, for Mahjong Tile Camera Scanner on Spark Free Plan):** Go to **AI Services → AI Logic → Get started**, select **Gemini Developer API** (keep the project on the no-cost **Spark** plan — no billing account required), and complete the guided setup. Optionally set `VITE_GEMINI_MODEL` (defaults to `gemini-2.5-flash`) or `VITE_FIREBASE_RECAPTCHA_SITE_KEY` (Firebase App Check) in `.env`.
 
 4. **Run locally**
    ```bash

@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { useDialogA11y } from '../../hooks/useDialogA11y';
+import { MahjongTileScannerCard } from './MahjongTileScannerCard';
 import {
   ALL_TILES,
   ANIMAL_TILES,
@@ -21,12 +22,12 @@ import {
   MCR_EXTRA_FANS,
   MCR_KNITTED_HAND_IDS,
   WIND_BY_ID,
+  autoSolveComposition,
   buildChowTiles,
   buildKnittedStraightTiles,
   buildWinModalInitialState,
   canCombineWithAllChow,
   computeWinDeltas,
-  detectSelectionFromComposition,
   doesWinEditShiftSubsequentRotation,
   evaluateMahjongHand,
   formatMahjongBreakdownItemLabel,
@@ -36,7 +37,10 @@ import {
   getScoreUnitLabel,
   getSeatWind,
   hasCompositionData,
+  solveScannedTilesToHand,
   type MahjongWinEditPayload,
+  type ParsedTileScan,
+  type TileScanSolveResult,
 } from '../../lib/mahjong';
 import type {
   MahjongAnimalTile,
@@ -146,6 +150,7 @@ export function MahjongWinModal({
   dealerSeat,
   config,
   initialEvent,
+  initialScanFile = null,
   hasLaterHandEvents = false,
   onSave,
   onClose,
@@ -156,6 +161,7 @@ export function MahjongWinModal({
   dealerSeat: MahjongSeatIndex;
   config: MahjongConfig;
   initialEvent?: MahjongEvent | null;
+  initialScanFile?: File | null;
   hasLaterHandEvents?: boolean;
   onSave: (payload: MahjongWinEditPayload) => Promise<void>;
   onClose: () => void;
@@ -208,6 +214,12 @@ export function MahjongWinModal({
   >('pong');
   const [tileGroupTab, setTileGroupTab] = useState<'m' | 'p' | 's' | 'honour'>('m');
   const [detectMsg, setDetectMsg] = useState<string | null>(null);
+
+  // Ephemeral AI Tile Scan state (kept in memory only; never saved to Firestore)
+  const [lastTileScan, setLastTileScan] = useState<ParsedTileScan | null>(null);
+  const [scanSolveResult, setScanSolveResult] =
+    useState<TileScanSolveResult | null>(null);
+  const [scanContextKey, setScanContextKey] = useState<string | null>(null);
 
   // Optional Final Score Override
   const [useOverride, setUseOverride] = useState(initial.useOverride);
@@ -384,28 +396,75 @@ export function MahjongWinModal({
     setFreeTiles(buildKnittedStraightTiles(['m', 'p', 's']));
   }
 
+  function applyParsedTileScan(
+    scan: ParsedTileScan,
+    targetWinnerSeat: MahjongSeatIndex = winnerSeat,
+    targetWinMethod: MahjongWinMethod = winMethod
+  ) {
+    const targetWinnerWind = getSeatWind(targetWinnerSeat, dealerSeat);
+    const solved = solveScannedTilesToHand(scan, {
+      config,
+      winnerSeatWind: targetWinnerWind,
+      tableWind,
+      winMethod: targetWinMethod,
+      circumstances: {
+        kongWin: selection.kongWin,
+        lastTile: selection.lastTile,
+        robKong: selection.robKong,
+      },
+    });
+
+    setLastTileScan(scan);
+    setScanSolveResult(solved);
+    setScanContextKey(`${targetWinnerSeat}:${targetWinMethod}`);
+
+    if (solved.status !== 'empty') {
+      setMelds(solved.composition.melds.map((m) => ({ ...m, tiles: [...m.tiles] })));
+      setPairTile(solved.composition.pair ?? null);
+      setFreeTiles([...(solved.composition.freeTiles ?? [])]);
+      setFlowers([...solved.composition.flowers]);
+      setSeasons([...solved.composition.seasons]);
+      setAnimals([...(solved.composition.animals ?? [])]);
+      setSelectionTouched(true);
+      setSelection(solved.selection);
+      setShowComposition(true);
+      setDetectMsg(solved.summaryMessage);
+    }
+  }
+
+  function handleClearTileScan() {
+    setLastTileScan(null);
+    setScanSolveResult(null);
+    setScanContextKey(null);
+  }
+
   function handleAutoDetect() {
-    const res = detectSelectionFromComposition(composition, {
-      variant: config.variant,
+    const res = autoSolveComposition(composition, {
+      config,
       winnerSeatWind,
       tableWind,
-      selfDraw: winMethod === 'self_draw',
-      concealedHand: selection.concealedHand,
+      winMethod,
+      concealedOverride: selection.concealedHand,
+      circumstances: {
+        kongWin: selection.kongWin,
+        lastTile: selection.lastTile,
+        robKong: selection.robKong,
+      },
     });
     if (res.problems.length > 0) {
       setDetectMsg(res.problems[0]);
       return;
     }
+    if (res.rearranged) {
+      setMelds(res.composition.melds.map((m) => ({ ...m, tiles: [...m.tiles] })));
+      setPairTile(res.composition.pair ?? null);
+      setFreeTiles([...(res.composition.freeTiles ?? [])]);
+    }
     setSelectionTouched(true);
-    setSelection((prev) => ({
-      ...res.selection,
-      kongWin: prev.kongWin,
-      lastTile: prev.lastTile,
-      robKong: prev.robKong,
-    }));
+    setSelection(res.selection);
     setDetectMsg(
       res.notes.length > 0
-        ? `Auto-detected hand! ${res.notes[0]}`
+        ? res.notes[0]
         : 'Auto-detected hand and bonuses from your tiles & flowers.'
     );
   }
@@ -626,6 +685,37 @@ export function MahjongWinModal({
               </div>
             )}
           </div>
+
+          {/* AI Tile Scanner (Gemini via Firebase AI Logic on Spark Plan) */}
+          <MahjongTileScannerCard
+            variant={config.variant}
+            winnerLabel={
+              orderedSeats.find((s) => s.seatIndex === winnerSeat)?.displayName ??
+              winnerWindMeta.label
+            }
+            winMethodLabel={
+              winMethod === 'self_draw'
+                ? 'Self-Draw'
+                : winMethod === 'bao'
+                ? 'Pay-All'
+                : 'Discard'
+            }
+            initialFile={initialScanFile}
+            solveResult={scanSolveResult}
+            needsRescore={Boolean(
+              lastTileScan &&
+                scanContextKey &&
+                scanContextKey !== `${winnerSeat}:${winMethod}`
+            )}
+            disabled={saving}
+            onScanComplete={(scan) => applyParsedTileScan(scan)}
+            onRescoreForContext={() => {
+              if (lastTileScan) {
+                applyParsedTileScan(lastTileScan, winnerSeat, winMethod);
+              }
+            }}
+            onClearScan={handleClearTileScan}
+          />
 
           {/* 2. Winning Hand Dropdown & Suit */}
           <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/60 p-3 dark:border-slate-800 dark:bg-slate-800/40">

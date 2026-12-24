@@ -46,6 +46,8 @@ jobs:
           VITE_PUSH_WORKER_URL: ${{ secrets.VITE_PUSH_WORKER_URL }}
           VITE_VAPID_PUBLIC_KEY: ${{ secrets.VITE_VAPID_PUBLIC_KEY }}
           VITE_MAHJONG_WS_URL: ${{ secrets.VITE_MAHJONG_WS_URL }}
+          VITE_GEMINI_MODEL: ${{ secrets.VITE_GEMINI_MODEL }}
+          VITE_FIREBASE_RECAPTCHA_SITE_KEY: ${{ secrets.VITE_FIREBASE_RECAPTCHA_SITE_KEY }}
         run: npm run build
 
       - name: Configure Pages
