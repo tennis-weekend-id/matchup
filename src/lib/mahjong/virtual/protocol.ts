@@ -10,6 +10,9 @@ export type VirtualClientAction =
   | { type: 'ping' }
   | { type: 'sit'; seatIndex: MahjongSeatIndex }
   | { type: 'leave_seat' }
+  | { type: 'add_bot'; seatIndex?: MahjongSeatIndex }
+  | { type: 'remove_bot'; seatIndex: MahjongSeatIndex }
+  | { type: 'fill_bots' }
   | { type: 'toggle_ready'; ready?: boolean }
   | { type: 'shuffle_seats' }
   | { type: 'update_config'; config: MahjongConfig }

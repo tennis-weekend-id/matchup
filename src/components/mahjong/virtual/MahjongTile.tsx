@@ -6,81 +6,94 @@ import {
 } from '../../../lib/mahjong/virtual/tiles';
 import type { VirtualTileCode } from '../../../types';
 
-export type MahjongTileSize = 'xs' | 'sm' | 'md' | 'lg';
+export type MahjongTileSize = 'xs' | 'discard' | 'sm' | 'md' | 'lg';
 
 const SIZE_CLASSES: Record<MahjongTileSize, string> = {
-  xs: 'h-9 w-7 rounded-[5px] text-[10px]',
-  sm: 'h-11 w-8 rounded-[6px] text-xs',
-  md: 'h-14 w-10 rounded-[7px] text-sm',
-  lg: 'h-[62px] w-[44px] sm:h-[70px] sm:w-[50px] rounded-[8px] text-base',
+  xs: 'h-9 w-[28px] rounded-[5px] text-[10px]',
+  discard:
+    'h-10 w-[30px] sm:h-11 sm:w-[34px] lg:h-[50px] lg:w-[37px] rounded-[6px] text-[11px]',
+  sm: 'h-11 w-[34px] rounded-[6px] text-xs',
+  md: 'h-14 w-[42px] rounded-[7px] text-sm',
+  lg: 'h-[58px] w-[41px] sm:h-[68px] sm:w-[48px] lg:h-[74px] lg:w-[52px] rounded-[8px] text-base',
 };
 
-const WAN_CHARS = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'] as const;
+const WAN_CHARS = [
+  '',
+  '一',
+  '二',
+  '三',
+  '四',
+  '五',
+  '六',
+  '七',
+  '八',
+  '九',
+] as const;
 const WIND_CHARS = ['', '東', '南', '西', '北'] as const;
 
 type DotSpec = { cx: number; cy: number; r: number; fill: string };
 
 const DOT_LAYOUTS: Record<number, DotSpec[]> = {
-  1: [{ cx: 20, cy: 26, r: 10.5, fill: '#dc2626' }],
+  1: [{ cx: 20, cy: 26, r: 11.2, fill: '#dc2626' }],
   2: [
-    { cx: 20, cy: 15, r: 6.2, fill: '#15803d' },
-    { cx: 20, cy: 37, r: 6.2, fill: '#1d4ed8' },
+    { cx: 20, cy: 14.5, r: 6.6, fill: '#15803d' },
+    { cx: 20, cy: 37.5, r: 6.6, fill: '#1d4ed8' },
   ],
   3: [
-    { cx: 11, cy: 13, r: 5.2, fill: '#1d4ed8' },
-    { cx: 20, cy: 26, r: 5.2, fill: '#dc2626' },
-    { cx: 29, cy: 39, r: 5.2, fill: '#15803d' },
+    { cx: 10.5, cy: 12.5, r: 5.5, fill: '#1d4ed8' },
+    { cx: 20, cy: 26, r: 5.5, fill: '#dc2626' },
+    { cx: 29.5, cy: 39.5, r: 5.5, fill: '#15803d' },
   ],
   4: [
-    { cx: 12, cy: 15, r: 5.5, fill: '#1d4ed8' },
-    { cx: 28, cy: 15, r: 5.5, fill: '#15803d' },
-    { cx: 12, cy: 37, r: 5.5, fill: '#15803d' },
-    { cx: 28, cy: 37, r: 5.5, fill: '#1d4ed8' },
+    { cx: 11.5, cy: 14.5, r: 5.8, fill: '#1d4ed8' },
+    { cx: 28.5, cy: 14.5, r: 5.8, fill: '#15803d' },
+    { cx: 11.5, cy: 37.5, r: 5.8, fill: '#15803d' },
+    { cx: 28.5, cy: 37.5, r: 5.8, fill: '#1d4ed8' },
   ],
   5: [
-    { cx: 11, cy: 13, r: 4.8, fill: '#1d4ed8' },
-    { cx: 29, cy: 13, r: 4.8, fill: '#15803d' },
-    { cx: 20, cy: 26, r: 4.8, fill: '#dc2626' },
-    { cx: 11, cy: 39, r: 4.8, fill: '#15803d' },
-    { cx: 29, cy: 39, r: 4.8, fill: '#1d4ed8' },
+    { cx: 10.5, cy: 12.5, r: 5.0, fill: '#1d4ed8' },
+    { cx: 29.5, cy: 12.5, r: 5.0, fill: '#15803d' },
+    { cx: 20, cy: 26, r: 5.0, fill: '#dc2626' },
+    { cx: 10.5, cy: 39.5, r: 5.0, fill: '#15803d' },
+    { cx: 29.5, cy: 39.5, r: 5.0, fill: '#1d4ed8' },
   ],
   6: [
-    { cx: 12, cy: 12, r: 4.8, fill: '#15803d' },
-    { cx: 28, cy: 12, r: 4.8, fill: '#15803d' },
-    { cx: 12, cy: 27, r: 4.8, fill: '#dc2626' },
-    { cx: 28, cy: 27, r: 4.8, fill: '#dc2626' },
-    { cx: 12, cy: 40, r: 4.8, fill: '#dc2626' },
-    { cx: 28, cy: 40, r: 4.8, fill: '#dc2626' },
+    { cx: 11.5, cy: 11.5, r: 5.0, fill: '#15803d' },
+    { cx: 28.5, cy: 11.5, r: 5.0, fill: '#15803d' },
+    { cx: 11.5, cy: 27, r: 5.0, fill: '#dc2626' },
+    { cx: 28.5, cy: 27, r: 5.0, fill: '#dc2626' },
+    { cx: 11.5, cy: 40.5, r: 5.0, fill: '#dc2626' },
+    { cx: 28.5, cy: 40.5, r: 5.0, fill: '#dc2626' },
   ],
   7: [
-    { cx: 10, cy: 11, r: 4.2, fill: '#15803d' },
-    { cx: 20, cy: 14, r: 4.2, fill: '#15803d' },
-    { cx: 30, cy: 17, r: 4.2, fill: '#15803d' },
-    { cx: 12, cy: 29, r: 4.5, fill: '#dc2626' },
-    { cx: 28, cy: 29, r: 4.5, fill: '#dc2626' },
-    { cx: 12, cy: 41, r: 4.5, fill: '#dc2626' },
-    { cx: 28, cy: 41, r: 4.5, fill: '#dc2626' },
+    { cx: 9.5, cy: 10, r: 4.4, fill: '#15803d' },
+    { cx: 20, cy: 13.5, r: 4.4, fill: '#15803d' },
+    { cx: 30.5, cy: 17, r: 4.4, fill: '#15803d' },
+    { cx: 11.5, cy: 29.5, r: 4.7, fill: '#dc2626' },
+    { cx: 28.5, cy: 29.5, r: 4.7, fill: '#dc2626' },
+    { cx: 11.5, cy: 41.5, r: 4.7, fill: '#dc2626' },
+    { cx: 28.5, cy: 41.5, r: 4.7, fill: '#dc2626' },
   ],
   8: [
-    { cx: 12, cy: 10, r: 4.2, fill: '#1d4ed8' },
-    { cx: 28, cy: 10, r: 4.2, fill: '#1d4ed8' },
-    { cx: 12, cy: 20.5, r: 4.2, fill: '#1d4ed8' },
-    { cx: 28, cy: 20.5, r: 4.2, fill: '#1d4ed8' },
-    { cx: 12, cy: 31.5, r: 4.2, fill: '#1d4ed8' },
-    { cx: 28, cy: 31.5, r: 4.2, fill: '#1d4ed8' },
-    { cx: 12, cy: 42, r: 4.2, fill: '#1d4ed8' },
-    { cx: 28, cy: 42, r: 4.2, fill: '#1d4ed8' },
+    { cx: 11.5, cy: 9.5, r: 4.5, fill: '#1d4ed8' },
+    { cx: 28.5, cy: 9.5, r: 4.5, fill: '#1d4ed8' },
+    { cx: 11.5, cy: 20.5, r: 4.5, fill: '#1d4ed8' },
+    { cx: 28.5, cy: 20.5, r: 4.5, fill: '#1d4ed8' },
+    { cx: 11.5, cy: 31.5, r: 4.5, fill: '#1d4ed8' },
+    { cx: 28.5, cy: 31.5, r: 4.5, fill: '#1d4ed8' },
+    { cx: 11.5, cy: 42.5, r: 4.5, fill: '#1d4ed8' },
+    { cx: 28.5, cy: 42.5, r: 4.5, fill: '#1d4ed8' },
   ],
   9: [
-    { cx: 10, cy: 12, r: 4.3, fill: '#15803d' },
-    { cx: 20, cy: 12, r: 4.3, fill: '#15803d' },
-    { cx: 30, cy: 12, r: 4.3, fill: '#15803d' },
-    { cx: 10, cy: 26, r: 4.3, fill: '#dc2626' },
-    { cx: 20, cy: 26, r: 4.3, fill: '#dc2626' },
-    { cx: 30, cy: 26, r: 4.3, fill: '#dc2626' },
-    { cx: 10, cy: 40, r: 4.3, fill: '#1d4ed8' },
-    { cx: 20, cy: 40, r: 4.3, fill: '#1d4ed8' },
-    { cx: 30, cy: 40, r: 4.3, fill: '#1d4ed8' },
+    { cx: 9.5, cy: 11, r: 4.5, fill: '#15803d' },
+    { cx: 20, cy: 11, r: 4.5, fill: '#15803d' },
+    { cx: 30.5, cy: 11, r: 4.5, fill: '#15803d' },
+    { cx: 9.5, cy: 26, r: 4.5, fill: '#dc2626' },
+    { cx: 20, cy: 26, r: 4.5, fill: '#dc2626' },
+    { cx: 30.5, cy: 26, r: 4.5, fill: '#dc2626' },
+    { cx: 9.5, cy: 41, r: 4.5, fill: '#1d4ed8' },
+    { cx: 20, cy: 41, r: 4.5, fill: '#1d4ed8' },
+    { cx: 30.5, cy: 41, r: 4.5, fill: '#1d4ed8' },
   ],
 };
 
@@ -88,64 +101,64 @@ type StickSpec = { x: number; y: number; h: number; fill: string; rot?: number }
 
 const BAMBOO_LAYOUTS: Record<number, StickSpec[]> = {
   2: [
-    { x: 20, y: 15, h: 14, fill: '#1d4ed8' },
-    { x: 20, y: 37, h: 14, fill: '#15803d' },
+    { x: 20, y: 14.5, h: 15, fill: '#1d4ed8' },
+    { x: 20, y: 37.5, h: 15, fill: '#15803d' },
   ],
   3: [
-    { x: 20, y: 15, h: 13, fill: '#1d4ed8' },
-    { x: 12, y: 37, h: 13, fill: '#15803d' },
-    { x: 28, y: 37, h: 13, fill: '#15803d' },
+    { x: 20, y: 14.5, h: 14, fill: '#1d4ed8' },
+    { x: 11.5, y: 37.5, h: 14, fill: '#15803d' },
+    { x: 28.5, y: 37.5, h: 14, fill: '#15803d' },
   ],
   4: [
-    { x: 12, y: 15, h: 13, fill: '#1d4ed8' },
-    { x: 28, y: 15, h: 13, fill: '#15803d' },
-    { x: 12, y: 37, h: 13, fill: '#15803d' },
-    { x: 28, y: 37, h: 13, fill: '#1d4ed8' },
+    { x: 11.5, y: 14.5, h: 14, fill: '#1d4ed8' },
+    { x: 28.5, y: 14.5, h: 14, fill: '#15803d' },
+    { x: 11.5, y: 37.5, h: 14, fill: '#15803d' },
+    { x: 28.5, y: 37.5, h: 14, fill: '#1d4ed8' },
   ],
   5: [
-    { x: 10, y: 15, h: 13, fill: '#15803d' },
-    { x: 30, y: 15, h: 13, fill: '#1d4ed8' },
-    { x: 20, y: 26, h: 13, fill: '#dc2626' },
-    { x: 10, y: 37, h: 13, fill: '#1d4ed8' },
-    { x: 30, y: 37, h: 13, fill: '#15803d' },
+    { x: 9.5, y: 14.5, h: 13.5, fill: '#15803d' },
+    { x: 30.5, y: 14.5, h: 13.5, fill: '#1d4ed8' },
+    { x: 20, y: 26, h: 13.5, fill: '#dc2626' },
+    { x: 9.5, y: 37.5, h: 13.5, fill: '#1d4ed8' },
+    { x: 30.5, y: 37.5, h: 13.5, fill: '#15803d' },
   ],
   6: [
-    { x: 10, y: 15, h: 13, fill: '#15803d' },
-    { x: 20, y: 15, h: 13, fill: '#15803d' },
-    { x: 30, y: 15, h: 13, fill: '#15803d' },
-    { x: 10, y: 37, h: 13, fill: '#1d4ed8' },
-    { x: 20, y: 37, h: 13, fill: '#1d4ed8' },
-    { x: 30, y: 37, h: 13, fill: '#1d4ed8' },
+    { x: 9.5, y: 14.5, h: 13.5, fill: '#15803d' },
+    { x: 20, y: 14.5, h: 13.5, fill: '#15803d' },
+    { x: 30.5, y: 14.5, h: 13.5, fill: '#15803d' },
+    { x: 9.5, y: 37.5, h: 13.5, fill: '#1d4ed8' },
+    { x: 20, y: 37.5, h: 13.5, fill: '#1d4ed8' },
+    { x: 30.5, y: 37.5, h: 13.5, fill: '#1d4ed8' },
   ],
   7: [
-    { x: 20, y: 10, h: 10, fill: '#dc2626' },
-    { x: 10, y: 25, h: 11, fill: '#15803d' },
-    { x: 20, y: 25, h: 11, fill: '#1d4ed8' },
-    { x: 30, y: 25, h: 11, fill: '#15803d' },
-    { x: 10, y: 40, h: 11, fill: '#15803d' },
-    { x: 20, y: 40, h: 11, fill: '#1d4ed8' },
-    { x: 30, y: 40, h: 11, fill: '#15803d' },
+    { x: 20, y: 9.5, h: 10.5, fill: '#dc2626' },
+    { x: 9.5, y: 25, h: 11.5, fill: '#15803d' },
+    { x: 20, y: 25, h: 11.5, fill: '#1d4ed8' },
+    { x: 30.5, y: 25, h: 11.5, fill: '#15803d' },
+    { x: 9.5, y: 40.5, h: 11.5, fill: '#15803d' },
+    { x: 20, y: 40.5, h: 11.5, fill: '#1d4ed8' },
+    { x: 30.5, y: 40.5, h: 11.5, fill: '#15803d' },
   ],
   8: [
-    { x: 10, y: 14, h: 11, fill: '#15803d' },
-    { x: 17, y: 14, h: 11, fill: '#15803d', rot: 22 },
-    { x: 23, y: 14, h: 11, fill: '#15803d', rot: -22 },
-    { x: 30, y: 14, h: 11, fill: '#15803d' },
-    { x: 10, y: 38, h: 11, fill: '#1d4ed8' },
-    { x: 17, y: 38, h: 11, fill: '#1d4ed8', rot: -22 },
-    { x: 23, y: 38, h: 11, fill: '#1d4ed8', rot: 22 },
-    { x: 30, y: 38, h: 11, fill: '#1d4ed8' },
+    { x: 9, y: 14, h: 12, fill: '#15803d' },
+    { x: 16.8, y: 14, h: 12, fill: '#15803d', rot: 20 },
+    { x: 23.2, y: 14, h: 12, fill: '#15803d', rot: -20 },
+    { x: 31, y: 14, h: 12, fill: '#15803d' },
+    { x: 9, y: 38, h: 12, fill: '#1d4ed8' },
+    { x: 16.8, y: 38, h: 12, fill: '#1d4ed8', rot: -20 },
+    { x: 23.2, y: 38, h: 12, fill: '#1d4ed8', rot: 20 },
+    { x: 31, y: 38, h: 12, fill: '#1d4ed8' },
   ],
   9: [
-    { x: 10, y: 12, h: 10, fill: '#dc2626' },
-    { x: 20, y: 12, h: 10, fill: '#1d4ed8' },
-    { x: 30, y: 12, h: 10, fill: '#15803d' },
-    { x: 10, y: 26, h: 10, fill: '#dc2626' },
-    { x: 20, y: 26, h: 10, fill: '#1d4ed8' },
-    { x: 30, y: 26, h: 10, fill: '#15803d' },
-    { x: 10, y: 40, h: 10, fill: '#dc2626' },
-    { x: 20, y: 40, h: 10, fill: '#1d4ed8' },
-    { x: 30, y: 40, h: 10, fill: '#15803d' },
+    { x: 9.5, y: 11, h: 10.5, fill: '#dc2626' },
+    { x: 20, y: 11, h: 10.5, fill: '#1d4ed8' },
+    { x: 30.5, y: 11, h: 10.5, fill: '#15803d' },
+    { x: 9.5, y: 26, h: 10.5, fill: '#dc2626' },
+    { x: 20, y: 26, h: 10.5, fill: '#1d4ed8' },
+    { x: 30.5, y: 26, h: 10.5, fill: '#15803d' },
+    { x: 9.5, y: 41, h: 10.5, fill: '#dc2626' },
+    { x: 20, y: 41, h: 10.5, fill: '#1d4ed8' },
+    { x: 30.5, y: 41, h: 10.5, fill: '#15803d' },
   ],
 };
 
@@ -157,32 +170,32 @@ function TileFaceSvg({ code }: { code: VirtualTileCode }) {
     return (
       <svg viewBox="0 0 40 52" className="h-full w-full" aria-hidden="true">
         <rect
-          x="3"
-          y="3"
-          width="34"
-          height="46"
+          x="2.5"
+          y="2.5"
+          width="35"
+          height="47"
           rx="4"
           fill="none"
           stroke={accent}
-          strokeWidth="1.2"
-          strokeOpacity="0.35"
+          strokeWidth="1.4"
+          strokeOpacity="0.45"
         />
         <text
-          x="32"
+          x="33.5"
           y="13"
           textAnchor="end"
-          fontSize="9"
-          fontWeight="800"
+          fontSize="10"
+          fontWeight="900"
           fill={accent}
         >
           {meta.number}
         </text>
         <text
           x="20"
-          y="36"
+          y="37"
           textAnchor="middle"
-          fontSize="21"
-          fontWeight="800"
+          fontSize="22"
+          fontWeight="900"
           fill={accent}
           fontFamily="'Noto Serif SC', 'PingFang SC', 'Microsoft YaHei', serif"
         >
@@ -200,20 +213,20 @@ function TileFaceSvg({ code }: { code: VirtualTileCode }) {
       <svg viewBox="0 0 40 52" className="h-full w-full" aria-hidden="true">
         <text
           x="20"
-          y="22"
+          y="22.5"
           textAnchor="middle"
-          fontSize="17"
+          fontSize="18.5"
           fontWeight="900"
-          fill="#1e293b"
+          fill="#0f172a"
           fontFamily="'Noto Serif SC', 'PingFang SC', 'Microsoft YaHei', serif"
         >
           {WAN_CHARS[rank]}
         </text>
         <text
           x="20"
-          y="43"
+          y="44.5"
           textAnchor="middle"
-          fontSize="18"
+          fontSize="19"
           fontWeight="900"
           fill="#dc2626"
           fontFamily="'Noto Serif SC', 'PingFang SC', 'Microsoft YaHei', serif"
@@ -237,9 +250,9 @@ function TileFaceSvg({ code }: { code: VirtualTileCode }) {
               r={d.r * 0.56}
               fill="none"
               stroke="#fffdf7"
-              strokeWidth="1.3"
+              strokeWidth="1.35"
             />
-            <circle cx={d.cx} cy={d.cy} r={d.r * 0.22} fill="#fffdf7" />
+            <circle cx={d.cx} cy={d.cy} r={d.r * 0.24} fill="#fffdf7" />
           </g>
         ))}
       </svg>
@@ -248,17 +261,17 @@ function TileFaceSvg({ code }: { code: VirtualTileCode }) {
 
   if (suit === 's') {
     if (rank === 1) {
-      // Stylized 1-Bamboo bird emblem
+      // Crisp 1-Bamboo bird emblem
       return (
         <svg viewBox="0 0 40 52" className="h-full w-full" aria-hidden="true">
-          <circle cx="20" cy="14" r="5" fill="#15803d" />
-          <circle cx="21.5" cy="13" r="1.2" fill="#fffdf7" />
-          <polygon points="25,13 30,15 25,16.5" fill="#dc2626" />
-          <ellipse cx="20" cy="28" rx="9" ry="11" fill="#15803d" />
-          <ellipse cx="20" cy="29" rx="5" ry="7" fill="#dc2626" opacity="0.85" />
-          <path d="M12 36 L8 45 L16 42 Z" fill="#1d4ed8" />
-          <path d="M28 36 L32 45 L24 42 Z" fill="#1d4ed8" />
-          <path d="M17 39 L20 47 L23 39 Z" fill="#15803d" />
+          <circle cx="20" cy="13.5" r="5.2" fill="#15803d" />
+          <circle cx="21.6" cy="12.5" r="1.3" fill="#fffdf7" />
+          <polygon points="25,12.5 31,14.8 25,16.5" fill="#dc2626" />
+          <ellipse cx="20" cy="28" rx="9.5" ry="11.5" fill="#15803d" />
+          <ellipse cx="20" cy="29" rx="5.2" ry="7.2" fill="#dc2626" opacity="0.88" />
+          <path d="M12 36 L7.5 46 L16 42.5 Z" fill="#1d4ed8" />
+          <path d="M28 36 L32.5 46 L24 42.5 Z" fill="#1d4ed8" />
+          <path d="M16.5 39 L20 48 L23.5 39 Z" fill="#15803d" />
         </svg>
       );
     }
@@ -271,20 +284,20 @@ function TileFaceSvg({ code }: { code: VirtualTileCode }) {
             transform={s.rot ? `rotate(${s.rot} ${s.x} ${s.y})` : undefined}
           >
             <rect
-              x={s.x - 2.3}
+              x={s.x - 2.5}
               y={s.y - s.h / 2}
-              width="4.6"
+              width="5"
               height={s.h}
-              rx="2.2"
+              rx="2.4"
               fill={s.fill}
             />
             <line
-              x1={s.x - 2.3}
+              x1={s.x - 2.5}
               y1={s.y}
-              x2={s.x + 2.3}
+              x2={s.x + 2.5}
               y2={s.y}
               stroke="#fffdf7"
-              strokeWidth="1.2"
+              strokeWidth="1.35"
             />
           </g>
         ))}
@@ -297,9 +310,9 @@ function TileFaceSvg({ code }: { code: VirtualTileCode }) {
       <svg viewBox="0 0 40 52" className="h-full w-full" aria-hidden="true">
         <text
           x="20"
-          y="35"
+          y="36"
           textAnchor="middle"
-          fontSize="24"
+          fontSize="26"
           fontWeight="900"
           fill="#0f172a"
           fontFamily="'Noto Serif SC', 'PingFang SC', 'Microsoft YaHei', serif"
@@ -316,9 +329,9 @@ function TileFaceSvg({ code }: { code: VirtualTileCode }) {
       <svg viewBox="0 0 40 52" className="h-full w-full" aria-hidden="true">
         <text
           x="20"
-          y="36"
+          y="37"
           textAnchor="middle"
-          fontSize="25"
+          fontSize="26.5"
           fontWeight="900"
           fill="#dc2626"
           fontFamily="'Noto Serif SC', 'PingFang SC', 'Microsoft YaHei', serif"
@@ -333,9 +346,9 @@ function TileFaceSvg({ code }: { code: VirtualTileCode }) {
       <svg viewBox="0 0 40 52" className="h-full w-full" aria-hidden="true">
         <text
           x="20"
-          y="35"
+          y="36"
           textAnchor="middle"
-          fontSize="24"
+          fontSize="25.5"
           fontWeight="900"
           fill="#15803d"
           fontFamily="'Noto Serif SC', 'PingFang SC', 'Microsoft YaHei', serif"
@@ -348,14 +361,14 @@ function TileFaceSvg({ code }: { code: VirtualTileCode }) {
   return (
     <svg viewBox="0 0 40 52" className="h-full w-full" aria-hidden="true">
       <rect
-        x="7"
-        y="8"
-        width="26"
-        height="36"
-        rx="3"
+        x="6.5"
+        y="7.5"
+        width="27"
+        height="37"
+        rx="3.2"
         fill="none"
         stroke="#1d4ed8"
-        strokeWidth="2.8"
+        strokeWidth="3.2"
       />
       <rect
         x="11"
@@ -365,8 +378,8 @@ function TileFaceSvg({ code }: { code: VirtualTileCode }) {
         rx="1.5"
         fill="none"
         stroke="#1d4ed8"
-        strokeWidth="1"
-        strokeDasharray="2 2"
+        strokeWidth="1.15"
+        strokeDasharray="2.2 2"
       />
     </svg>
   );
@@ -378,10 +391,15 @@ export const MahjongTile = memo(function MahjongTile({
   faceDown = false,
   selected = false,
   highlighted = false,
+  matched = false,
+  isLatestDiscard = false,
+  animateDraw = false,
   freshDraw = false,
   disabled = false,
   showIndex = false,
   onClick,
+  onMouseEnter,
+  onMouseLeave,
   className = '',
 }: {
   code?: VirtualTileCode;
@@ -389,10 +407,15 @@ export const MahjongTile = memo(function MahjongTile({
   faceDown?: boolean;
   selected?: boolean;
   highlighted?: boolean;
+  matched?: boolean;
+  isLatestDiscard?: boolean;
+  animateDraw?: boolean;
   freshDraw?: boolean;
   disabled?: boolean;
   showIndex?: boolean;
   onClick?: () => void;
+  onMouseEnter?: () => void;
+  onMouseLeave?: () => void;
   className?: string;
 }) {
   const sizeCls = SIZE_CLASSES[size];
@@ -401,9 +424,9 @@ export const MahjongTile = memo(function MahjongTile({
     return (
       <div
         aria-hidden="true"
-        className={`relative shrink-0 select-none border border-emerald-900/80 bg-gradient-to-b from-emerald-600 to-emerald-800 shadow-[0_2px_0_#064e3b] ${sizeCls} ${className}`}
+        className={`relative shrink-0 select-none border border-emerald-950/90 bg-gradient-to-b from-emerald-500 via-emerald-700 to-emerald-900 shadow-[0_2.5px_0_#022c22,0_3px_5px_rgba(0,0,0,0.3)] ${sizeCls} ${className}`}
       >
-        <div className="absolute inset-[2px] rounded-[4px] border border-emerald-400/25" />
+        <div className="absolute inset-[2px] rounded-[4px] border border-emerald-300/30 bg-emerald-600/20" />
       </div>
     );
   }
@@ -411,25 +434,54 @@ export const MahjongTile = memo(function MahjongTile({
   const interactive = Boolean(onClick) && !disabled;
   const Wrapper = interactive ? 'button' : 'div';
   const indexLabel = showIndex ? formatVirtualTileShortIndex(code) : null;
+  const compactBadge = size === 'xs' || size === 'discard';
+
+  const stateCls = selected
+    ? 'z-10 -translate-y-3 border-amber-400 ring-2 ring-amber-400 shadow-[0_8px_16px_rgba(0,0,0,0.45)]'
+    : isLatestDiscard || highlighted
+    ? 'z-10 border-amber-400 ring-2 ring-amber-400 shadow-[0_0_14px_rgba(251,191,36,0.75),0_2.5px_0_#92400e]'
+    : matched
+    ? 'z-10 border-sky-400 ring-2 ring-sky-400 shadow-[0_0_12px_rgba(56,189,248,0.75),0_2.5px_0_#0369a1]'
+    : 'border-[#d6ccb4] shadow-[0_2.5px_0_#065f46,0_3px_5px_rgba(0,0,0,0.3)]';
+
+  const animCls = isLatestDiscard
+    ? 'mj-discard-drop'
+    : animateDraw
+    ? 'mj-draw-in'
+    : '';
 
   return (
     <Wrapper
       type={interactive ? 'button' : undefined}
       onClick={interactive ? onClick : undefined}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
       aria-label={formatVirtualTileShortIndex(code)}
-      className={`relative inline-flex shrink-0 select-none items-center justify-center border bg-gradient-to-b from-[#fffdf7] via-[#faf6ec] to-[#efe8d5] transition-transform duration-150 ${sizeCls} ${
-        selected
-          ? '-translate-y-3 border-amber-400 ring-2 ring-amber-400 shadow-[0_6px_12px_rgba(0,0,0,0.4)]'
-          : highlighted
-          ? 'border-amber-400 ring-2 ring-amber-400/90 shadow-[0_3px_0_#b45309]'
-          : 'border-[#d6ccb4] shadow-[0_2.5px_0_#0f5132,0_3px_5px_rgba(0,0,0,0.28)]'
-      } ${interactive ? 'cursor-pointer hover:-translate-y-1.5 active:translate-y-0' : ''} ${
-        freshDraw ? 'ml-2 sm:ml-3' : ''
-      } ${disabled ? 'opacity-65' : ''} ${className}`}
+      className={`relative inline-flex shrink-0 select-none items-center justify-center border bg-gradient-to-b from-[#ffffff] via-[#fcf8ee] to-[#ece3ce] transition-transform duration-150 ${sizeCls} ${stateCls} ${animCls} ${
+        interactive
+          ? 'cursor-pointer hover:-translate-y-1.5 active:translate-y-0'
+          : ''
+      } ${freshDraw ? 'ml-2 sm:ml-3' : ''} ${
+        disabled ? 'opacity-65' : ''
+      } ${className}`}
     >
       <TileFaceSvg code={code} />
-      {indexLabel && size !== 'xs' && (
-        <span className="pointer-events-none absolute left-0.5 top-0.5 rounded bg-white/85 px-0.5 text-[8px] font-black leading-none text-slate-600">
+
+      {isLatestDiscard && (
+        <span
+          aria-hidden="true"
+          className="mj-beacon-bob pointer-events-none absolute -top-2 left-1/2 h-2.5 w-2.5 rounded-full border border-amber-950 bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.95)]"
+        />
+      )}
+
+      {indexLabel && (
+        <span
+          className={`pointer-events-none absolute left-[1.5px] top-[1.5px] rounded bg-white/92 font-black leading-none text-slate-800 ring-1 ring-slate-900/10 ${
+            compactBadge
+              ? 'px-[2px] py-[0.5px] text-[7.5px]'
+              : 'px-1 py-[1px] text-[8.5px] sm:text-[9px]'
+          }`}
+        >
           {indexLabel}
         </span>
       )}

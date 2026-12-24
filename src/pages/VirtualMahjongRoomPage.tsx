@@ -2,24 +2,31 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  Bot,
   Loader2,
   RefreshCw,
+  RotateCcw,
   Trophy,
   WifiOff,
 } from 'lucide-react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { VirtualHandResultModal } from '../components/mahjong/virtual/VirtualHandResultModal';
 import { VirtualLobbyOverlay } from '../components/mahjong/virtual/VirtualLobbyOverlay';
 import { VirtualTableBoard } from '../components/mahjong/virtual/VirtualTableBoard';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
+import { useLocalVirtualMahjongRoom } from '../hooks/useLocalVirtualMahjongRoom';
 import { useVirtualMahjongRoom } from '../hooks/useVirtualMahjongRoom';
+import { hasBotSeats } from '../lib/mahjong/virtual';
 import {
   isMahjongSoundMuted,
   playCallPromptSound,
+  playFlowerSound,
   playInstantBonusSound,
+  playMeldCallSound,
   playTileDiscardSound,
+  playTileDrawSound,
   playWinFanfareSound,
   setMahjongSoundMuted,
 } from '../lib/mahjong/virtual/sounds';
@@ -27,6 +34,7 @@ import {
   syncVirtualLedgerToMeet,
   syncVirtualRoomDirectory,
 } from '../lib/mahjongVirtualService';
+import type { MahjongVariant } from '../types';
 
 async function copyText(text: string): Promise<void> {
   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
@@ -43,8 +51,18 @@ async function copyText(text: string): Promise<void> {
   document.body.removeChild(ta);
 }
 
-export function VirtualMahjongRoomPage() {
+function parseVariantParam(raw: string | null): MahjongVariant {
+  if (raw === 'hongkong' || raw === 'mcr' || raw === 'singapore') return raw;
+  return 'singapore';
+}
+
+export function VirtualMahjongRoomPage({
+  practiceMode = false,
+}: {
+  practiceMode?: boolean;
+}) {
   const { roomId } = useParams<{ roomId: string }>();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { user, profile } = useAuth();
   const toast = useToast();
@@ -52,20 +70,45 @@ export function VirtualMahjongRoomPage() {
   const [muted, setMuted] = useState(() => isMahjongSoundMuted());
   const [confirmEnd, setConfirmEnd] = useState(false);
 
-  const {
-    state,
-    connectionStatus,
-    serverError,
-    clearError,
-    recentEmotes,
-    sendAction,
-  } = useVirtualMahjongRoom({
-    roomId,
+  const practiceVariant = parseVariantParam(searchParams.get('variant'));
+  const practiceAutoDeal = searchParams.get('autodeal') !== '0';
+
+  const onlineRoom = useVirtualMahjongRoom({
+    roomId: practiceMode ? undefined : roomId,
     displayName: profile?.displayName ?? 'Player',
   });
 
+  const localRoom = useLocalVirtualMahjongRoom({
+    enabled: practiceMode,
+    uid: user?.uid ?? 'local-player',
+    displayName: profile?.displayName ?? 'Player',
+    initialVariant: practiceVariant,
+    autoDeal: practiceAutoDeal,
+  });
+
+  const state = practiceMode ? localRoom.state : onlineRoom.state;
+  const connectionStatus = practiceMode
+    ? localRoom.connectionStatus
+    : onlineRoom.connectionStatus;
+  const serverError = practiceMode
+    ? localRoom.serverError
+    : onlineRoom.serverError;
+  const clearError = practiceMode
+    ? localRoom.clearError
+    : onlineRoom.clearError;
+  const recentEmotes = practiceMode
+    ? localRoom.recentEmotes
+    : onlineRoom.recentEmotes;
+  const sendAction = practiceMode
+    ? localRoom.sendAction
+    : onlineRoom.sendAction;
+
+  const isBotTable = Boolean(state && (practiceMode || hasBotSeats(state)));
+
   // Sound effect triggers on state diffs
   const prevDiscardRef = useRef<string | null>(null);
+  const prevActionRef = useRef<string | null>(null);
+  const prevMyDrawRef = useRef<string | null>(null);
   const prevInstantRef = useRef<string | null>(null);
   const prevResultRef = useRef<number | null>(null);
   const prevHadClaimRef = useRef(false);
@@ -80,6 +123,38 @@ export function VirtualMahjongRoomPage() {
       playTileDiscardSound();
     }
     prevDiscardRef.current = discardKey;
+
+    const actionEvt = state.lastActionEvent ?? null;
+    if (actionEvt && actionEvt.id !== prevActionRef.current) {
+      if (actionEvt.kind === 'pong' || actionEvt.kind === 'chow') {
+        playMeldCallSound(actionEvt.kind);
+      } else if (
+        actionEvt.kind === 'kong' ||
+        actionEvt.kind === 'concealed_kong' ||
+        actionEvt.kind === 'added_kong'
+      ) {
+        playMeldCallSound('kong');
+      } else if (actionEvt.kind === 'flower') {
+        playFlowerSound();
+      }
+      prevActionRef.current = actionEvt.id;
+    }
+
+    // Soft draw rustle when it becomes the viewer's turn with a fresh draw
+    const mySeatView =
+      state.viewerSeat !== null ? state.seats[state.viewerSeat] : null;
+    const myDrawKey =
+      state.status === 'playing' &&
+      state.turnPhase === 'awaiting_action' &&
+      state.turnSeat === state.viewerSeat &&
+      mySeatView?.drawnTileUid !== null &&
+      mySeatView?.drawnTileUid !== undefined
+        ? `${state.handNumber}-${mySeatView.drawnTileUid}`
+        : null;
+    if (myDrawKey && myDrawKey !== prevMyDrawRef.current) {
+      playTileDrawSound();
+    }
+    prevMyDrawRef.current = myDrawKey;
 
     const instantKey = state.lastInstantNotice?.id ?? null;
     if (instantKey && instantKey !== prevInstantRef.current) {
@@ -105,15 +180,14 @@ export function VirtualMahjongRoomPage() {
     prevResultRef.current = resultHand;
   }, [state]);
 
-  // Low-frequency Firestore directory & Meet/Leaderboard sync (Spark-safe!)
+  // Low-frequency Firestore directory & Meet/Leaderboard sync (Spark-safe, human-only for leaderboard!)
   const lastDirSigRef = useRef<string>('');
   const lastSyncedLedgerCountRef = useRef<number>(-1);
   const lastFinalizedRef = useRef(false);
 
   useEffect(() => {
-    if (!state || !user?.uid) return;
+    if (practiceMode || !state || !user?.uid) return;
 
-    // Only the Host (or East seat fallback if Host is offline) writes to Firestore
     const hostSeat = state.seats.find((s) => s.player?.uid === state.hostId);
     const hostConnected =
       state.hostId === user.uid || Boolean(hostSeat?.player?.connected);
@@ -142,6 +216,9 @@ export function VirtualMahjongRoomPage() {
       void syncVirtualRoomDirectory(state).catch(() => {});
     }
 
+    // Never sync bot-assisted games to the ranked MatchUp Leaderboard / Meet Ledger!
+    if (hasBotSeats(state)) return;
+
     const shouldFinalize = state.status === 'ended' && !lastFinalizedRef.current;
     const ledgerGrew =
       state.ledgerEvents.length > 0 &&
@@ -154,7 +231,7 @@ export function VirtualMahjongRoomPage() {
         finalizeMeetAsCompleted: shouldFinalize,
       }).catch(() => {});
     }
-  }, [state, user?.uid]);
+  }, [practiceMode, state, user?.uid]);
 
   function handleToggleMute() {
     const next = !muted;
@@ -163,7 +240,7 @@ export function VirtualMahjongRoomPage() {
   }
 
   async function handleCopyInvite(mode: 'link' | 'code') {
-    if (!state) return;
+    if (!state || practiceMode) return;
     const shareUrl = `${window.location.origin}${window.location.pathname}#/mahjong/rooms/${state.roomId}`;
     const text =
       mode === 'code'
@@ -182,29 +259,39 @@ export function VirtualMahjongRoomPage() {
   }
 
   function handleLeaveRoom() {
-    if (state?.meetId && !state.status.startsWith('lobby')) {
+    if (!practiceMode && state?.meetId && !state.status.startsWith('lobby')) {
       navigate(`/meets/${state.meetId}?tab=matches`);
     } else {
       navigate('/mahjong/virtual');
     }
   }
 
-  if (connectionStatus === 'unconfigured') {
+  if (!practiceMode && connectionStatus === 'unconfigured') {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-slate-950 px-5 text-center text-white">
         <WifiOff className="h-10 w-10 text-amber-400" />
         <h1 className="mt-3 text-lg font-black">Virtual Server Not Configured</h1>
         <p className="mt-1 max-w-sm text-xs text-slate-400">
           Set <code className="font-mono text-amber-300">VITE_MAHJONG_WS_URL</code>{' '}
-          after deploying <code className="font-mono">workers/mahjong-worker</code>.
+          after deploying <code className="font-mono">workers/mahjong-worker</code>,
+          or play offline in Solo vs Bots practice mode.
         </p>
-        <Link
-          to="/mahjong/virtual"
-          className="mt-5 inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-xs font-extrabold text-white"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Back to Virtual Lobby
-        </Link>
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          <Link
+            to="/mahjong/practice?variant=singapore&autodeal=1"
+            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-amber-400 px-4 text-xs font-black text-slate-950"
+          >
+            <Bot className="h-4 w-4" />
+            Solo vs Bots (Practice)
+          </Link>
+          <Link
+            to="/mahjong/virtual"
+            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-xs font-extrabold text-white"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Back to Virtual Lobby
+          </Link>
+        </div>
       </div>
     );
   }
@@ -242,7 +329,7 @@ export function VirtualMahjongRoomPage() {
     );
   }
 
-  const currentUid = user?.uid ?? '';
+  const currentUid = user?.uid ?? 'local-player';
 
   // Session Ended Summary Screen
   if (state.status === 'ended') {
@@ -257,11 +344,20 @@ export function VirtualMahjongRoomPage() {
       <div className="flex min-h-screen flex-col items-center justify-center bg-[radial-gradient(ellipse_at_center,_#166534_0%,_#064e3b_55%,_#022c22_100%)] p-4 text-white">
         <div className="w-full max-w-md rounded-3xl border border-emerald-400/30 bg-slate-950/85 p-5 shadow-2xl backdrop-blur-md">
           <div className="flex items-center gap-2 text-amber-300">
-            <Trophy className="h-6 w-6" />
-            <h1 className="text-lg font-black">Session Saved to Leaderboard</h1>
+            {isBotTable ? (
+              <Bot className="h-6 w-6 text-sky-300" />
+            ) : (
+              <Trophy className="h-6 w-6" />
+            )}
+            <h1 className="text-lg font-black">
+              {isBotTable
+                ? 'Practice Session Complete'
+                : 'Session Saved to Leaderboard'}
+            </h1>
           </div>
           <p className="mt-1 text-xs text-slate-300">
             {state.title} · {handsPlayed} hand{handsPlayed === 1 ? '' : 's'} played
+            {isBotTable && ' · Unranked bot practice'}
           </p>
 
           <div className="mt-4 space-y-2">
@@ -299,20 +395,40 @@ export function VirtualMahjongRoomPage() {
           </div>
 
           <div className="mt-5 grid grid-cols-2 gap-2">
-            {state.meetId && (
-              <Link
-                to={`/meets/${state.meetId}?tab=standings`}
-                className="flex min-h-[44px] items-center justify-center rounded-xl bg-emerald-500 px-3 text-xs font-black text-slate-950 hover:bg-emerald-400"
+            {practiceMode ? (
+              <button
+                type="button"
+                onClick={() =>
+                  navigate(
+                    `/mahjong/practice?variant=${state.config.variant}&autodeal=1&r=${Date.now()}`,
+                    { replace: true }
+                  )
+                }
+                className="col-span-2 flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3 text-xs font-black text-slate-950 hover:bg-amber-300"
               >
-                View Meet Ledger
-              </Link>
+                <RotateCcw className="h-3.5 w-3.5" />
+                Play Another Practice Table
+              </button>
+            ) : (
+              <>
+                {!isBotTable && state.meetId && (
+                  <Link
+                    to={`/meets/${state.meetId}?tab=standings`}
+                    className="flex min-h-[44px] items-center justify-center rounded-xl bg-emerald-500 px-3 text-xs font-black text-slate-950 hover:bg-emerald-400"
+                  >
+                    View Meet Ledger
+                  </Link>
+                )}
+                <Link
+                  to="/leaderboard"
+                  className={`flex min-h-[44px] items-center justify-center rounded-xl border border-white/15 bg-white/10 px-3 text-xs font-extrabold text-white hover:bg-white/20 ${
+                    isBotTable || !state.meetId ? 'col-span-2' : ''
+                  }`}
+                >
+                  Leaderboard
+                </Link>
+              </>
             )}
-            <Link
-              to="/leaderboard"
-              className="flex min-h-[44px] items-center justify-center rounded-xl border border-white/15 bg-white/10 px-3 text-xs font-extrabold text-white hover:bg-white/20"
-            >
-              Leaderboard
-            </Link>
             <Link
               to="/mahjong/virtual"
               className="col-span-2 flex min-h-[42px] items-center justify-center rounded-xl border border-white/10 text-xs font-bold text-slate-300 hover:bg-white/10"
@@ -326,9 +442,9 @@ export function VirtualMahjongRoomPage() {
   }
 
   return (
-    <div className="relative min-h-screen">
+    <div className="relative min-h-dvh">
       {/* Reconnecting / Error Banners */}
-      {connectionStatus === 'reconnecting' && (
+      {!practiceMode && connectionStatus === 'reconnecting' && (
         <div className="fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-2 bg-amber-500 px-3 py-1.5 text-xs font-black text-slate-950">
           <RefreshCw className="h-3.5 w-3.5 animate-spin" />
           <span>Connection interrupted — reconnecting...</span>
@@ -350,7 +466,7 @@ export function VirtualMahjongRoomPage() {
 
       {/* Lobby or Live Table */}
       {state.status === 'lobby' || state.status === 'countdown' ? (
-        <div className="min-h-screen bg-[radial-gradient(ellipse_at_center,_#166534_0%,_#064e3b_55%,_#022c22_100%)]">
+        <div className="min-h-dvh bg-[radial-gradient(ellipse_at_center,_#166534_0%,_#064e3b_55%,_#022c22_100%)]">
           <div className="flex items-center justify-between border-b border-white/10 bg-slate-950/50 px-3 py-2 text-white backdrop-blur-md">
             <button
               type="button"
@@ -361,7 +477,9 @@ export function VirtualMahjongRoomPage() {
               <span>Lobby</span>
             </button>
             <span className="text-xs font-bold text-emerald-200">
-              {state.viewerRole === 'player'
+              {practiceMode
+                ? 'Solo Practice vs Bots'
+                : state.viewerRole === 'player'
                 ? 'Seated Player'
                 : 'Watching as Spectator'}
             </span>
@@ -370,8 +488,14 @@ export function VirtualMahjongRoomPage() {
           <VirtualLobbyOverlay
             state={state}
             currentUid={currentUid}
+            practiceMode={practiceMode}
             onSit={(seatIndex) => sendAction({ type: 'sit', seatIndex })}
             onLeaveSeat={() => sendAction({ type: 'leave_seat' })}
+            onAddBot={(seatIndex) => sendAction({ type: 'add_bot', seatIndex })}
+            onRemoveBot={(seatIndex) =>
+              sendAction({ type: 'remove_bot', seatIndex })
+            }
+            onFillBots={() => sendAction({ type: 'fill_bots' })}
             onToggleReady={() => sendAction({ type: 'toggle_ready' })}
             onShuffleSeats={() => sendAction({ type: 'shuffle_seats' })}
             onStartGame={() => sendAction({ type: 'start_game' })}
@@ -393,6 +517,13 @@ export function VirtualMahjongRoomPage() {
           currentUid={currentUid}
           muted={muted}
           recentEmotes={recentEmotes}
+          practiceMode={practiceMode}
+          botSpeed={practiceMode ? localRoom.botSpeed : undefined}
+          onCycleBotSpeed={practiceMode ? localRoom.cycleBotSpeed : undefined}
+          peekBotHands={practiceMode ? localRoom.peekBotHands : undefined}
+          onTogglePeekBotHands={
+            practiceMode ? localRoom.togglePeekBotHands : undefined
+          }
           onToggleMute={handleToggleMute}
           onLeaveRoom={handleLeaveRoom}
           onCopyCode={() => void handleCopyInvite('code')}
@@ -427,9 +558,17 @@ export function VirtualMahjongRoomPage() {
 
       <ConfirmModal
         open={confirmEnd}
-        title="End Virtual Mahjong Session?"
-        message="This closes the virtual table and finalizes all completed hands onto the MatchUp Mahjong Leaderboard and History."
-        confirmLabel="End & Save Session"
+        title={
+          isBotTable
+            ? 'End Practice Session?'
+            : 'End Virtual Mahjong Session?'
+        }
+        message={
+          isBotTable
+            ? 'This ends the current bot practice session and shows the final summary. Bot games are not recorded on the ranked Leaderboard.'
+            : 'This closes the virtual table and finalizes all completed hands onto the MatchUp Mahjong Leaderboard and History.'
+        }
+        confirmLabel={isBotTable ? 'End Practice' : 'End & Save Session'}
         tone="danger"
         onConfirm={() => {
           setConfirmEnd(false);

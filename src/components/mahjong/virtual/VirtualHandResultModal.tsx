@@ -5,6 +5,7 @@ import {
   getScoreUnitLabel,
   getSeatWind,
 } from '../../../lib/mahjong';
+import { hasBotSeats } from '../../../lib/mahjong/virtual';
 import type {
   MahjongSeatIndex,
   VirtualClientViewState,
@@ -27,6 +28,7 @@ export function VirtualHandResultModal({
   if (!result) return null;
 
   const isHost = currentUid === state.hostId;
+  const isBotTable = hasBotSeats(state);
   const mySeat = state.viewerSeat;
   const myReady = mySeat !== null ? Boolean(state.seats[mySeat].player?.ready) : false;
   const readyCount = state.seats.filter((s) => s.player?.ready).length;
@@ -277,7 +279,7 @@ export function VirtualHandResultModal({
               className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-rose-400/40 bg-rose-500/15 px-3.5 text-xs font-extrabold text-rose-200 hover:bg-rose-500/25"
             >
               <Flag className="h-3.5 w-3.5" />
-              <span>End &amp; Save</span>
+              <span>{isBotTable ? 'End Practice' : 'End & Save'}</span>
             </button>
           )}
         </div>

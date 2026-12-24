@@ -897,6 +897,7 @@ export interface VirtualRoomSeat {
   ready: boolean;
   connected: boolean;
   joinedAt: number;
+  isBot?: boolean;
 }
 
 export interface VirtualSpectator {
@@ -995,6 +996,27 @@ export interface VirtualPendingRobKong {
   tile: VirtualTile;
 }
 
+export type VirtualTableActionKind =
+  | 'discard'
+  | 'pong'
+  | 'chow'
+  | 'kong'
+  | 'concealed_kong'
+  | 'added_kong'
+  | 'flower'
+  | 'hu'
+  | 'self_draw_hu'
+  | 'rob_kong';
+
+export interface VirtualTableActionEvent {
+  id: string;
+  seat: MahjongSeatIndex;
+  kind: VirtualTableActionKind;
+  tileCode?: VirtualTileCode | null;
+  actorName: string;
+  createdAt: number;
+}
+
 export interface VirtualClientViewState {
   roomId: string;
   roomCode: string;
@@ -1035,6 +1057,7 @@ export interface VirtualClientViewState {
   myClaimOptions: VirtualClaimOptions | null;
   mySubmittedClaim: VirtualClaimType | null;
   lastInstantNotice: VirtualInstantNotice | null;
+  lastActionEvent?: VirtualTableActionEvent | null;
   lastHandResult: VirtualHandResult | null;
   /** Completed hand/instant MahjongEvents awaiting or available for Firestore ledger sync */
   ledgerEvents: Omit<MahjongEvent, 'meetId'>[];
@@ -1046,6 +1069,7 @@ export interface VirtualRoomDirectorySeatSummary {
   seatIndex: MahjongSeatIndex;
   uid: string;
   displayName: string;
+  isBot?: boolean;
 }
 
 export interface VirtualRoomDirectoryDoc {

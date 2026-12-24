@@ -339,6 +339,7 @@ export async function syncVirtualRoomDirectory(
             seatIndex: s.seatIndex,
             uid: s.player.uid,
             displayName: s.player.displayName,
+            ...(s.player.isBot ? { isBot: true } : {}),
           }
         : null
     );

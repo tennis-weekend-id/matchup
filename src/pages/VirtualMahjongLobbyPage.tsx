@@ -2,12 +2,15 @@ import { useEffect, useState, type FormEvent } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  Bot,
   Clock,
   Eye,
   EyeOff,
   Gamepad2,
   KeyRound,
+  Play,
   Plus,
+  Settings2,
   Sparkles,
   Users,
   WifiOff,
@@ -58,6 +61,8 @@ export function VirtualMahjongLobbyPage() {
 
   // Create room panel
   const [showCreate, setShowCreate] = useState(false);
+  const [practiceVariant, setPracticeVariant] =
+    useState<MahjongVariant>('singapore');
   const [title, setTitle] = useState('');
   const [config, setConfig] = useState<MahjongConfig>(() =>
     getDefaultMahjongConfig('singapore')
@@ -171,6 +176,91 @@ export function VirtualMahjongLobbyPage() {
           {showCreate ? 'Close' : 'New Room'}
         </button>
       </header>
+
+      {/* Solo Practice vs Bots Card (Works Offline & Instant!) */}
+      <section className="rounded-2xl border border-emerald-300/70 bg-gradient-to-br from-emerald-700 via-emerald-800 to-teal-900 p-4 text-white shadow-sm dark:border-emerald-700/70">
+        <div className="flex items-start justify-between gap-2.5">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15 ring-1 ring-white/20">
+              <Bot className="h-5 w-5 text-amber-300" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <h2 className="text-sm font-black tracking-tight">
+                  Solo vs Bots (Practice)
+                </h2>
+                <span className="rounded-md bg-amber-400/20 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-200 ring-1 ring-amber-300/35">
+                  Instant · Offline-Ready
+                </span>
+              </div>
+              <p className="mt-0.5 text-[11px] text-emerald-100/90">
+                Play 1 vs 3 AI bots right away — test rules, tiles &amp; scoring
+                without waiting for 3 friends. Does not affect ranked Leaderboard.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-3 grid grid-cols-3 gap-1.5">
+          {(
+            [
+              { id: 'singapore', label: 'Singapore', sub: 'Tai' },
+              { id: 'hongkong', label: 'Hong Kong', sub: 'Fan' },
+              { id: 'mcr', label: 'China MCR', sub: '8-Pt' },
+            ] as const
+          ).map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              onClick={() => setPracticeVariant(v.id)}
+              className={`rounded-xl border px-2 py-1.5 text-left transition ${
+                practiceVariant === v.id
+                  ? 'border-amber-300 bg-white text-emerald-950 shadow-xs'
+                  : 'border-white/15 bg-white/10 text-emerald-50 hover:bg-white/15'
+              }`}
+            >
+              <div className="text-xs font-black">{v.label}</div>
+              <div
+                className={`text-[10px] font-bold ${
+                  practiceVariant === v.id
+                    ? 'text-emerald-700'
+                    : 'text-emerald-200/80'
+                }`}
+              >
+                {v.sub}
+              </div>
+            </button>
+          ))}
+        </div>
+
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              navigate(
+                `/mahjong/practice?variant=${practiceVariant}&autodeal=1`
+              )
+            }
+            className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3.5 text-xs font-black text-slate-950 shadow-sm transition hover:bg-amber-300"
+          >
+            <Play className="h-3.5 w-3.5" />
+            <span>Deal Instant Table</span>
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              navigate(
+                `/mahjong/practice?variant=${practiceVariant}&autodeal=0`
+              )
+            }
+            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-extrabold text-white transition hover:bg-white/20"
+            title="Configure rules & seats in lobby before dealing"
+          >
+            <Settings2 className="h-3.5 w-3.5" />
+            <span>Custom Rules</span>
+          </button>
+        </div>
+      </section>
 
       {!workerConfigured && (
         <div className="flex items-start gap-2.5 rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-200">

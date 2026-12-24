@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  Bot,
   Check,
   Clock,
   Copy,
@@ -12,6 +13,7 @@ import {
   Shuffle,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import { MahjongConfigFields } from '../MahjongConfigFields';
 import {
@@ -37,8 +39,12 @@ const TURN_TIMER_OPTIONS = [
 export function VirtualLobbyOverlay({
   state,
   currentUid,
+  practiceMode = false,
   onSit,
   onLeaveSeat,
+  onAddBot,
+  onRemoveBot,
+  onFillBots,
   onToggleReady,
   onShuffleSeats,
   onStartGame,
@@ -49,8 +55,12 @@ export function VirtualLobbyOverlay({
 }: {
   state: VirtualClientViewState;
   currentUid: string;
+  practiceMode?: boolean;
   onSit: (seatIndex: MahjongSeatIndex) => void;
   onLeaveSeat: () => void;
+  onAddBot: (seatIndex: MahjongSeatIndex) => void;
+  onRemoveBot: (seatIndex: MahjongSeatIndex) => void;
+  onFillBots: () => void;
   onToggleReady: () => void;
   onShuffleSeats: () => void;
   onStartGame: () => void;
@@ -59,7 +69,7 @@ export function VirtualLobbyOverlay({
   onSetTurnTimer: (seconds: number) => void;
   onCopyInvite: (mode: 'link' | 'code') => void;
 }) {
-  const [showRulesEditor, setShowRulesEditor] = useState(false);
+  const [showRulesEditor, setShowRulesEditor] = useState(practiceMode);
   const [countdownSec, setCountdownSec] = useState<number | null>(null);
 
   const isHost = currentUid === state.hostId;
@@ -67,6 +77,7 @@ export function VirtualLobbyOverlay({
   const myPlayer = mySeat !== null ? state.seats[mySeat].player : null;
   const seatedCount = state.seats.filter((s) => s.player !== null).length;
   const readyCount = state.seats.filter((s) => s.player?.ready).length;
+  const hasBots = state.seats.some((s) => s.player?.isBot);
   const unit = getScoreUnitLabel(state.config.variant);
 
   useEffect(() => {
@@ -105,8 +116,14 @@ export function VirtualLobbyOverlay({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="rounded-md bg-emerald-500/20 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-300 ring-1 ring-emerald-400/30">
-                Virtual Table
+                {practiceMode ? 'Solo Practice' : 'Virtual Table'}
               </span>
+              {hasBots && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/20 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-200 ring-1 ring-amber-400/35">
+                  <Bot className="h-3 w-3" />
+                  Bot Practice (Unranked)
+                </span>
+              )}
               <span className="rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-bold text-slate-200">
                 {getMahjongVariantLabel(state.config.variant)}
               </span>
@@ -130,25 +147,27 @@ export function VirtualLobbyOverlay({
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => onCopyInvite('code')}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 text-xs font-black tracking-widest text-amber-200 transition hover:bg-amber-500/25"
-              title="Copy room code"
-            >
-              <span>{state.roomCode}</span>
-              <Copy className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onCopyInvite('link')}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-emerald-500 px-3 text-xs font-extrabold text-slate-950 transition hover:bg-emerald-400"
-            >
-              <Share2 className="h-3.5 w-3.5" />
-              <span>Share</span>
-            </button>
-          </div>
+          {!practiceMode && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onCopyInvite('code')}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 text-xs font-black tracking-widest text-amber-200 transition hover:bg-amber-500/25"
+                title="Copy room code"
+              >
+                <span>{state.roomCode}</span>
+                <Copy className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onCopyInvite('link')}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-emerald-500 px-3 text-xs font-extrabold text-slate-950 transition hover:bg-emerald-400"
+              >
+                <Share2 className="h-3.5 w-3.5" />
+                <span>Share</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {state.status === 'countdown' && countdownSec !== null && (
@@ -160,20 +179,32 @@ export function VirtualLobbyOverlay({
 
       {/* 4 Wind Seats Grid */}
       <section className="rounded-2xl border border-white/15 bg-slate-950/75 p-4 text-white shadow-xl backdrop-blur-md">
-        <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-300">
-            Table Seats ({seatedCount}/4 Players · {readyCount}/4 Ready)
+            Table Seats ({seatedCount}/4 · {readyCount}/4 Ready)
           </div>
           {isHost && (
-            <button
-              type="button"
-              disabled={seatedCount < 2}
-              onClick={onShuffleSeats}
-              className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-bold text-slate-100 hover:bg-white/20 disabled:opacity-40"
-            >
-              <Shuffle className="h-3 w-3" />
-              Shuffle
-            </button>
+            <div className="flex items-center gap-1.5">
+              {seatedCount < 4 && (
+                <button
+                  type="button"
+                  onClick={onFillBots}
+                  className="inline-flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/20 px-2.5 py-1 text-[11px] font-extrabold text-amber-200 transition hover:bg-amber-500/30"
+                >
+                  <Bot className="h-3 w-3" />
+                  Fill with Bots
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={seatedCount < 2}
+                onClick={onShuffleSeats}
+                className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-bold text-slate-100 hover:bg-white/20 disabled:opacity-40"
+              >
+                <Shuffle className="h-3 w-3" />
+                Shuffle
+              </button>
+            </div>
           )}
         </div>
 
@@ -221,10 +252,18 @@ export function VirtualLobbyOverlay({
                       {isSeatHost && (
                         <Crown className="h-3.5 w-3.5 shrink-0 text-amber-400" />
                       )}
+                      {player.isBot && (
+                        <Bot className="h-3.5 w-3.5 shrink-0 text-sky-300" />
+                      )}
                       <span className="truncate">{player.displayName}</span>
                       {isMe && (
                         <span className="rounded bg-emerald-400/25 px-1.5 py-0.5 text-[9px] font-black uppercase text-emerald-200">
                           You
+                        </span>
+                      )}
+                      {player.isBot && (
+                        <span className="rounded bg-sky-400/25 px-1.5 py-0.5 text-[9px] font-black uppercase text-sky-200">
+                          BOT
                         </span>
                       )}
                     </div>
@@ -236,7 +275,7 @@ export function VirtualLobbyOverlay({
                       >
                         {player.ready ? '✓ Ready' : 'Waiting...'}
                       </span>
-                      {isMe && (
+                      {isMe && !practiceMode && (
                         <button
                           type="button"
                           onClick={onLeaveSeat}
@@ -245,17 +284,40 @@ export function VirtualLobbyOverlay({
                           Spectate
                         </button>
                       )}
+                      {isHost && player.isBot && (
+                        <button
+                          type="button"
+                          onClick={() => onRemoveBot(w.index)}
+                          className="inline-flex items-center gap-0.5 rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-bold text-rose-200 hover:bg-rose-500/25"
+                        >
+                          <X className="h-2.5 w-2.5" />
+                          Remove
+                        </button>
+                      )}
                     </div>
                   </div>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => onSit(w.index)}
-                    className="mt-3 flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/15 text-xs font-extrabold text-emerald-200 transition hover:bg-emerald-500/30"
-                  >
-                    <UserPlus className="h-3.5 w-3.5" />
-                    <span>Take {w.label} Seat</span>
-                  </button>
+                  <div className="mt-3 flex gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onSit(w.index)}
+                      className="flex min-h-[38px] flex-1 items-center justify-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2 text-xs font-extrabold text-emerald-200 transition hover:bg-emerald-500/30"
+                    >
+                      <UserPlus className="h-3.5 w-3.5" />
+                      <span>Sit</span>
+                    </button>
+                    {isHost && (
+                      <button
+                        type="button"
+                        onClick={() => onAddBot(w.index)}
+                        className="flex min-h-[38px] items-center justify-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 text-xs font-extrabold text-sky-200 transition hover:bg-sky-500/30"
+                        title={`Add Bot to ${w.label} seat`}
+                      >
+                        <Bot className="h-3.5 w-3.5" />
+                        <span>+Bot</span>
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             );

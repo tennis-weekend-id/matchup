@@ -79,6 +79,29 @@ export function playTileDrawSound(): void {
   playTone(420, 0.045, 'sine', 0.07, 0, 560);
 }
 
+/** Distinct call-out chime when a player melds Pong / Chow / Kong */
+export function playMeldCallSound(kind: 'chow' | 'pong' | 'kong'): void {
+  if (kind === 'kong') {
+    playTone(523.25, 0.08, 'triangle', 0.15, 0);
+    playTone(783.99, 0.09, 'triangle', 0.15, 0.06);
+    playTone(1046.5, 0.14, 'sine', 0.13, 0.12);
+    return;
+  }
+  if (kind === 'pong') {
+    playTone(493.88, 0.08, 'triangle', 0.14, 0);
+    playTone(739.99, 0.12, 'triangle', 0.13, 0.06);
+    return;
+  }
+  playTone(440, 0.07, 'sine', 0.12, 0);
+  playTone(587.33, 0.1, 'sine', 0.11, 0.055);
+}
+
+/** Light sparkling chime when exposing a Flower / Season bonus tile */
+export function playFlowerSound(): void {
+  playTone(880, 0.07, 'sine', 0.09, 0);
+  playTone(1174.66, 0.09, 'sine', 0.08, 0.055);
+}
+
 /** Call alert chime (Pong / Kong / Chow / Claim prompt) */
 export function playCallPromptSound(): void {
   playTone(587.33, 0.1, 'sine', 0.12, 0);

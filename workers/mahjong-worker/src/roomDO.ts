@@ -3,7 +3,9 @@ import {
   applyVirtualAction,
   createInitialVirtualRoomState,
   handleTimerExpired,
+  hasPendingBotAction,
   projectRoomStateForClient,
+  stepNextBotAction,
   updateClientPresence,
   type CreateVirtualRoomWorkerPayload,
   type VirtualClientAction,
@@ -38,12 +40,28 @@ export class MahjongRoomDO extends DurableObject {
     this.roomState = state;
     await this.ctx.storage.put(ROOM_STORAGE_KEY, state);
 
-    const nextAlarmAt =
+    const now = Date.now();
+    const timerAlarmAt =
       state.status === 'countdown'
         ? state.countdownEndsAt
         : state.status === 'playing' && !state.timerPaused
         ? state.phaseDeadlineAt
         : null;
+
+    const botAlarmAt = hasPendingBotAction(state)
+      ? now +
+        (state.turnPhase === 'claim_window' ||
+        state.turnPhase === 'rob_kong_window'
+          ? 550
+          : 850)
+      : null;
+
+    let nextAlarmAt: number | null = null;
+    if (timerAlarmAt && botAlarmAt) {
+      nextAlarmAt = Math.min(timerAlarmAt, botAlarmAt);
+    } else {
+      nextAlarmAt = timerAlarmAt ?? botAlarmAt;
+    }
 
     if (nextAlarmAt && nextAlarmAt > 0) {
       await this.ctx.storage.setAlarm(nextAlarmAt);
@@ -258,10 +276,38 @@ export class MahjongRoomDO extends DurableObject {
     if (!state) return;
 
     const now = Date.now();
-    const res = handleTimerExpired(state, now);
-    if (res.state !== state) {
-      await this.saveStateAndSchedule(res.state);
-      this.broadcastState(res.state);
+    if (state.status === 'countdown') {
+      const res = handleTimerExpired(state, now);
+      if (res.state !== state) {
+        await this.saveStateAndSchedule(res.state);
+        this.broadcastState(res.state);
+      }
+      return;
     }
+
+    if (hasPendingBotAction(state)) {
+      const botRes = stepNextBotAction(state, now);
+      if (botRes.state !== state) {
+        await this.saveStateAndSchedule(botRes.state);
+        this.broadcastState(botRes.state);
+        return;
+      }
+    }
+
+    if (
+      state.status === 'playing' &&
+      !state.timerPaused &&
+      state.phaseDeadlineAt &&
+      now >= state.phaseDeadlineAt
+    ) {
+      const res = handleTimerExpired(state, now);
+      if (res.state !== state) {
+        await this.saveStateAndSchedule(res.state);
+        this.broadcastState(res.state);
+      }
+      return;
+    }
+
+    await this.saveStateAndSchedule(state);
   }
 }

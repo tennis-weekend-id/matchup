@@ -2,6 +2,12 @@ import { INSTANT_KIND_META, WIND_BY_ID } from '../catalog';
 import { computeMahjongTableState, getSeatWind } from '../rotation';
 import { computeInstantDeltas, computeWinDeltas } from '../scoring';
 import { TILE_META_BY_CODE } from '../tileDetector';
+import {
+  chooseBotClaimAction,
+  chooseBotTurnAction,
+  createBotUid,
+  getBotNameForSeat,
+} from './botAI';
 import { evaluateVirtualWinningHand } from './handEvaluator';
 import {
   BONUS_TILE_META,
@@ -35,7 +41,10 @@ import type {
   VirtualRoomStatus,
   VirtualSeatPublicView,
   VirtualSpectator,
+  VirtualTableActionEvent,
+  VirtualTableActionKind,
   VirtualTile,
+  VirtualTileCode,
   VirtualTurnPhase,
   VirtualTurnSelfActions,
 } from '../../../types';
@@ -101,6 +110,7 @@ export interface VirtualRoomServerState {
   spectators: VirtualSpectator[];
   pendingClaims: Partial<Record<MahjongSeatIndex, PendingClaimEntry>>;
   lastInstantNotice: VirtualInstantNotice | null;
+  lastActionEvent?: VirtualTableActionEvent | null;
   lastHandResult: VirtualHandResult | null;
   ledgerEvents: Omit<MahjongEvent, 'meetId'>[];
   nextEventSeq: number;
@@ -215,6 +225,7 @@ export function createInitialVirtualRoomState(
     spectators: [],
     pendingClaims: {},
     lastInstantNotice: null,
+    lastActionEvent: null,
     lastHandResult: null,
     ledgerEvents: [],
     nextEventSeq: 1,
@@ -267,6 +278,25 @@ function isHandFinished(state: VirtualRoomServerState): boolean {
 
 function buildDeterministicEventId(roomId: string, seq: number): string {
   return `vr_${roomId}_e_${seq}`;
+}
+
+function recordTableActionEvent(
+  state: VirtualRoomServerState,
+  seat: MahjongSeatIndex,
+  kind: VirtualTableActionKind,
+  tileCode: VirtualTileCode | null,
+  now: number
+): void {
+  const actorName =
+    state.seats[seat]?.player?.displayName ?? `Seat ${seat + 1}`;
+  state.lastActionEvent = {
+    id: `${state.version + 1}_${state.handNumber}_${seat}_${kind}_${now}`,
+    seat,
+    kind,
+    tileCode,
+    actorName,
+    createdAt: now,
+  };
 }
 
 function applyDeltasToSeats(
@@ -424,6 +454,9 @@ function drawTileWithBonusReplacements(
     if (isBonusTileCode(tile.code)) {
       seat.bonuses.push(tile);
       replacedBonus = true;
+      if (!fromDeal) {
+        recordTableActionEvent(state, seatIndex, 'flower', tile.code, now);
+      }
       checkAndAwardBonusInstantPayouts(
         state,
         seatIndex,
@@ -514,6 +547,7 @@ export function dealNewHand(
   next.turnCountInHand = 0;
   next.lastHandResult = null;
   next.lastInstantNotice = null;
+  next.lastActionEvent = null;
 
   for (const s of next.seats) {
     s.hand = [];
@@ -522,7 +556,7 @@ export function dealNewHand(
     s.bonuses = [];
     s.discards = [];
     s.awardedInstantKeys = [];
-    if (s.player) s.player.ready = false;
+    if (s.player) s.player.ready = Boolean(s.player.isBot);
   }
 
   // Deal 13 tiles to every seat (starting from dealer clockwise)
@@ -879,8 +913,19 @@ function finalizeWin(
   state.pendingClaims = {};
   state.pendingRobKong = null;
   state.phaseDeadlineAt = null;
+  recordTableActionEvent(
+    state,
+    params.winnerSeat,
+    params.robKong
+      ? 'rob_kong'
+      : params.winMethod === 'self_draw'
+      ? 'self_draw_hu'
+      : 'hu',
+    params.winningTile?.code ?? null,
+    params.now
+  );
   for (const s of state.seats) {
-    if (s.player) s.player.ready = false;
+    if (s.player) s.player.ready = Boolean(s.player.isBot);
   }
   return true;
 }
@@ -944,7 +989,7 @@ function finalizeDraw(
   state.pendingRobKong = null;
   state.phaseDeadlineAt = null;
   for (const s of state.seats) {
-    if (s.player) s.player.ready = false;
+    if (s.player) s.player.ready = Boolean(s.player.isBot);
   }
 }
 
@@ -1087,6 +1132,8 @@ function tryResolvePendingClaims(
     state.turnPhase = 'awaiting_action';
     state.turnSeat = kongSeat;
 
+    recordTableActionEvent(state, kongSeat, 'added_kong', tile.code, now);
+
     recordInstantPayout(
       state,
       {
@@ -1178,6 +1225,7 @@ function tryResolvePendingClaims(
       concealed: false,
       claimedFromSeat: lastDiscard.seat,
     });
+    recordTableActionEvent(state, claimSeat, 'pong', claimedTile.code, now);
     state.turnCountInHand += 1;
     state.phaseDeadlineAt = computeTurnDeadline(state, now);
     return true;
@@ -1201,6 +1249,7 @@ function tryResolvePendingClaims(
       concealed: false,
       claimedFromSeat: lastDiscard.seat,
     });
+    recordTableActionEvent(state, claimSeat, 'kong', claimedTile.code, now);
 
     // SG/HK exposed kong off discard: discarder pays all 3x
     recordInstantPayout(
@@ -1264,6 +1313,7 @@ function tryResolvePendingClaims(
       concealed: false,
       claimedFromSeat: lastDiscard.seat,
     });
+    recordTableActionEvent(state, claimSeat, 'chow', claimedTile.code, now);
     state.turnCountInHand += 1;
     state.phaseDeadlineAt = computeTurnDeadline(state, now);
     return true;
@@ -1448,6 +1498,7 @@ export function handleTimerExpired(
         discardIndex: activeSeat.discards.length - 1,
       };
       next.lastDrawWasReplacement = false;
+      recordTableActionEvent(next, next.turnSeat, 'discard', autoTile.code, now);
       startClaimWindowAfterDiscard(
         next,
         next.turnSeat,
@@ -1565,8 +1616,134 @@ export function applyVirtualAction(
       for (const s of next.seats) s.player = null;
       players.forEach((p, i) => {
         const seatIdx = indices[i];
-        next.seats[seatIdx].player = { ...p, seatIndex: seatIdx, ready: false };
+        next.seats[seatIdx].player = {
+          ...p,
+          seatIndex: seatIdx,
+          ready: Boolean(p.isBot),
+        };
       });
+      next.version += 1;
+      next.updatedAt = now;
+      return { state: next, shouldSyncDirectory: true };
+    }
+
+    case 'add_bot': {
+      if (!isHost) return { state, error: 'Only the host can add bots.' };
+      if (next.status !== 'lobby' && next.status !== 'countdown') {
+        return { state, error: 'Bots can only be added in the lobby.' };
+      }
+
+      const targetIdx: MahjongSeatIndex | undefined =
+        action.seatIndex !== undefined
+          ? action.seatIndex
+          : (next.seats.find((s) => s.player === null)?.seatIndex as
+              | MahjongSeatIndex
+              | undefined);
+
+      if (targetIdx === undefined || !next.seats[targetIdx]) {
+        return { state, error: 'All 4 seats are already occupied.' };
+      }
+      if (next.seats[targetIdx].player !== null) {
+        return { state, error: 'That seat is already occupied.' };
+      }
+
+      const usedUids = new Set(
+        next.seats.map((s) => s.player?.uid).filter((u): u is string => Boolean(u))
+      );
+      const usedNames = new Set(
+        next.seats
+          .map((s) => s.player?.displayName)
+          .filter((n): n is string => Boolean(n))
+      );
+      const baseUid = createBotUid(targetIdx);
+      const uid = usedUids.has(baseUid) ? `${baseUid}-${now}` : baseUid;
+      let displayName = getBotNameForSeat(targetIdx);
+      if (usedNames.has(displayName)) {
+        for (const candidateIdx of [0, 1, 2, 3] as MahjongSeatIndex[]) {
+          const cand = getBotNameForSeat(candidateIdx);
+          if (!usedNames.has(cand)) {
+            displayName = cand;
+            break;
+          }
+        }
+      }
+
+      next.seats[targetIdx].player = {
+        seatIndex: targetIdx,
+        uid,
+        displayName,
+        ready: true,
+        connected: true,
+        joinedAt: now,
+        isBot: true,
+      };
+      next.version += 1;
+      next.updatedAt = now;
+      return { state: next, shouldSyncDirectory: true };
+    }
+
+    case 'remove_bot': {
+      if (!isHost) return { state, error: 'Only the host can remove bots.' };
+      if (next.status !== 'lobby' && next.status !== 'countdown') {
+        return { state, error: 'Bots can only be removed in the lobby.' };
+      }
+      const target = next.seats[action.seatIndex];
+      if (!target?.player?.isBot) {
+        return { state, error: 'That seat does not contain a bot.' };
+      }
+      target.player = null;
+      if (next.status === 'countdown') {
+        next.status = 'lobby';
+        next.countdownEndsAt = null;
+        next.phaseDeadlineAt = null;
+      }
+      next.version += 1;
+      next.updatedAt = now;
+      return { state: next, shouldSyncDirectory: true };
+    }
+
+    case 'fill_bots': {
+      if (!isHost) return { state, error: 'Only the host can fill seats with bots.' };
+      if (next.status !== 'lobby' && next.status !== 'countdown') {
+        return { state, error: 'Bots can only be added in the lobby.' };
+      }
+      let added = false;
+      const usedUids = new Set(
+        next.seats.map((s) => s.player?.uid).filter((u): u is string => Boolean(u))
+      );
+      const usedNames = new Set(
+        next.seats
+          .map((s) => s.player?.displayName)
+          .filter((n): n is string => Boolean(n))
+      );
+      for (const s of next.seats) {
+        if (s.player !== null) continue;
+        const baseUid = createBotUid(s.seatIndex);
+        const uid = usedUids.has(baseUid) ? `${baseUid}-${now}` : baseUid;
+        usedUids.add(uid);
+        let displayName = getBotNameForSeat(s.seatIndex);
+        if (usedNames.has(displayName)) {
+          for (const candidateIdx of [0, 1, 2, 3] as MahjongSeatIndex[]) {
+            const cand = getBotNameForSeat(candidateIdx);
+            if (!usedNames.has(cand)) {
+              displayName = cand;
+              break;
+            }
+          }
+        }
+        usedNames.add(displayName);
+        s.player = {
+          seatIndex: s.seatIndex,
+          uid,
+          displayName,
+          ready: true,
+          connected: true,
+          joinedAt: now,
+          isBot: true,
+        };
+        added = true;
+      }
+      if (!added) return { state };
       next.version += 1;
       next.updatedAt = now;
       return { state: next, shouldSyncDirectory: true };
@@ -1609,7 +1786,7 @@ export function applyVirtualAction(
       if (!next.seats.every((s) => s.player !== null)) {
         return {
           state,
-          error: 'All 4 human seats (East, South, West, North) must be filled to start.',
+          error: 'All 4 seats (players or bots) must be filled to start.',
         };
       }
       const dealt = dealNewHand(next, now, nextRand);
@@ -1707,6 +1884,7 @@ export function applyVirtualAction(
         discardIndex: seat.discards.length - 1,
       };
       next.lastDrawWasReplacement = false;
+      recordTableActionEvent(next, actorSeat, 'discard', tile.code, now);
 
       startClaimWindowAfterDiscard(next, actorSeat, tile, now, newLedgerEvents);
       next.version += 1;
@@ -1785,6 +1963,7 @@ export function applyVirtualAction(
         concealed: true,
         claimedFromSeat: null,
       });
+      recordTableActionEvent(next, actorSeat, 'concealed_kong', action.tileCode, now);
 
       recordInstantPayout(
         next,
@@ -1891,6 +2070,7 @@ export function applyVirtualAction(
         pongMeld.kind = 'kong';
         pongMeld.tiles.push(fourthTile);
         pongMeld.addedFromPong = true;
+        recordTableActionEvent(next, actorSeat, 'added_kong', fourthTile.code, now);
         recordInstantPayout(
           next,
           {
@@ -2116,6 +2296,7 @@ export function projectRoomStateForClient(
     myClaimOptions,
     mySubmittedClaim,
     lastInstantNotice: state.lastInstantNotice,
+    lastActionEvent: state.lastActionEvent ?? null,
     lastHandResult: state.lastHandResult,
     ledgerEvents: state.ledgerEvents,
     version: state.version,
@@ -2128,4 +2309,144 @@ export function getBonusTileLabel(code: VirtualTile['code']): string {
     return `${BONUS_TILE_META[code].zh} (${BONUS_TILE_META[code].label})`;
   }
   return TILE_META_BY_CODE[code]?.zh ?? code;
+}
+
+export function hasBotSeats(
+  state: Pick<VirtualRoomServerState, 'seats'> | Pick<VirtualClientViewState, 'seats'>
+): boolean {
+  return state.seats.some((s) => Boolean(s.player?.isBot));
+}
+
+/**
+ * Returns true if the room currently awaits a bot decision (claim response or turn action).
+ */
+export function hasPendingBotAction(state: VirtualRoomServerState): boolean {
+  if (state.status !== 'playing' || state.timerPaused) return false;
+
+  if (
+    state.turnPhase === 'claim_window' ||
+    state.turnPhase === 'rob_kong_window'
+  ) {
+    return Object.values(state.pendingClaims).some(
+      (entry) =>
+        Boolean(entry) &&
+        !entry!.submitted &&
+        Boolean(state.seats[entry!.seatIndex]?.player?.isBot)
+    );
+  }
+
+  if (state.turnPhase === 'awaiting_action') {
+    return Boolean(state.seats[state.turnSeat]?.player?.isBot);
+  }
+
+  return false;
+}
+
+/**
+ * Executes the next bot decision (either all pending bot claims in a claim/rob-kong window,
+ * or the active bot's turn action). Pure reducer suitable for both Cloudflare DO alarms
+ * and local browser practice timers.
+ */
+export function stepNextBotAction(
+  state: VirtualRoomServerState,
+  now = Date.now(),
+  nextRand?: () => number
+): EngineStepResult {
+  if (!hasPendingBotAction(state)) {
+    return { state };
+  }
+
+  // 1. Submit all pending bot claims in claim_window / rob_kong_window
+  if (
+    state.turnPhase === 'claim_window' ||
+    state.turnPhase === 'rob_kong_window'
+  ) {
+    let current = state;
+    let shouldSyncDirectory = false;
+    const allNewLedgerEvents: Omit<MahjongEvent, 'meetId'>[] = [];
+
+    const pendingBotSeats = Object.values(current.pendingClaims)
+      .filter(
+        (entry): entry is PendingClaimEntry =>
+          Boolean(entry) &&
+          !entry!.submitted &&
+          Boolean(current.seats[entry!.seatIndex]?.player?.isBot)
+      )
+      .map((entry) => entry.seatIndex);
+
+    for (const botSeatIdx of pendingBotSeats) {
+      if (
+        current.status !== 'playing' ||
+        (current.turnPhase !== 'claim_window' &&
+          current.turnPhase !== 'rob_kong_window')
+      ) {
+        break;
+      }
+      const entry = current.pendingClaims[botSeatIdx];
+      const seat = current.seats[botSeatIdx];
+      if (!entry || entry.submitted || !seat.player?.isBot) continue;
+
+      const targetCode =
+        current.turnPhase === 'rob_kong_window'
+          ? current.pendingRobKong?.tile.code
+          : current.lastDiscard?.tile.code;
+      if (!targetCode) continue;
+
+      const decision = chooseBotClaimAction({
+        hand: seat.hand,
+        melds: seat.melds,
+        seatWind: getSeatWind(botSeatIdx, current.dealerSeat),
+        tableWind: current.tableWind,
+        discardCode: targetCode,
+        options: entry.options,
+        wallRemaining: drawableWallCount(current),
+      });
+
+      const res = applyVirtualAction(
+        current,
+        { uid: seat.player.uid, displayName: seat.player.displayName },
+        {
+          type: 'claim',
+          claimType: decision.claimType,
+          chowTileUids: decision.chowTileUids,
+        },
+        now,
+        nextRand
+      );
+      if (!res.error) {
+        current = res.state;
+        if (res.shouldSyncDirectory) shouldSyncDirectory = true;
+        if (res.newLedgerEvents?.length) {
+          allNewLedgerEvents.push(...res.newLedgerEvents);
+        }
+      }
+    }
+
+    return {
+      state: current,
+      shouldSyncDirectory,
+      newLedgerEvents: allNewLedgerEvents,
+    };
+  }
+
+  // 2. Active bot turn action
+  const seat = state.seats[state.turnSeat];
+  if (!seat?.player?.isBot) return { state };
+
+  const selfActions = computeTurnSelfActions(state, state.turnSeat);
+  const action = chooseBotTurnAction({
+    hand: seat.hand,
+    seatWind: getSeatWind(state.turnSeat, state.dealerSeat),
+    tableWind: state.tableWind,
+    selfActions,
+    wallRemaining: drawableWallCount(state),
+  });
+
+  return applyVirtualAction(
+    state,
+    { uid: seat.player.uid, displayName: seat.player.displayName },
+    action,
+    now,
+    nextRand
+  );
 }

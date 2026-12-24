@@ -252,4 +252,52 @@ describe('virtual mahjong engine', () => {
     expect(isZeroSumDeltas(kongEv.deltas)).toBe(true);
     expect(kongEv.deltas[0]).toBe(12); // 4 * 3
   });
+
+  it('records authoritative lastActionEvent on discard and pong claims', () => {
+    const lobby = createFourPlayerRoom('singapore');
+    const { state } = dealNewHand(lobby, 7000, () => 0.2);
+
+    const crafted: VirtualRoomServerState = structuredClone(state);
+    crafted.turnSeat = 0;
+    crafted.turnPhase = 'awaiting_action';
+    crafted.seats[0].hand = makeTiles(
+      ['p3', 'm1', 'm2', 'm3', 's1', 's2', 's3', 'w1', 'w2', 'w3', 'w4', 'd2', 'd3', 'p9'],
+      800
+    );
+    crafted.seats[1].hand = makeTiles(
+      ['m5', 'm6', 'm9', 'p1', 'p8', 's1', 's5', 's8', 'w1', 'w2', 'w3', 'd2', 'd3'],
+      850
+    );
+    crafted.seats[2].hand = makeTiles(
+      ['p3', 'p3', 'm5', 'm7', 'p9', 's1', 's5', 's8', 'w1', 'w2', 'w3', 'd2', 'd3'],
+      900
+    );
+    crafted.seats[3].hand = makeTiles(
+      ['m5', 'm6', 'm9', 'p1', 'p8', 's1', 's5', 's8', 'w1', 'w2', 'w3', 'd2', 'd3'],
+      950
+    );
+
+    const afterDiscard = applyVirtualAction(
+      crafted,
+      P0,
+      { type: 'discard', tileUid: 800 },
+      7100
+    ).state;
+    expect(afterDiscard.lastActionEvent?.kind).toBe('discard');
+    expect(afterDiscard.lastActionEvent?.tileCode).toBe('p3');
+    expect(afterDiscard.lastActionEvent?.seat).toBe(0);
+
+    const afterPong = applyVirtualAction(
+      afterDiscard,
+      P2,
+      { type: 'claim', claimType: 'pong' },
+      7110
+    ).state;
+    expect(afterPong.lastActionEvent?.kind).toBe('pong');
+    expect(afterPong.lastActionEvent?.tileCode).toBe('p3');
+    expect(afterPong.lastActionEvent?.seat).toBe(2);
+
+    const view = projectRoomStateForClient(afterPong, P0.uid);
+    expect(view.lastActionEvent?.kind).toBe('pong');
+  });
 });

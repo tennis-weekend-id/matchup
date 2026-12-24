@@ -65,7 +65,9 @@ function RouteLoadingFallback() {
 function AppRoutes() {
   const { user, loading } = useAuth();
   const location = useLocation();
-  const isImmersiveVirtualTable = location.pathname.startsWith('/mahjong/rooms/');
+  const isImmersiveVirtualTable =
+    location.pathname.startsWith('/mahjong/rooms/') ||
+    location.pathname.startsWith('/mahjong/practice');
 
   if (loading) {
     return (
@@ -128,6 +130,10 @@ function AppRoutes() {
               <Route path="/leaderboard" element={<LeaderboardPage />} />
               <Route path="/profile" element={<ProfilePage />} />
               <Route path="/mahjong/virtual" element={<VirtualMahjongLobbyPage />} />
+              <Route
+                path="/mahjong/practice"
+                element={<VirtualMahjongRoomPage practiceMode />}
+              />
               <Route
                 path="/mahjong/rooms/:roomId"
                 element={<VirtualMahjongRoomPage />}

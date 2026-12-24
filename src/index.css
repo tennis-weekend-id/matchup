@@ -54,3 +54,122 @@
 .pb-safe {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
+
+/* ==========================================================================
+   Virtual Mahjong Table Animations (scoped exclusively to Virtual Mahjong)
+   ========================================================================== */
+@keyframes mj-draw-in {
+  0% {
+    opacity: 0;
+    transform: translateY(-18px) scale(0.92);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(2px) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mj-discard-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-12px) scale(1.18);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(1px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mj-beacon-bob {
+  0%,
+  100% {
+    transform: translate(-50%, 0);
+  }
+  50% {
+    transform: translate(-50%, -3px);
+  }
+}
+
+@keyframes mj-callout-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.55) translateY(8px);
+  }
+  20% {
+    opacity: 1;
+    transform: scale(1.08) translateY(0);
+  }
+  32% {
+    transform: scale(1) translateY(0);
+  }
+  82% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.94) translateY(-8px);
+  }
+}
+
+@keyframes mj-meld-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes mj-emote-float {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.85);
+  }
+  15% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  85% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.92);
+  }
+}
+
+.mj-draw-in {
+  animation: mj-draw-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mj-discard-drop {
+  animation: mj-discard-drop 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mj-beacon-bob {
+  animation: mj-beacon-bob 1s ease-in-out infinite;
+}
+
+.mj-callout-pop {
+  animation: mj-callout-pop 1.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mj-meld-pop {
+  animation: mj-meld-pop 220ms ease-out both;
+}
+
+.mj-emote-float {
+  animation: mj-emote-float 3s ease-out both;
+}
