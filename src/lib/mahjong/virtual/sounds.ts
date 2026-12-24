@@ -121,3 +121,8 @@ export function playInstantBonusSound(): void {
   playTone(740, 0.09, 'sine', 0.1, 0);
   playTone(987.77, 0.13, 'sine', 0.11, 0.07);
 }
+
+/** Soft chat bubble ping for incoming room messages */
+export function playChatMessageSound(): void {
+  playTone(698.46, 0.055, 'sine', 0.08, 0, 880);
+}

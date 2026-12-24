@@ -835,6 +835,14 @@ export type PushEventPayload =
       recipientUids: string[];
     }
   | {
+      type: 'virtual_room_chat';
+      roomId: string;
+      roomTitle: string;
+      senderName: string;
+      preview: string;
+      recipientUids: string[];
+    }
+  | {
       type: 'match_started';
       meetId: string;
       meetTitle: string;

@@ -94,6 +94,24 @@ self.addEventListener('push', (event) => {
 
   event.waitUntil(
     (async () => {
+      // Suppress OS push banner for live Virtual Mahjong room chat if that exact room is focused on screen
+      if (tag?.startsWith('vchat-')) {
+        const roomHash = `#/mahjong/rooms/${tag.slice('vchat-'.length)}`;
+        const windowClients = await self.clients.matchAll({
+          type: 'window',
+          includeUncontrolled: true,
+        });
+        const isViewingRoom = windowClients.some(
+          (client) =>
+            client.visibilityState === 'visible' &&
+            client.focused &&
+            client.url.includes(roomHash)
+        );
+        if (isViewingRoom) {
+          return;
+        }
+      }
+
       await self.registration.showNotification(title, notificationOptions);
       const nav = self.navigator as Navigator & {
         setAppBadge?: (count?: number) => Promise<void>;

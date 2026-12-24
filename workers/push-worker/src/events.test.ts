@@ -52,6 +52,26 @@ describe('worker events & reminder scheduling', () => {
     expect(jobs[0].message.url).toBe('#/meets/meet-1?tab=chat');
   });
 
+  it('builds virtual_room_chat excluding sender and bot seats and links to the room', () => {
+    const jobs = buildDispatchJobs(
+      {
+        type: 'virtual_room_chat',
+        roomId: 'room-abc',
+        roomTitle: 'Friday SG Mahjong',
+        senderName: 'Steven',
+        preview: 'Ready to deal?',
+        recipientUids: ['u-1', 'u-2', 'bot:seat-2', 'u-spec'],
+      },
+      'u-1'
+    );
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0].category).toBe('chatMessages');
+    expect(jobs[0].recipientUids).toEqual(['u-2', 'u-spec']);
+    expect(jobs[0].message.url).toBe('#/mahjong/rooms/room-abc');
+    expect(jobs[0].message.tag).toBe('vchat-room-abc');
+    expect(jobs[0].topic).toBe('vchat-room-abc');
+  });
+
   it('builds waitlist promotion alert only for the promoted user', () => {
     const jobs = buildDispatchJobs(
       {

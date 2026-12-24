@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Bot,
   Check,
@@ -7,6 +7,7 @@ import {
   Crown,
   Eye,
   EyeOff,
+  MessageCircle,
   Play,
   Settings2,
   Share2,
@@ -80,6 +81,30 @@ export function VirtualLobbyOverlay({
 }) {
   const [showRulesEditor, setShowRulesEditor] = useState(practiceMode);
   const [countdownSec, setCountdownSec] = useState<number | null>(null);
+  const [mobileUnreadCount, setMobileUnreadCount] = useState(0);
+  const [latestIncomingMsg, setLatestIncomingMsg] =
+    useState<VirtualChatMessage | null>(null);
+  const mobileChatRef = useRef<HTMLDivElement | null>(null);
+  const lastSeenLobbyChatIdRef = useRef<string | null>(
+    chatMessages.length > 0 ? chatMessages[chatMessages.length - 1].id : null
+  );
+
+  useEffect(() => {
+    if (chatMessages.length === 0) return;
+    const latest = chatMessages[chatMessages.length - 1];
+    if (latest.id === lastSeenLobbyChatIdRef.current) return;
+    lastSeenLobbyChatIdRef.current = latest.id;
+    if (latest.uid !== currentUid) {
+      setMobileUnreadCount((c) => Math.min(99, c + 1));
+      setLatestIncomingMsg(latest);
+    }
+  }, [chatMessages, currentUid]);
+
+  function handleJumpToMobileChat() {
+    setMobileUnreadCount(0);
+    setLatestIncomingMsg(null);
+    mobileChatRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
 
   const isHost = currentUid === state.hostId;
   const mySeat = state.viewerSeat;
@@ -128,6 +153,27 @@ export function VirtualLobbyOverlay({
       }`}
     >
       <div className="flex flex-col gap-3.5">
+        {/* Mobile Unread Chat Jump Banner */}
+        {showChat && mobileUnreadCount > 0 && latestIncomingMsg && (
+          <button
+            type="button"
+            onClick={handleJumpToMobileChat}
+            className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/45 bg-emerald-950/85 px-3.5 py-2 text-left text-xs text-white shadow-lg backdrop-blur-md transition hover:bg-emerald-900/90 lg:hidden"
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <MessageCircle className="h-4 w-4 shrink-0 text-emerald-300" />
+              <span className="truncate">
+                <strong className="text-emerald-200">
+                  {latestIncomingMsg.displayName}:
+                </strong>{' '}
+                {latestIncomingMsg.text}
+              </span>
+            </span>
+            <span className="shrink-0 rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-black text-white">
+              {mobileUnreadCount} new ↓
+            </span>
+          </button>
+        )}
       {/* Room Header & Share Bar */}
       <section className="rounded-2xl border border-emerald-400/25 bg-slate-950/80 p-4 text-white shadow-2xl backdrop-blur-md">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -534,7 +580,16 @@ export function VirtualLobbyOverlay({
               variant="sidebar"
             />
           </div>
-          <div className="lg:hidden">
+          <div
+            ref={mobileChatRef}
+            onClick={() => {
+              if (mobileUnreadCount > 0) {
+                setMobileUnreadCount(0);
+                setLatestIncomingMsg(null);
+              }
+            }}
+            className="lg:hidden"
+          >
             <VirtualChatPanel
               messages={chatMessages}
               currentUid={currentUid}

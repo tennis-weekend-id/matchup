@@ -72,6 +72,14 @@ export type PushEventPayload =
       recipientUids: string[];
     }
   | {
+      type: 'virtual_room_chat';
+      roomId: string;
+      roomTitle: string;
+      senderName: string;
+      preview: string;
+      recipientUids: string[];
+    }
+  | {
       type: 'match_started';
       meetId: string;
       meetTitle: string;
@@ -291,6 +299,29 @@ export function buildDispatchJobs(
             tag: `chat-${event.meetId}`,
           },
           topic: `chat-${event.meetId}`,
+        },
+      ];
+    }
+
+    case 'virtual_room_chat': {
+      const recipients = dedupeUids(event.recipientUids, actorUid).filter(
+        (uid) => !uid.startsWith('bot:')
+      );
+      if (recipients.length === 0) return [];
+      const sender = clampText(event.senderName, 50) || 'Player';
+      const preview = clampText(event.preview, 140) || 'Sent a message';
+      return [
+        {
+          category: 'chatMessages',
+          recipientUids: recipients,
+          excludeUid: actorUid,
+          message: {
+            title: `🀄 ${clampText(event.roomTitle, 75) || 'Virtual Mahjong'}`,
+            body: `${sender}: ${preview}`,
+            url: `#/mahjong/rooms/${event.roomId}`,
+            tag: `vchat-${event.roomId}`,
+          },
+          topic: `vchat-${event.roomId}`,
         },
       ];
     }

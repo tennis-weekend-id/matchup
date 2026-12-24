@@ -22,6 +22,7 @@ import { hasBotSeats } from '../lib/mahjong/virtual';
 import {
   isMahjongSoundMuted,
   playCallPromptSound,
+  playChatMessageSound,
   playFlowerSound,
   playInstantBonusSound,
   playMeldCallSound,
@@ -35,6 +36,7 @@ import {
   syncVirtualLedgerToMeet,
   syncVirtualRoomDirectory,
 } from '../lib/mahjongVirtualService';
+import { notifyPushEvent } from '../lib/pushService';
 import type { MahjongVariant } from '../types';
 
 async function copyText(text: string): Promise<void> {
@@ -118,6 +120,28 @@ export function VirtualMahjongRoomPage({
   const prevInstantRef = useRef<string | null>(null);
   const prevResultRef = useRef<number | null>(null);
   const prevHadClaimRef = useRef(false);
+  const prevChatIdRef = useRef<string | null>(null);
+  const chatInitializedRef = useRef(false);
+
+  // Soft audio ping when another player or spectator sends a chat message
+  useEffect(() => {
+    if (chatMessages.length === 0) {
+      prevChatIdRef.current = null;
+      return;
+    }
+    const latest = chatMessages[chatMessages.length - 1];
+    if (!chatInitializedRef.current) {
+      chatInitializedRef.current = true;
+      prevChatIdRef.current = latest.id;
+      return;
+    }
+    if (latest.id !== prevChatIdRef.current) {
+      prevChatIdRef.current = latest.id;
+      if (latest.uid !== (user?.uid ?? 'local-player')) {
+        playChatMessageSound();
+      }
+    }
+  }, [chatMessages, user?.uid]);
 
   useEffect(() => {
     if (!state) return;
@@ -271,6 +295,38 @@ export function VirtualMahjongRoomPage({
     } else {
       navigate('/mahjong/virtual');
     }
+  }
+
+  function handleSendRoomChat(text: string) {
+    const cleaned = text.replace(/\s+/g, ' ').trim().slice(0, 240);
+    if (!cleaned) return;
+    const sent = sendAction({ type: 'chat', text: cleaned });
+    if (!sent || practiceMode || !state || !user) return;
+
+    const recipientSet = new Set<string>();
+    for (const s of state.seats) {
+      if (s.player && !s.player.isBot && s.player.uid !== user.uid) {
+        recipientSet.add(s.player.uid);
+      }
+    }
+    for (const spec of state.spectators) {
+      if (spec.uid && spec.uid !== user.uid) {
+        recipientSet.add(spec.uid);
+      }
+    }
+    if (recipientSet.size === 0) return;
+
+    void notifyPushEvent(
+      {
+        type: 'virtual_room_chat',
+        roomId: state.roomId,
+        roomTitle: state.title,
+        senderName: profile?.displayName ?? 'Player',
+        preview: cleaned.slice(0, 140),
+        recipientUids: Array.from(recipientSet),
+      },
+      user
+    );
   }
 
   async function handleConfirmCancelLobby() {
@@ -541,7 +597,7 @@ export function VirtualMahjongRoomPage({
             }
             onCopyInvite={handleCopyInvite}
             chatMessages={chatMessages}
-            onSendChat={(text) => sendAction({ type: 'chat', text })}
+            onSendChat={handleSendRoomChat}
             onCancelLobby={
               !practiceMode && currentUid === state.hostId
                 ? () => setConfirmCancelLobby(true)
@@ -583,7 +639,7 @@ export function VirtualMahjongRoomPage({
             sendAction({ type: 'claim', claimType, chowTileUids })
           }
           onSendEmote={(emoji) => sendAction({ type: 'emote', emoji })}
-          onSendChat={(text) => sendAction({ type: 'chat', text })}
+          onSendChat={handleSendRoomChat}
         />
       )}
 
