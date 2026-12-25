@@ -25,6 +25,7 @@ export function VirtualActionBar({
   phaseDeadlineAt,
   timerPaused,
   claimTimeLimitSec,
+  disableHotkeys = false,
   onSelfDrawHu,
   onConcealedKong,
   onAddedKong,
@@ -41,6 +42,7 @@ export function VirtualActionBar({
   phaseDeadlineAt: number | null;
   timerPaused: boolean;
   claimTimeLimitSec: number;
+  disableHotkeys?: boolean;
   onSelfDrawHu: () => void;
   onConcealedKong: (code: MahjongTileCode) => void;
   onAddedKong: (code: MahjongTileCode) => void;
@@ -62,6 +64,64 @@ export function VirtualActionBar({
     const id = window.setInterval(() => setNowMs(Date.now()), 200);
     return () => window.clearInterval(id);
   }, [phaseDeadlineAt, timerPaused]);
+
+  // Desktop keyboard shortcuts during claim / self-draw Hu prompts
+  useEffect(() => {
+    if (disableHotkeys) return;
+    const activeClaim = claimOptions && !submittedClaim ? claimOptions : null;
+    const activeSelfHu = Boolean(!activeClaim && turnActions?.canSelfDrawHu);
+    if (!activeClaim && !activeSelfHu) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        (e.target instanceof HTMLElement && e.target.isContentEditable)
+      ) {
+        return;
+      }
+
+      const key = e.key.toLowerCase();
+      if (activeClaim) {
+        if (key === 'h' && activeClaim.canHu) {
+          e.preventDefault();
+          onClaim('hu');
+        } else if (key === 'k' && activeClaim.canKong) {
+          e.preventDefault();
+          onClaim('kong');
+        } else if (key === 'p' && activeClaim.canPong) {
+          e.preventDefault();
+          onClaim('pong');
+        } else if (key === 'c' && activeClaim.chowOptions.length > 0) {
+          e.preventDefault();
+          if (activeClaim.chowOptions.length === 1) {
+            onClaim('chow', activeClaim.chowOptions[0].tileUids);
+          } else {
+            setPickingChow((prev) => !prev);
+          }
+        } else if (e.key === ' ' || e.key === 'Escape') {
+          e.preventDefault();
+          onClaim('pass');
+        }
+      } else if (activeSelfHu && key === 'h') {
+        e.preventDefault();
+        onSelfDrawHu();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    disableHotkeys,
+    claimOptions,
+    submittedClaim,
+    turnActions?.canSelfDrawHu,
+    onClaim,
+    onSelfDrawHu,
+  ]);
 
   const remainingSec =
     phaseDeadlineAt && !timerPaused
@@ -97,9 +157,9 @@ export function VirtualActionBar({
         : 100;
 
     return (
-      <div className="mx-auto flex w-full max-w-xl flex-col items-center gap-2">
+      <div className="mj-action-bar-in pointer-events-auto mx-auto flex w-full max-w-xl flex-col items-center gap-2">
         {pickingChow && claimOptions.chowOptions.length > 1 && (
-          <div className="flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-emerald-400/40 bg-slate-950/92 p-2.5 shadow-xl backdrop-blur-md">
+          <div className="flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-emerald-400/40 bg-slate-950/95 p-2.5 shadow-2xl backdrop-blur-md">
             <span className="w-full text-center text-[10px] font-extrabold uppercase tracking-wider text-emerald-300">
               Choose Chow Sequence
             </span>
@@ -124,7 +184,7 @@ export function VirtualActionBar({
           </div>
         )}
 
-        <div className="relative w-full overflow-hidden rounded-2xl border border-amber-400/40 bg-slate-950/92 px-3 py-2.5 shadow-[0_8px_32px_rgba(0,0,0,0.55)] backdrop-blur-md">
+        <div className="relative w-full overflow-hidden rounded-2xl border border-amber-400/50 bg-slate-950/94 px-3 py-2.5 shadow-[0_14px_40px_rgba(0,0,0,0.68)] backdrop-blur-md">
           {!timerPaused && phaseDeadlineAt && (
             <div
               className="absolute inset-x-0 bottom-0 h-1 bg-amber-400/90 transition-all duration-200"
@@ -173,6 +233,9 @@ export function VirtualActionBar({
                         {claimOptions.huScorePreview} {unit}
                       </span>
                     )}
+                  <kbd className="hidden rounded bg-slate-950/20 px-1 py-0.5 font-mono text-[9px] font-bold md:inline-block">
+                    H
+                  </kbd>
                 </button>
               )}
 
@@ -180,9 +243,12 @@ export function VirtualActionBar({
                 <button
                   type="button"
                   onClick={() => onClaim('kong')}
-                  className="min-h-[42px] rounded-xl bg-sky-500 px-3.5 text-xs font-black text-white shadow transition hover:bg-sky-400 active:scale-95"
+                  className="inline-flex min-h-[42px] items-center gap-1 rounded-xl bg-sky-500 px-3.5 text-xs font-black text-white shadow transition hover:bg-sky-400 active:scale-95"
                 >
-                  杠 Kong
+                  <span>杠 Kong</span>
+                  <kbd className="hidden rounded bg-slate-950/25 px-1 py-0.5 font-mono text-[9px] font-bold md:inline-block">
+                    K
+                  </kbd>
                 </button>
               )}
 
@@ -190,9 +256,12 @@ export function VirtualActionBar({
                 <button
                   type="button"
                   onClick={() => onClaim('pong')}
-                  className="min-h-[42px] rounded-xl bg-emerald-500 px-3.5 text-xs font-black text-slate-950 shadow transition hover:bg-emerald-400 active:scale-95"
+                  className="inline-flex min-h-[42px] items-center gap-1 rounded-xl bg-emerald-500 px-3.5 text-xs font-black text-slate-950 shadow transition hover:bg-emerald-400 active:scale-95"
                 >
-                  碰 Pong
+                  <span>碰 Pong</span>
+                  <kbd className="hidden rounded bg-slate-950/20 px-1 py-0.5 font-mono text-[9px] font-bold md:inline-block">
+                    P
+                  </kbd>
                 </button>
               )}
 
@@ -206,9 +275,12 @@ export function VirtualActionBar({
                       setPickingChow((prev) => !prev);
                     }
                   }}
-                  className="min-h-[42px] rounded-xl bg-teal-500 px-3.5 text-xs font-black text-slate-950 shadow transition hover:bg-teal-400 active:scale-95"
+                  className="inline-flex min-h-[42px] items-center gap-1 rounded-xl bg-teal-500 px-3.5 text-xs font-black text-slate-950 shadow transition hover:bg-teal-400 active:scale-95"
                 >
-                  吃 Chow
+                  <span>吃 Chow</span>
+                  <kbd className="hidden rounded bg-slate-950/20 px-1 py-0.5 font-mono text-[9px] font-bold md:inline-block">
+                    C
+                  </kbd>
                 </button>
               )}
 
@@ -224,6 +296,9 @@ export function VirtualActionBar({
                     {remainingSec}s
                   </span>
                 )}
+                <kbd className="hidden rounded bg-white/10 px-1 py-0.5 font-mono text-[9px] font-bold text-slate-300 md:inline-block">
+                  Esc
+                </kbd>
               </button>
             </div>
           </div>
@@ -249,7 +324,7 @@ export function VirtualActionBar({
   if (!hasAnySelfAction) return null;
 
   return (
-    <div className="mx-auto flex max-w-lg flex-wrap items-center justify-center gap-2 rounded-2xl border border-amber-400/35 bg-slate-950/88 px-3 py-2 shadow-xl backdrop-blur-md">
+    <div className="mj-action-bar-in pointer-events-auto mx-auto flex max-w-lg flex-wrap items-center justify-center gap-2 rounded-2xl border border-amber-400/45 bg-slate-950/94 px-3 py-2 shadow-[0_14px_36px_rgba(0,0,0,0.65)] backdrop-blur-md">
       {turnActions.canSelfDrawHu && (
         <button
           type="button"
@@ -264,6 +339,9 @@ export function VirtualActionBar({
                 {turnActions.huScorePreview} {unit}
               </span>
             )}
+          <kbd className="hidden rounded bg-slate-950/20 px-1 py-0.5 font-mono text-[9px] font-bold md:inline-block">
+            H
+          </kbd>
         </button>
       )}
 

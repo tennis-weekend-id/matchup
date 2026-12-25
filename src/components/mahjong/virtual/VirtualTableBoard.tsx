@@ -9,11 +9,13 @@ import {
   EyeOff,
   Flag,
   Gauge,
+  HelpCircle,
   Layers,
   MessageCircle,
   Pause,
   Play,
   Send,
+  SlidersHorizontal,
   Smile,
   Sparkles,
   Tag,
@@ -30,6 +32,7 @@ import {
 } from '../../../lib/mahjong';
 import {
   BONUS_TILE_META,
+  computeTenpaiDiscards,
   computeWaitingTiles,
   formatVirtualTileLabel,
   formatVirtualTileShortIndex,
@@ -41,6 +44,7 @@ import {
   sortVirtualTiles,
   type VirtualChatMessage,
   type VirtualEmoteEvent,
+  type WaitingTileInfo,
 } from '../../../lib/mahjong/virtual';
 import type {
   MahjongSeatIndex,
@@ -60,9 +64,13 @@ import { MahjongTile } from './MahjongTile';
 import { VirtualActionBar } from './VirtualActionBar';
 import { VirtualChatPanel } from './VirtualChatPanel';
 import { VirtualDiscardTrackerModal } from './VirtualDiscardTrackerModal';
+import { VirtualQuickRulesModal } from './VirtualQuickRulesModal';
 
 const QUICK_EMOTES = ['👍', '🔥', '😂', '😱', '👏', '🀄', '🙏', '💀'] as const;
 const SHOW_INDEX_STORAGE_KEY = 'matchup_mahjong_show_index_v1';
+const POND_VIEW_STORAGE_KEY = 'matchup_mahjong_pond_view_v1';
+
+type PondViewMode = 'pool' | 'seats';
 
 const CALLOUT_META: Partial<
   Record<
@@ -152,6 +160,17 @@ function readInitialShowIndex(): boolean {
     return window.localStorage.getItem(SHOW_INDEX_STORAGE_KEY) === '1';
   } catch {
     return false;
+  }
+}
+
+function readInitialPondView(): PondViewMode {
+  if (typeof window === 'undefined') return 'pool';
+  try {
+    return window.localStorage.getItem(POND_VIEW_STORAGE_KEY) === 'seats'
+      ? 'seats'
+      : 'pool';
+  } catch {
+    return 'pool';
   }
 }
 
@@ -475,7 +494,10 @@ function OpponentSeatPanel({
 
 function CentralDiscardPond({
   state,
+  bottomSeatIdx,
   entries,
+  pondView,
+  onChangePondView,
   turnRemainingSec,
   showIndex,
   activeRadarCode,
@@ -488,7 +510,10 @@ function CentralDiscardPond({
   onClearPin,
 }: {
   state: VirtualClientViewState;
+  bottomSeatIdx: MahjongSeatIndex;
   entries: readonly VirtualDiscardPoolEntry[];
+  pondView: PondViewMode;
+  onChangePondView: (mode: PondViewMode) => void;
   turnRemainingSec: number | null;
   showIndex: boolean;
   activeRadarCode: VirtualTileCode | null;
@@ -512,12 +537,39 @@ function CentralDiscardPond({
     ? WIND_BY_ID[lastDiscardSeatView.seatWind].zh
     : null;
 
+  const relTurn = (state.turnSeat - bottomSeatIdx + 4) % 4;
+  const turnDirectionBadge =
+    relTurn === 0
+      ? '↓ You'
+      : relTurn === 1
+      ? '→ Right'
+      : relTurn === 2
+      ? '↑ Across'
+      : '← Left';
+  const isLowWall = state.wallRemaining <= 12;
+  const isCriticalWall = state.wallRemaining <= 4;
+
+  const orderedSeatRows = useMemo(() => {
+    const order: Array<{ idx: MahjongSeatIndex; tag: string }> = [
+      { idx: bottomSeatIdx, tag: 'You' },
+      { idx: ((bottomSeatIdx + 1) % 4) as MahjongSeatIndex, tag: 'Right' },
+      { idx: ((bottomSeatIdx + 2) % 4) as MahjongSeatIndex, tag: 'Across' },
+      { idx: ((bottomSeatIdx + 3) % 4) as MahjongSeatIndex, tag: 'Left' },
+    ];
+    return order.map(({ idx, tag }) => ({
+      seatIdx: idx,
+      tag,
+      seat: state.seats[idx],
+      tiles: entries.filter((e) => e.seat === idx),
+    }));
+  }, [bottomSeatIdx, state.seats, entries]);
+
   // Auto-scroll mobile pond to the newest discard whenever a tile is thrown
   useEffect(() => {
     const el = pondScrollRef.current;
-    if (!el) return;
+    if (!el || pondView !== 'pool') return;
     el.scrollTop = el.scrollHeight;
-  }, [entries.length]);
+  }, [entries.length, pondView]);
 
   const latestSpotlightInfo: TileInspection | null =
     lastDiscard && lastDiscardActorName
@@ -542,17 +594,40 @@ function CentralDiscardPond({
               {tableWindMeta.zh}
             </span>
             <div className="leading-tight">
-              <div className="text-[11px] font-black sm:text-xs">
-                R{state.roundNumber} · {tableWindMeta.label}
+              <div className="flex flex-wrap items-center gap-1 text-[11px] font-black sm:text-xs">
+                <span>
+                  R{state.roundNumber} · {tableWindMeta.label}
+                </span>
                 {state.dealerStreak > 0 && (
-                  <span className="ml-1 rounded bg-amber-400/25 px-1 text-[9px] text-amber-200">
+                  <span className="rounded bg-amber-400/25 px-1 text-[9px] text-amber-200">
                     ×{state.dealerStreak}
                   </span>
                 )}
+                <span
+                  className={`rounded px-1.5 py-0.5 text-[9px] font-black ${
+                    relTurn === 0
+                      ? 'bg-amber-400/25 text-amber-200 ring-1 ring-amber-400/40'
+                      : 'bg-emerald-500/20 text-emerald-200'
+                  }`}
+                >
+                  {turnDirectionBadge}
+                </span>
               </div>
-              <div className="text-[10px] font-semibold text-emerald-200/85">
-                Wall <strong className="text-white">{state.wallRemaining}</strong>{' '}
-                ·{' '}
+              <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] font-semibold text-emerald-200/85">
+                <span
+                  className={`rounded px-1 py-0.5 tabular-nums ${
+                    isCriticalWall
+                      ? 'animate-pulse bg-rose-500/35 font-black text-rose-100 ring-1 ring-rose-400/60'
+                      : isLowWall
+                      ? 'bg-amber-500/25 font-black text-amber-200'
+                      : ''
+                  }`}
+                >
+                  {isCriticalWall
+                    ? `Last ${state.wallRemaining}!`
+                    : `Wall ${state.wallRemaining}`}
+                </span>
+                <span>·</span>
                 {state.timerPaused ? (
                   <span className="text-amber-300">PAUSED</span>
                 ) : state.turnPhase === 'rob_kong_window' ? (
@@ -570,7 +645,7 @@ function CentralDiscardPond({
                 )}
                 {turnRemainingSec !== null && !state.timerPaused && (
                   <span
-                    className={`ml-1 rounded px-1 py-0.5 text-[10px] font-black tabular-nums ${
+                    className={`rounded px-1 py-0.5 text-[10px] font-black tabular-nums ${
                       turnRemainingSec <= 5
                         ? 'bg-rose-500/30 text-rose-200'
                         : 'bg-white/10 text-emerald-200'
@@ -627,13 +702,39 @@ function CentralDiscardPond({
         )}
       </div>
 
-      {/* Unified Central Felt Discard Pool */}
+      {/* Unified Central Felt Discard Pool / Per-Seat Rivers */}
       <div className="flex flex-1 flex-col px-2.5 py-2 sm:px-3 sm:py-2.5">
-        <div className="mb-1.5 flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-emerald-200/75">
-          <span>Center Discard Pond</span>
-          <span className="tabular-nums text-emerald-300/80">
-            {entries.length} tile{entries.length === 1 ? '' : 's'} discarded
-          </span>
+        <div className="mb-1.5 flex items-center justify-between gap-2 text-[10px] font-extrabold uppercase tracking-wider text-emerald-200/75">
+          <div className="flex items-center gap-2">
+            <span>{pondView === 'pool' ? 'Center Discard Pond' : 'Discards by Seat'}</span>
+            <span className="tabular-nums text-emerald-300/75">
+              ({entries.length})
+            </span>
+          </div>
+          <div className="inline-flex rounded-lg border border-white/10 bg-slate-950/60 p-0.5 text-[9px] font-black normal-case">
+            <button
+              type="button"
+              onClick={() => onChangePondView('pool')}
+              className={`rounded-md px-2 py-0.5 transition ${
+                pondView === 'pool'
+                  ? 'bg-emerald-500 text-slate-950 shadow-2xs'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              Pool
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangePondView('seats')}
+              className={`rounded-md px-2 py-0.5 transition ${
+                pondView === 'seats'
+                  ? 'bg-emerald-500 text-slate-950 shadow-2xs'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              By Seat
+            </button>
+          </div>
         </div>
 
         <div
@@ -644,7 +745,7 @@ function CentralDiscardPond({
             <div className="flex h-full min-h-[88px] items-center justify-center rounded-xl border border-dashed border-white/10 bg-black/15 text-xs font-semibold text-emerald-200/45">
               Discarded tiles from all 4 players appear here
             </div>
-          ) : (
+          ) : pondView === 'pool' ? (
             <div className="flex flex-wrap content-start gap-1 sm:gap-1.5">
               {entries.map((entry) => {
                 const isLatest =
@@ -682,6 +783,79 @@ function CentralDiscardPond({
                     onMouseLeave={() => onInspectTile(null)}
                     onClick={() => onPinTile(info)}
                   />
+                );
+              })}
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              {orderedSeatRows.map(({ seatIdx, tag, seat, tiles }) => {
+                const windZh = WIND_BY_ID[seat.seatWind].zh;
+                const name = seat.player?.displayName ?? `Seat ${seatIdx + 1}`;
+                const isSeatTurn = state.turnSeat === seatIdx;
+                return (
+                  <div
+                    key={seatIdx}
+                    className={`rounded-xl border px-2 py-1.5 ${
+                      isSeatTurn
+                        ? 'border-amber-400/35 bg-amber-500/10'
+                        : 'border-white/10 bg-black/20'
+                    }`}
+                  >
+                    <div className="mb-1 flex items-center justify-between gap-1.5 text-[10px]">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded bg-emerald-500/25 text-[9px] font-black text-emerald-200">
+                          {windZh}
+                        </span>
+                        <span className="truncate font-extrabold text-white">
+                          {name}
+                        </span>
+                        <span className="text-[9px] font-bold uppercase text-emerald-200/65">
+                          {tag}
+                        </span>
+                      </div>
+                      <span className="shrink-0 tabular-nums font-bold text-slate-400">
+                        {tiles.length}
+                      </span>
+                    </div>
+                    {tiles.length === 0 ? (
+                      <div className="text-[10px] font-medium text-emerald-200/40">
+                        No discards yet
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-1">
+                        {tiles.map((entry) => {
+                          const isLatest =
+                            lastDiscard !== null &&
+                            entry.tile.uid === lastDiscard.tile.uid;
+                          const info: TileInspection = {
+                            code: entry.tile.code,
+                            sourceLabel: `Discarded by ${name} (${windZh})`,
+                          };
+                          const isMatched =
+                            activeRadarCode !== null &&
+                            entry.tile.code === activeRadarCode;
+                          return (
+                            <MahjongTile
+                              key={entry.tile.uid}
+                              code={entry.tile.code}
+                              size="xs"
+                              showIndex={showIndex}
+                              isLatestDiscard={isLatest}
+                              matched={isMatched}
+                              title={`${formatVirtualTileLabel(
+                                entry.tile.code
+                              )} (${formatVirtualTileShortIndex(
+                                entry.tile.code
+                              )}) — ${info.sourceLabel}`}
+                              onMouseEnter={() => onInspectTile(info)}
+                              onMouseLeave={() => onInspectTile(null)}
+                              onClick={() => onPinTile(info)}
+                            />
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -822,10 +996,13 @@ export function VirtualTableBoard({
     useState<MahjongSeatIndex>(0);
   const [selectedTileUid, setSelectedTileUid] = useState<number | null>(null);
   const [showIndex, setShowIndex] = useState<boolean>(readInitialShowIndex);
+  const [pondView, setPondView] = useState<PondViewMode>(readInitialPondView);
   const [autoSort, setAutoSort] = useState(true);
   const [customOrderUids, setCustomOrderUids] = useState<number[]>([]);
   const [showEmotePicker, setShowEmotePicker] = useState(false);
+  const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [showTileTracker, setShowTileTracker] = useState(false);
+  const [showQuickRules, setShowQuickRules] = useState(false);
   const [chatOpen, setChatOpen] = useState<boolean>(
     () => !practiceMode && isWideLandscapeViewport()
   );
@@ -875,6 +1052,15 @@ export function VirtualTableBoard({
       }
       return next;
     });
+  }
+
+  function handleChangePondView(mode: PondViewMode) {
+    setPondView(mode);
+    try {
+      window.localStorage.setItem(POND_VIEW_STORAGE_KEY, mode);
+    } catch {
+      // Ignore storage errors
+    }
   }
 
   useEffect(() => {
@@ -928,40 +1114,24 @@ export function VirtualTableBoard({
     }
   }, [chatMessages, chatOpen, currentUid]);
 
-  // Keyboard shortcuts on desktop: Enter confirms selected discard, Escape clears overlays
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setSelectedTileUid(null);
-        setPinnedInspection(null);
-        setShowTileTracker(false);
-        setShowEmotePicker(false);
-        if (!isWideLandscapeViewport()) {
-          setChatOpen(false);
-        }
-        return;
-      }
-      if (
-        e.key === 'Enter' &&
-        isMyTurnToDiscard &&
-        selectedTileUid !== null &&
-        !showTileTracker &&
-        !(e.target instanceof HTMLButtonElement) &&
-        !(e.target instanceof HTMLInputElement) &&
-        !(e.target instanceof HTMLTextAreaElement)
-      ) {
-        e.preventDefault();
-        onDiscard(selectedTileUid);
-        setSelectedTileUid(null);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isMyTurnToDiscard, selectedTileUid, showTileTracker, onDiscard]);
-
   const turnRemainingSec =
     state.phaseDeadlineAt && !state.timerPaused
       ? Math.max(0, Math.ceil((state.phaseDeadlineAt - nowMs) / 1000))
+      : null;
+
+  const ownTurnProgressPct =
+    isMyTurnToDiscard &&
+    state.phaseDeadlineAt &&
+    state.turnTimeLimitSec > 0 &&
+    !state.timerPaused
+      ? Math.max(
+          0,
+          Math.min(
+            100,
+            ((state.phaseDeadlineAt - nowMs) / (state.turnTimeLimitSec * 1000)) *
+              100
+          )
+        )
       : null;
 
   // Unified chronological central discard pool (with safe fallback for older snapshots)
@@ -1022,6 +1192,77 @@ export function VirtualTableBoard({
 
     return drawn ? [...orderedRest, drawn] : orderedRest;
   }, [bottomSeat.hand, bottomSeat.drawnTileUid, autoSort, customOrderUids]);
+
+  // Keyboard shortcuts on desktop: Left/Right selects hand tiles, Enter discards, Escape clears overlays
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        (e.target instanceof HTMLElement && e.target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        setSelectedTileUid(null);
+        setPinnedInspection(null);
+        setShowTileTracker(false);
+        setShowQuickRules(false);
+        setShowEmotePicker(false);
+        setShowMobileMenu(false);
+        if (!isWideLandscapeViewport()) {
+          setChatOpen(false);
+        }
+        return;
+      }
+
+      if (showTileTracker || showQuickRules) return;
+
+      if (
+        (e.key === 'ArrowLeft' || e.key === 'ArrowRight') &&
+        isMyTurnToDiscard &&
+        displayedBottomHand &&
+        displayedBottomHand.length > 0
+      ) {
+        e.preventDefault();
+        const curIdx =
+          selectedTileUid !== null
+            ? displayedBottomHand.findIndex((t) => t.uid === selectedTileUid)
+            : -1;
+        const delta = e.key === 'ArrowRight' ? 1 : -1;
+        const nextIdx =
+          curIdx === -1
+            ? e.key === 'ArrowRight'
+              ? 0
+              : displayedBottomHand.length - 1
+            : (curIdx + delta + displayedBottomHand.length) %
+              displayedBottomHand.length;
+        setSelectedTileUid(displayedBottomHand[nextIdx].uid);
+        return;
+      }
+
+      if (
+        e.key === 'Enter' &&
+        isMyTurnToDiscard &&
+        selectedTileUid !== null &&
+        !(e.target instanceof HTMLButtonElement)
+      ) {
+        e.preventDefault();
+        onDiscard(selectedTileUid);
+        setSelectedTileUid(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    isMyTurnToDiscard,
+    selectedTileUid,
+    showTileTracker,
+    showQuickRules,
+    displayedBottomHand,
+    onDiscard,
+  ]);
 
   // Honest visible tile breakdown (discarded vs exposed melds vs your own hand)
   const tileBreakdowns = useMemo(() => {
@@ -1108,21 +1349,13 @@ export function VirtualTableBoard({
     state.status,
   ]);
 
-  // Post-Discard Tenpai Preview when selecting a tile on your 14-tile turn
-  const postDiscardWaitingTiles = useMemo(() => {
-    if (
-      !isMyTurnToDiscard ||
-      selectedTileUid === null ||
-      !bottomSeat.hand ||
-      state.status !== 'playing'
-    ) {
-      return [];
+  // Pre-compute all Tenpai-leading discards on your 14-tile turn (for "听" badges + O(1) preview)
+  const tenpaiDiscardMap = useMemo(() => {
+    if (!isMyTurnToDiscard || !bottomSeat.hand || state.status !== 'playing') {
+      return new Map<MahjongTileCode, WaitingTileInfo[]>();
     }
-    const remaining = bottomSeat.hand.filter((t) => t.uid !== selectedTileUid);
-    const expected = 13 - bottomSeat.melds.length * 3;
-    if (remaining.length !== expected) return [];
-    return computeWaitingTiles({
-      concealedTiles: remaining,
+    return computeTenpaiDiscards({
+      concealedTiles: bottomSeat.hand,
       exposedMelds: bottomSeat.melds,
       bonuses: bottomSeat.bonuses,
       config: state.config,
@@ -1131,7 +1364,6 @@ export function VirtualTableBoard({
     });
   }, [
     isMyTurnToDiscard,
-    selectedTileUid,
     bottomSeat.hand,
     bottomSeat.melds,
     bottomSeat.bonuses,
@@ -1140,6 +1372,14 @@ export function VirtualTableBoard({
     state.tableWind,
     state.status,
   ]);
+
+  // Post-Discard Tenpai Preview when selecting a tile on your 14-tile turn
+  const postDiscardWaitingTiles = useMemo(() => {
+    if (!selectedHandTile || !isStandardTileCode(selectedHandTile.code)) {
+      return [];
+    }
+    return tenpaiDiscardMap.get(selectedHandTile.code) ?? [];
+  }, [selectedHandTile, tenpaiDiscardMap]);
 
   function handlePinInspection(info: TileInspection) {
     setPinnedInspection((prev) =>
@@ -1236,10 +1476,23 @@ export function VirtualTableBoard({
       seat.melds.length > 0 || seat.bonuses.length > 0 || Boolean(seat.hand)
   );
 
+  const bottomWindMeta = WIND_BY_ID[bottomSeat.seatWind];
+  const bottomHasMatchedBonus = bottomSeat.bonuses.some((b) =>
+    isSeatMatchedBonusTile(b.code, bottomSeat.seatWind, state.config.variant)
+  );
+  const mobileHandRows = useMemo(() => {
+    if (!displayedBottomHand || displayedBottomHand.length <= 7) return null;
+    const splitAt = Math.ceil(displayedBottomHand.length / 2);
+    return [
+      displayedBottomHand.slice(0, splitAt),
+      displayedBottomHand.slice(splitAt),
+    ] as const;
+  }, [displayedBottomHand]);
+
   return (
-    <div className="flex min-h-dvh flex-col justify-between bg-[radial-gradient(ellipse_at_center,_#166534_0%,_#064e3b_55%,_#022c22_100%)] text-white">
+    <div className="mj-felt-surface flex min-h-dvh flex-col justify-between text-white">
       {/* Top HUD Bar */}
-      <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-1.5 border-b border-white/10 bg-slate-950/75 px-2 py-1.5 backdrop-blur-md sm:px-4 sm:py-2">
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-1.5 border-b border-white/10 bg-slate-950/80 px-2 py-1.5 backdrop-blur-md sm:px-4 sm:py-2">
         <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
           <button
             type="button"
@@ -1274,14 +1527,19 @@ export function VirtualTableBoard({
             </span>
           )}
 
-          <span className="hidden rounded-lg bg-white/10 px-2 py-1 text-[10px] font-bold text-emerald-200 md:inline-flex">
+          <button
+            type="button"
+            onClick={() => setShowQuickRules(true)}
+            title="View Table Rules, Seat Flowers & Shortcuts"
+            className="hidden rounded-lg bg-white/10 px-2 py-1 text-[10px] font-bold text-emerald-200 transition hover:bg-white/15 md:inline-flex"
+          >
             {getMahjongVariantShortLabel(state.config.variant)} ·{' '}
             {state.config.minScore === 0
               ? 'Chicken'
               : `Min ${state.config.minScore} ${unit}`}{' '}
             ·{' '}
             {state.config.maxCap > 0 ? `Cap ${state.config.maxCap}` : 'No Cap'}
-          </span>
+          </button>
         </div>
 
         <div className="flex items-center gap-1 sm:gap-1.5">
@@ -1306,7 +1564,7 @@ export function VirtualTableBoard({
                   ? 'Hide bots hands'
                   : 'Peek at bots concealed hands (practice debug)'
               }
-              className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-bold transition ${
+              className={`hidden h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-bold transition md:inline-flex ${
                 peekBotHands
                   ? 'border-amber-400/60 bg-amber-500/25 text-amber-200'
                   : 'border-white/15 bg-white/10 text-slate-200 hover:bg-white/20'
@@ -1317,7 +1575,7 @@ export function VirtualTableBoard({
               ) : (
                 <EyeOff className="h-3.5 w-3.5" />
               )}
-              <span className="hidden sm:inline">Peek</span>
+              <span>Peek</span>
             </button>
           )}
 
@@ -1333,7 +1591,7 @@ export function VirtualTableBoard({
                     ? 'Spectators can see all hands (click to hide)'
                     : 'Spectators see public table only (click to open hands)'
                 }
-                className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-bold transition ${
+                className={`hidden h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-bold transition md:inline-flex ${
                   state.spectatorOpenHands
                     ? 'border-amber-400/50 bg-amber-500/20 text-amber-200'
                     : 'border-white/15 bg-white/10 text-slate-200 hover:bg-white/20'
@@ -1344,7 +1602,7 @@ export function VirtualTableBoard({
                 ) : (
                   <EyeOff className="h-3.5 w-3.5" />
                 )}
-                <span className="hidden sm:inline">
+                <span>
                   {state.spectatorOpenHands ? 'Open' : 'Hidden'}
                 </span>
                 <span className="tabular-nums text-[10px] opacity-80">
@@ -1352,7 +1610,7 @@ export function VirtualTableBoard({
                 </span>
               </button>
             ) : (
-              <span className="inline-flex h-8 items-center gap-1 rounded-lg border border-white/15 bg-white/10 px-2 text-[11px] font-bold text-slate-200">
+              <span className="hidden h-8 items-center gap-1 rounded-lg border border-white/15 bg-white/10 px-2 text-[11px] font-bold text-slate-200 md:inline-flex">
                 <Users className="h-3.5 w-3.5 text-emerald-300" />
                 <span>{state.spectators.length}</span>
                 {isSpectator && (
@@ -1375,9 +1633,19 @@ export function VirtualTableBoard({
 
           <button
             type="button"
+            onClick={() => setShowQuickRules(true)}
+            title="Table Rules, Seat Flowers & Shortcuts"
+            aria-label="Table Rules & Quick Guide"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/10 text-emerald-200 hover:bg-white/20"
+          >
+            <HelpCircle className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
             onClick={toggleShowIndex}
             title="Toggle tile index labels (1W, 7D, 8B, E) on all tiles"
-            className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-bold transition ${
+            className={`hidden h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-bold transition md:inline-flex ${
               showIndex
                 ? 'border-emerald-400/60 bg-emerald-500/25 text-emerald-200'
                 : 'border-white/15 bg-white/10 text-slate-300 hover:bg-white/20'
@@ -1391,7 +1659,7 @@ export function VirtualTableBoard({
             type="button"
             onClick={onToggleMute}
             title={muted ? 'Unmute sounds' : 'Mute sounds'}
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/10 text-slate-200 hover:bg-white/20"
+            className="hidden h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/10 text-slate-200 hover:bg-white/20 md:flex"
           >
             {muted ? (
               <VolumeX className="h-3.5 w-3.5 text-rose-300" />
@@ -1424,7 +1692,10 @@ export function VirtualTableBoard({
           <div className="relative">
             <button
               type="button"
-              onClick={() => setShowEmotePicker((p) => !p)}
+              onClick={() => {
+                setShowMobileMenu(false);
+                setShowEmotePicker((p) => !p);
+              }}
               title="Quick Emotes"
               className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/10 text-amber-200 hover:bg-white/20"
             >
@@ -1449,13 +1720,156 @@ export function VirtualTableBoard({
             )}
           </div>
 
+          {/* Mobile Overflow Table Controls Menu (< md) */}
+          <div className="relative md:hidden">
+            <button
+              type="button"
+              onClick={() => {
+                setShowEmotePicker(false);
+                setShowMobileMenu((p) => !p);
+              }}
+              aria-label="More table controls"
+              title="Table controls"
+              className={`flex h-8 w-8 items-center justify-center rounded-lg border transition ${
+                showMobileMenu
+                  ? 'border-emerald-400/60 bg-emerald-500/25 text-emerald-200'
+                  : 'border-white/15 bg-white/10 text-slate-200 hover:bg-white/20'
+              }`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+            </button>
+            {showMobileMenu && (
+              <div className="absolute right-0 top-10 z-40 w-48 space-y-1 rounded-2xl border border-white/20 bg-slate-950/96 p-2 text-xs shadow-2xl backdrop-blur-md">
+                <button
+                  type="button"
+                  onClick={() => {
+                    toggleShowIndex();
+                    setShowMobileMenu(false);
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 font-bold text-slate-200 hover:bg-white/10"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Tag className="h-3.5 w-3.5 text-emerald-300" />
+                    Tile Labels
+                  </span>
+                  <span className="text-[10px] font-black text-emerald-300">
+                    {showIndex ? 'ON' : 'OFF'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    onToggleMute();
+                    setShowMobileMenu(false);
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 font-bold text-slate-200 hover:bg-white/10"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    {muted ? (
+                      <VolumeX className="h-3.5 w-3.5 text-rose-300" />
+                    ) : (
+                      <Volume2 className="h-3.5 w-3.5 text-emerald-300" />
+                    )}
+                    Sound
+                  </span>
+                  <span className="text-[10px] font-black text-slate-300">
+                    {muted ? 'MUTED' : 'ON'}
+                  </span>
+                </button>
+
+                {practiceMode && onTogglePeekBotHands && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onTogglePeekBotHands();
+                      setShowMobileMenu(false);
+                    }}
+                    className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 font-bold text-slate-200 hover:bg-white/10"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      {peekBotHands ? (
+                        <Eye className="h-3.5 w-3.5 text-amber-300" />
+                      ) : (
+                        <EyeOff className="h-3.5 w-3.5 text-slate-300" />
+                      )}
+                      Peek Bots
+                    </span>
+                    <span className="text-[10px] font-black text-amber-300">
+                      {peekBotHands ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+                )}
+
+                {!practiceMode && isHost && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onToggleSpectatorOpenHands(!state.spectatorOpenHands);
+                      setShowMobileMenu(false);
+                    }}
+                    className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 font-bold text-slate-200 hover:bg-white/10"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      {state.spectatorOpenHands ? (
+                        <Eye className="h-3.5 w-3.5 text-amber-300" />
+                      ) : (
+                        <EyeOff className="h-3.5 w-3.5 text-slate-300" />
+                      )}
+                      Spectators ({state.spectators.length})
+                    </span>
+                    <span className="text-[10px] font-black text-amber-200">
+                      {state.spectatorOpenHands ? 'OPEN' : 'HIDE'}
+                    </span>
+                  </button>
+                )}
+
+                {isHost && (
+                  <>
+                    <div className="my-1 border-t border-white/10" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onTogglePauseTimer();
+                        setShowMobileMenu(false);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 font-bold text-amber-200 hover:bg-white/10"
+                    >
+                      {state.timerPaused ? (
+                        <Play className="h-3.5 w-3.5" />
+                      ) : (
+                        <Pause className="h-3.5 w-3.5" />
+                      )}
+                      <span>
+                        {state.timerPaused ? 'Resume Game' : 'Pause Game'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowMobileMenu(false);
+                        onEndSession();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 font-extrabold text-rose-300 hover:bg-rose-500/20"
+                    >
+                      <Flag className="h-3.5 w-3.5" />
+                      <span>
+                        {isBotTable ? 'End Practice' : 'End & Save Session'}
+                      </span>
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
           {isHost && (
             <>
               <button
                 type="button"
                 onClick={onTogglePauseTimer}
                 title={state.timerPaused ? 'Resume game' : 'Pause game'}
-                className={`flex h-8 w-8 items-center justify-center rounded-lg border transition ${
+                className={`hidden h-8 w-8 items-center justify-center rounded-lg border transition md:flex ${
                   state.timerPaused
                     ? 'border-amber-400/50 bg-amber-500/25 text-amber-200'
                     : 'border-white/15 bg-white/10 text-slate-200 hover:bg-white/20'
@@ -1475,10 +1889,10 @@ export function VirtualTableBoard({
                     ? 'End Practice Session'
                     : 'End Session & Save to Leaderboard'
                 }
-                className="flex h-8 items-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/20 px-2 text-[11px] font-extrabold text-rose-200 hover:bg-rose-500/30"
+                className="hidden h-8 items-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/20 px-2 text-[11px] font-extrabold text-rose-200 hover:bg-rose-500/30 md:flex"
               >
                 <Flag className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">End</span>
+                <span>End</span>
               </button>
             </>
           )}
@@ -1590,7 +2004,10 @@ export function VirtualTableBoard({
             <div className="flex-1">
               <CentralDiscardPond
                 state={state}
+                bottomSeatIdx={bottomSeatIdx}
                 entries={centralDiscards}
+                pondView={pondView}
+                onChangePondView={handleChangePondView}
                 turnRemainingSec={turnRemainingSec}
                 showIndex={showIndex}
                 activeRadarCode={activeRadarCode}
@@ -1647,7 +2064,10 @@ export function VirtualTableBoard({
 
               <CentralDiscardPond
                 state={state}
+                bottomSeatIdx={bottomSeatIdx}
                 entries={centralDiscards}
+                pondView={pondView}
+                onChangePondView={handleChangePondView}
                 turnRemainingSec={turnRemainingSec}
                 showIndex={showIndex}
                 activeRadarCode={activeRadarCode}
@@ -1677,212 +2097,325 @@ export function VirtualTableBoard({
             </div>
           </div>
 
-          {/* Floating Call Action Bar (with Large Claimed Tile Preview) */}
-          <VirtualActionBar
-            config={state.config}
-            turnActions={state.myTurnActions}
-            claimOptions={state.myClaimOptions}
-            submittedClaim={state.mySubmittedClaim}
-            isRobKong={state.turnPhase === 'rob_kong_window'}
-            claimTile={claimTile}
-            claimSourceName={claimSourceName}
-            showIndex={showIndex}
-            phaseDeadlineAt={state.phaseDeadlineAt}
-            timerPaused={state.timerPaused}
-            claimTimeLimitSec={state.claimTimeLimitSec}
-            onSelfDrawHu={onSelfDrawHu}
-            onConcealedKong={onConcealedKong}
-            onAddedKong={onAddedKong}
-            onClaim={onClaim}
-          />
-
-          {/* Bottom Player Dock (Your Exposed Melds & Flowers, Tenpai Hints, Hand Rail) */}
-          <section
-            className={`pb-safe rounded-2xl border p-2.5 shadow-2xl backdrop-blur-md transition sm:p-3 ${
-              state.turnSeat === bottomSeatIdx &&
-              state.turnPhase === 'awaiting_action'
-                ? 'border-amber-400/75 bg-slate-950/85 shadow-[0_0_24px_rgba(251,191,36,0.24)]'
-                : 'border-white/15 bg-slate-950/75'
-            }`}
-          >
-            {/* Tenpai / Post-Discard Ready Helper Pill */}
-            {activeTenpaiList.length > 0 && (
-              <div
-                className={`mb-2 flex flex-wrap items-center gap-1.5 rounded-xl border px-2.5 py-1.5 ${
-                  isPostDiscardPreview
-                    ? 'border-amber-400/45 bg-amber-950/55'
-                    : 'border-emerald-400/35 bg-emerald-950/70'
-                }`}
-              >
-                <span
-                  className={`inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider ${
-                    isPostDiscardPreview ? 'text-amber-300' : 'text-emerald-300'
-                  }`}
-                >
-                  <Sparkles className="h-3 w-3" />
-                  {isPostDiscardPreview
-                    ? 'Discard → Ready (听牌) on:'
-                    : 'Ready (听牌) — Waiting on:'}
-                </span>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {activeTenpaiList.slice(0, 9).map((w) => {
-                    const leftCount = Math.max(
-                      0,
-                      4 - (tileBreakdowns.seenTotalMap.get(w.code) ?? 0)
-                    );
-                    return (
-                      <span
-                        key={w.code}
-                        className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-1.5 py-0.5"
-                        title={`${w.primaryHandName} (${w.maxScore} ${unit}) · ${leftCount} left undrawn/concealed`}
-                      >
-                        <MahjongTile
-                          code={w.code}
-                          size="xs"
-                          showIndex={showIndex}
-                        />
-                        <span className="flex flex-col leading-none">
-                          <span className="text-[10px] font-black text-amber-300">
-                            {w.maxScore} {unit}
-                          </span>
-                          <span
-                            className={`mt-0.5 text-[9px] font-bold ${
-                              leftCount === 0
-                                ? 'text-slate-400'
-                                : leftCount === 1
-                                ? 'text-rose-300'
-                                : 'text-emerald-300'
-                            }`}
-                          >
-                            {leftCount} left
-                          </span>
-                        </span>
-                      </span>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* Bottom Seat Header + Quick Actions */}
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span
-                  className={`inline-flex h-6 w-6 items-center justify-center rounded-lg text-xs font-black ${
-                    bottomSeat.isDealer
-                      ? 'bg-amber-400 text-slate-950'
-                      : 'bg-emerald-500/25 text-emerald-200'
-                  }`}
-                >
-                  {WIND_BY_ID[bottomSeat.seatWind].zh}
-                </span>
-                <span className="text-xs font-black sm:text-sm">
-                  {bottomSeat.player?.displayName ??
-                    `Seat ${bottomSeatIdx + 1}`}
-                  {!isSpectator && (
-                    <span className="ml-1.5 rounded bg-emerald-500/25 px-1.5 py-0.5 text-[9px] font-black text-emerald-200">
-                      YOU
-                    </span>
-                  )}
-                </span>
-                <span className="text-xs font-black tabular-nums text-white">
-                  {bottomSeat.score}
-                </span>
-                <span
-                  className={`text-[11px] font-bold tabular-nums ${
-                    bottomSeat.netPoints > 0
-                      ? 'text-emerald-300'
-                      : bottomSeat.netPoints < 0
-                      ? 'text-rose-300'
-                      : 'text-slate-400'
-                  }`}
-                >
-                  (
-                  {bottomSeat.netPoints > 0
-                    ? `+${bottomSeat.netPoints}`
-                    : bottomSeat.netPoints}
-                  )
-                </span>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                {!isSpectator && (
-                  <button
-                    type="button"
-                    onClick={handleSortClick}
-                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-white/15 bg-white/10 px-2.5 text-[11px] font-bold text-slate-200 hover:bg-white/20"
-                  >
-                    <ArrowUpDown className="h-3 w-3" />
-                    Sort
-                  </button>
-                )}
-
-                {isMyTurnToDiscard && selectedTileUid !== null && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onDiscard(selectedTileUid);
-                      setSelectedTileUid(null);
-                    }}
-                    className="inline-flex h-8 items-center gap-1 rounded-lg bg-amber-400 px-3 text-xs font-black text-slate-950 shadow hover:bg-amber-300"
-                  >
-                    <Send className="h-3 w-3" />
-                    Discard
-                  </button>
-                )}
-              </div>
+          {/* Anchored Zero-Shift Floating Call Bar + Bottom Player Dock */}
+          <div className="relative">
+            <div className="pointer-events-none absolute inset-x-0 bottom-full z-30 mb-2 px-1">
+              <VirtualActionBar
+                config={state.config}
+                turnActions={state.myTurnActions}
+                claimOptions={state.myClaimOptions}
+                submittedClaim={state.mySubmittedClaim}
+                isRobKong={state.turnPhase === 'rob_kong_window'}
+                claimTile={claimTile}
+                claimSourceName={claimSourceName}
+                showIndex={showIndex}
+                phaseDeadlineAt={state.phaseDeadlineAt}
+                timerPaused={state.timerPaused}
+                claimTimeLimitSec={state.claimTimeLimitSec}
+                disableHotkeys={showTileTracker || showQuickRules}
+                onSelfDrawHu={onSelfDrawHu}
+                onConcealedKong={onConcealedKong}
+                onAddedKong={onAddedKong}
+                onClaim={onClaim}
+              />
             </div>
 
-            {/* Your Always-Visible Exposed Melds (Chow / Pong / Kong) & Bonus Flowers */}
-            {(bottomSeat.melds.length > 0 || bottomSeat.bonuses.length > 0) && (
-              <div className="mb-2 border-b border-white/10 pb-2">
-                <SeatMeldTray
-                  seat={bottomSeat}
-                  variant={state.config.variant}
-                  unit={unit}
-                  tileSize="sm"
-                  showIndex={showIndex}
-                  activeRadarCode={activeRadarCode}
-                  hideConcealedOuter={isSpectator && !state.spectatorOpenHands}
-                  onInspectTile={setHoveredInspection}
-                  onPinTile={handlePinInspection}
-                />
-              </div>
-            )}
+            {/* Bottom Player Dock (Your Exposed Melds & Flowers, Tenpai Hints, Hand Rail) */}
+            <section
+              className={`pb-safe relative overflow-hidden rounded-2xl border p-2.5 shadow-2xl backdrop-blur-md transition sm:p-3 ${
+                state.turnSeat === bottomSeatIdx &&
+                state.turnPhase === 'awaiting_action'
+                  ? 'border-amber-400/75 bg-slate-950/88 shadow-[0_0_24px_rgba(251,191,36,0.24)]'
+                  : 'border-white/15 bg-slate-950/78'
+              }`}
+            >
+              {/* Own-Turn Live Countdown Bar along top edge */}
+              {ownTurnProgressPct !== null && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-white/10"
+                >
+                  <div
+                    className={`h-full transition-[width] duration-200 ${
+                      (turnRemainingSec ?? 99) <= 5 || ownTurnProgressPct <= 20
+                        ? 'animate-pulse bg-rose-500'
+                        : ownTurnProgressPct <= 45
+                        ? 'bg-amber-400'
+                        : 'bg-emerald-400'
+                    }`}
+                    style={{ width: `${ownTurnProgressPct}%` }}
+                  />
+                </div>
+              )}
 
-            {/* Hand Tiles Rail */}
-            <div className="flex flex-wrap items-end justify-center gap-1 pt-2 sm:gap-1.5">
+              {/* Tenpai / Post-Discard Ready Helper Pill */}
+              {activeTenpaiList.length > 0 && (
+                <div
+                  className={`mb-2 flex flex-wrap items-center gap-1.5 rounded-xl border px-2.5 py-1.5 ${
+                    isPostDiscardPreview
+                      ? 'border-amber-400/45 bg-amber-950/55'
+                      : 'border-emerald-400/35 bg-emerald-950/70'
+                  }`}
+                >
+                  <span
+                    className={`inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider ${
+                      isPostDiscardPreview ? 'text-amber-300' : 'text-emerald-300'
+                    }`}
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    {isPostDiscardPreview
+                      ? 'Discard → Ready (听牌) on:'
+                      : 'Ready (听牌) — Waiting on:'}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {activeTenpaiList.slice(0, 9).map((w) => {
+                      const leftCount = Math.max(
+                        0,
+                        4 - (tileBreakdowns.seenTotalMap.get(w.code) ?? 0)
+                      );
+                      return (
+                        <span
+                          key={w.code}
+                          className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-1.5 py-0.5"
+                          title={`${w.primaryHandName} (${w.maxScore} ${unit}) · ${leftCount} left undrawn/concealed`}
+                        >
+                          <MahjongTile
+                            code={w.code}
+                            size="xs"
+                            showIndex={showIndex}
+                          />
+                          <span className="flex flex-col leading-none">
+                            <span className="text-[10px] font-black text-amber-300">
+                              {w.maxScore} {unit}
+                            </span>
+                            <span
+                              className={`mt-0.5 text-[9px] font-bold ${
+                                leftCount === 0
+                                  ? 'text-slate-400'
+                                  : leftCount === 1
+                                  ? 'text-rose-300'
+                                  : 'text-emerald-300'
+                              }`}
+                            >
+                              {leftCount} left
+                            </span>
+                          </span>
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Bottom Seat Header + Seat Flower Reminder + Quick Actions */}
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                  <span
+                    className={`inline-flex h-6 w-6 items-center justify-center rounded-lg text-xs font-black ${
+                      bottomSeat.isDealer
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'bg-emerald-500/25 text-emerald-200'
+                    }`}
+                  >
+                    {bottomWindMeta.zh}
+                  </span>
+                  <span className="text-xs font-black sm:text-sm">
+                    {bottomSeat.player?.displayName ??
+                      `Seat ${bottomSeatIdx + 1}`}
+                    {!isSpectator && (
+                      <span className="ml-1.5 rounded bg-emerald-500/25 px-1.5 py-0.5 text-[9px] font-black text-emerald-200">
+                        YOU
+                      </span>
+                    )}
+                  </span>
+
+                  {state.config.variant !== 'mcr' && (
+                    <span
+                      title={`Your seat bonus tiles: #${bottomWindMeta.flowerNum} ${bottomWindMeta.flowerName} & ${bottomWindMeta.seasonName} (+1 ${unit} each)`}
+                      className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-extrabold ${
+                        bottomHasMatchedBonus
+                          ? 'border-amber-400/55 bg-amber-400/20 text-amber-200'
+                          : 'border-white/10 bg-white/[0.06] text-emerald-200/80'
+                      }`}
+                    >
+                      <span>花#{bottomWindMeta.flowerNum}</span>
+                      <span className="opacity-90">
+                        {bottomWindMeta.flowerZh}/{bottomWindMeta.seasonZh}
+                      </span>
+                    </span>
+                  )}
+
+                  <span className="text-xs font-black tabular-nums text-white">
+                    {bottomSeat.score}
+                  </span>
+                  <span
+                    className={`text-[11px] font-bold tabular-nums ${
+                      bottomSeat.netPoints > 0
+                        ? 'text-emerald-300'
+                        : bottomSeat.netPoints < 0
+                        ? 'text-rose-300'
+                        : 'text-slate-400'
+                    }`}
+                  >
+                    (
+                    {bottomSeat.netPoints > 0
+                      ? `+${bottomSeat.netPoints}`
+                      : bottomSeat.netPoints}
+                    )
+                  </span>
+
+                  {isMyTurnToDiscard &&
+                    turnRemainingSec !== null &&
+                    !state.timerPaused && (
+                      <span
+                        className={`rounded-md px-1.5 py-0.5 text-[10px] font-black tabular-nums ${
+                          turnRemainingSec <= 5
+                            ? 'animate-pulse bg-rose-500/35 text-rose-100'
+                            : 'bg-amber-400/20 text-amber-200'
+                        }`}
+                      >
+                        {turnRemainingSec}s
+                      </span>
+                    )}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  {!isSpectator && (
+                    <button
+                      type="button"
+                      onClick={handleSortClick}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-white/15 bg-white/10 px-2.5 text-[11px] font-bold text-slate-200 hover:bg-white/20"
+                    >
+                      <ArrowUpDown className="h-3 w-3" />
+                      Sort
+                    </button>
+                  )}
+
+                  {isMyTurnToDiscard && selectedTileUid !== null && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onDiscard(selectedTileUid);
+                        setSelectedTileUid(null);
+                      }}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg bg-amber-400 px-3 text-xs font-black text-slate-950 shadow hover:bg-amber-300"
+                    >
+                      <Send className="h-3 w-3" />
+                      Discard
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Your Always-Visible Exposed Melds (Chow / Pong / Kong) & Bonus Flowers */}
+              {(bottomSeat.melds.length > 0 || bottomSeat.bonuses.length > 0) && (
+                <div className="mb-2 border-b border-white/10 pb-2">
+                  <SeatMeldTray
+                    seat={bottomSeat}
+                    variant={state.config.variant}
+                    unit={unit}
+                    tileSize="sm"
+                    showIndex={showIndex}
+                    activeRadarCode={activeRadarCode}
+                    hideConcealedOuter={isSpectator && !state.spectatorOpenHands}
+                    onInspectTile={setHoveredInspection}
+                    onPinTile={handlePinInspection}
+                  />
+                </div>
+              )}
+
+              {/* Hand Tiles Rail (Balanced 2-Row on Narrow Mobile, Classic Single Row on sm+) */}
               {displayedBottomHand ? (
-                displayedBottomHand.map((tile) => {
-                  const isFresh =
-                    bottomSeat.drawnTileUid !== null &&
-                    tile.uid === bottomSeat.drawnTileUid;
-                  const isSelected = selectedTileUid === tile.uid;
-                  const isMatched =
-                    !isSelected &&
-                    activeRadarCode !== null &&
-                    tile.code === activeRadarCode;
-                  return (
-                    <MahjongTile
-                      key={tile.uid}
-                      code={tile.code}
-                      size="lg"
-                      selected={isSelected}
-                      matched={isMatched}
-                      freshDraw={isFresh}
-                      animateDraw={isFresh}
-                      showIndex={showIndex}
-                      onClick={() => handleTileTap(tile)}
-                      onMouseEnter={() =>
-                        setHoveredInspection({
-                          code: tile.code,
-                          sourceLabel: 'In your hand',
-                        })
-                      }
-                      onMouseLeave={() => setHoveredInspection(null)}
-                    />
-                  );
-                })
+                <>
+                  {mobileHandRows ? (
+                    <div className="flex flex-col items-center gap-2 pt-2.5 sm:hidden">
+                      {mobileHandRows.map((row, rowIdx) => (
+                        <div
+                          key={rowIdx}
+                          className="flex items-end justify-center gap-1"
+                        >
+                          {row.map((tile) => {
+                            const isFresh =
+                              bottomSeat.drawnTileUid !== null &&
+                              tile.uid === bottomSeat.drawnTileUid;
+                            const isSelected = selectedTileUid === tile.uid;
+                            const isMatched =
+                              !isSelected &&
+                              activeRadarCode !== null &&
+                              tile.code === activeRadarCode;
+                            const isReadyDiscard =
+                              isMyTurnToDiscard &&
+                              isStandardTileCode(tile.code) &&
+                              tenpaiDiscardMap.has(tile.code);
+                            return (
+                              <MahjongTile
+                                key={tile.uid}
+                                code={tile.code}
+                                size="lg"
+                                selected={isSelected}
+                                matched={isMatched}
+                                readyDiscard={isReadyDiscard}
+                                freshDot={isFresh}
+                                animateDraw={isFresh}
+                                showIndex={showIndex}
+                                onClick={() => handleTileTap(tile)}
+                                onMouseEnter={() =>
+                                  setHoveredInspection({
+                                    code: tile.code,
+                                    sourceLabel: 'In your hand',
+                                  })
+                                }
+                                onMouseLeave={() => setHoveredInspection(null)}
+                              />
+                            );
+                          })}
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  <div
+                    className={`${
+                      mobileHandRows ? 'hidden sm:flex' : 'flex'
+                    } flex-wrap items-end justify-center gap-1 pt-2.5 sm:gap-1.5`}
+                  >
+                    {displayedBottomHand.map((tile) => {
+                      const isFresh =
+                        bottomSeat.drawnTileUid !== null &&
+                        tile.uid === bottomSeat.drawnTileUid;
+                      const isSelected = selectedTileUid === tile.uid;
+                      const isMatched =
+                        !isSelected &&
+                        activeRadarCode !== null &&
+                        tile.code === activeRadarCode;
+                      const isReadyDiscard =
+                        isMyTurnToDiscard &&
+                        isStandardTileCode(tile.code) &&
+                        tenpaiDiscardMap.has(tile.code);
+                      return (
+                        <MahjongTile
+                          key={tile.uid}
+                          code={tile.code}
+                          size="lg"
+                          selected={isSelected}
+                          matched={isMatched}
+                          readyDiscard={isReadyDiscard}
+                          freshDraw={isFresh}
+                          animateDraw={isFresh}
+                          showIndex={showIndex}
+                          onClick={() => handleTileTap(tile)}
+                          onMouseEnter={() =>
+                            setHoveredInspection({
+                              code: tile.code,
+                              sourceLabel: 'In your hand',
+                            })
+                          }
+                          onMouseLeave={() => setHoveredInspection(null)}
+                        />
+                      );
+                    })}
+                  </div>
+                </>
               ) : (
                 <div className="flex flex-wrap items-center justify-center gap-1 py-1">
                   {Array.from({ length: bottomSeat.handCount }).map(
@@ -1895,16 +2428,18 @@ export function VirtualTableBoard({
                   </span>
                 </div>
               )}
-            </div>
 
-            {isMyTurnToDiscard && (
-              <p className="mt-1.5 text-center text-[11px] font-semibold text-amber-200/90">
-                {selectedTileUid !== null
-                  ? 'Tap the selected tile again (or press Discard / Enter) to throw it'
-                  : 'Your turn — tap a tile to inspect & discard'}
-              </p>
-            )}
-          </section>
+              {isMyTurnToDiscard && (
+                <p className="mt-1.5 text-center text-[11px] font-semibold text-amber-200/90">
+                  {selectedTileUid !== null
+                    ? 'Tap the selected tile again (or press Discard / Enter) to throw it'
+                    : tenpaiDiscardMap.size > 0
+                    ? 'Tiles marked 听 leave you Ready (Tenpai) — tap to preview waits & discard'
+                    : 'Your turn — tap a tile to inspect & discard'}
+                </p>
+              )}
+            </section>
+          </div>
         </main>
 
         {/* Docked Desktop/Laptop Side Chat Panel (xl+ wide landscape screens) */}
@@ -1949,6 +2484,16 @@ export function VirtualTableBoard({
           setPinnedInspection({ code, sourceLabel: 'Tracked from Tile Counter' })
         }
         onClose={() => setShowTileTracker(false)}
+      />
+
+      {/* Quick Rules, Seat Flowers & Keyboard Shortcuts Modal */}
+      <VirtualQuickRulesModal
+        open={showQuickRules}
+        config={state.config}
+        seatWind={bottomSeat.seatWind}
+        deadWallCount={state.deadWallCount}
+        turnTimeLimitSec={state.turnTimeLimitSec}
+        onClose={() => setShowQuickRules(false)}
       />
     </div>
   );

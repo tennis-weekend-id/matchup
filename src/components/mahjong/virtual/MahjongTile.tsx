@@ -14,7 +14,7 @@ const SIZE_CLASSES: Record<MahjongTileSize, string> = {
     'h-10 w-[30px] sm:h-11 sm:w-[34px] lg:h-[50px] lg:w-[37px] rounded-[6px] text-[11px]',
   sm: 'h-11 w-[34px] rounded-[6px] text-xs',
   md: 'h-14 w-[42px] rounded-[7px] text-sm',
-  lg: 'h-[58px] w-[41px] sm:h-[68px] sm:w-[48px] lg:h-[74px] lg:w-[52px] rounded-[8px] text-base',
+  lg: 'h-[56px] w-[40px] min-[400px]:h-[60px] min-[400px]:w-[43px] sm:h-[68px] sm:w-[48px] lg:h-[74px] lg:w-[52px] rounded-[8px] text-base',
 };
 
 const WAN_CHARS = [
@@ -180,6 +180,17 @@ function TileFaceSvg({ code }: { code: VirtualTileCode }) {
           strokeWidth="1.4"
           strokeOpacity="0.45"
         />
+        {isFlower ? (
+          <g opacity="0.16" fill={accent}>
+            <circle cx="9.5" cy="9.5" r="2.2" />
+            <circle cx="9.5" cy="42.5" r="1.8" />
+          </g>
+        ) : (
+          <g opacity="0.18" fill={accent}>
+            <polygon points="9.5,6.8 11.8,9.5 9.5,12.2 7.2,9.5" />
+            <polygon points="9.5,40.2 11.4,42.5 9.5,44.8 7.6,42.5" />
+          </g>
+        )}
         <text
           x="33.5"
           y="13"
@@ -394,6 +405,8 @@ export const MahjongTile = memo(function MahjongTile({
   matched = false,
   seatMatched = false,
   dimmed = false,
+  readyDiscard = false,
+  freshDot = false,
   isLatestDiscard = false,
   animateDraw = false,
   freshDraw = false,
@@ -414,6 +427,8 @@ export const MahjongTile = memo(function MahjongTile({
   matched?: boolean;
   seatMatched?: boolean;
   dimmed?: boolean;
+  readyDiscard?: boolean;
+  freshDot?: boolean;
   isLatestDiscard?: boolean;
   animateDraw?: boolean;
   freshDraw?: boolean;
@@ -450,16 +465,18 @@ export const MahjongTile = memo(function MahjongTile({
     : 'bg-gradient-to-b from-[#ffffff] via-[#fcf8ee] to-[#ece3ce]';
 
   const stateCls = selected
-    ? 'z-10 -translate-y-3 border-amber-400 ring-2 ring-amber-400 shadow-[0_8px_16px_rgba(0,0,0,0.45)]'
+    ? 'z-10 -translate-y-3 border-amber-400 ring-2 ring-amber-400 shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_8px_18px_rgba(0,0,0,0.48)]'
     : (isLatestDiscard || highlighted) && matched
-    ? 'z-10 border-sky-300 ring-2 ring-amber-400 shadow-[0_0_16px_rgba(56,189,248,0.85),0_2.5px_0_#92400e]'
+    ? 'z-10 border-sky-300 ring-2 ring-amber-400 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_0_16px_rgba(56,189,248,0.85),0_2.5px_0_#92400e]'
     : isLatestDiscard || highlighted
-    ? 'z-10 border-amber-400 ring-2 ring-amber-400 shadow-[0_0_14px_rgba(251,191,36,0.75),0_2.5px_0_#92400e]'
+    ? 'z-10 border-amber-400 ring-2 ring-amber-400 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_0_14px_rgba(251,191,36,0.75),0_2.5px_0_#92400e]'
     : matched
-    ? 'z-10 border-sky-400 ring-2 ring-sky-400 shadow-[0_0_12px_rgba(56,189,248,0.75),0_2.5px_0_#0369a1]'
+    ? 'z-10 border-sky-400 ring-2 ring-sky-400 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_0_12px_rgba(56,189,248,0.75),0_2.5px_0_#0369a1]'
     : seatMatched
-    ? 'z-[5] border-amber-400 ring-1 ring-amber-300/90 shadow-[0_0_10px_rgba(251,191,36,0.65),0_2.5px_0_#b45309]'
-    : 'border-[#d6ccb4] shadow-[0_2.5px_0_#065f46,0_3px_5px_rgba(0,0,0,0.3)]';
+    ? 'z-[5] border-amber-400 ring-1 ring-amber-300/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_0_10px_rgba(251,191,36,0.65),0_2.5px_0_#b45309]'
+    : size === 'lg' || size === 'md'
+    ? 'border-[#d6ccb4] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_3px_0_#065f46,0_4px_6px_rgba(0,0,0,0.34)]'
+    : 'border-[#d6ccb4] shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_2px_0_#065f46,0_3px_4px_rgba(0,0,0,0.28)]';
 
   const animCls = isLatestDiscard
     ? 'mj-discard-drop'
@@ -500,6 +517,23 @@ export const MahjongTile = memo(function MahjongTile({
         <span
           aria-hidden="true"
           className="mj-beacon-bob pointer-events-none absolute -top-2 left-1/2 h-2.5 w-2.5 rounded-full border border-amber-950 bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.95)]"
+        />
+      )}
+
+      {readyDiscard && !isLatestDiscard && (
+        <span
+          aria-hidden="true"
+          title="Discarding this tile puts you in Ready (听牌)"
+          className="pointer-events-none absolute -top-2.5 left-1/2 z-10 -translate-x-1/2 rounded-full border border-emerald-950 bg-gradient-to-b from-emerald-300 to-emerald-500 px-1 py-[0.5px] text-[8px] font-black leading-none text-slate-950 shadow-[0_0_8px_rgba(52,211,153,0.85)]"
+        >
+          听
+        </span>
+      )}
+
+      {freshDot && !isLatestDiscard && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full border border-slate-950 bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.9)]"
         />
       )}
 

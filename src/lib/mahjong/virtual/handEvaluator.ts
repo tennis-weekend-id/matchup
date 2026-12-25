@@ -615,3 +615,45 @@ export function computeWaitingTiles(params: {
 
   return waiting;
 }
+
+/**
+ * Given a 14-tile (or `14 - 3 * exposedMelds.length`) concealed hand on the
+ * player's turn, returns a map of every unique standard tile code whose discard
+ * puts the player into a valid Tenpai (ready) state, along with its waiting tiles.
+ */
+export function computeTenpaiDiscards(params: {
+  concealedTiles: readonly VirtualTile[];
+  exposedMelds: readonly VirtualMeld[];
+  bonuses: readonly VirtualTile[];
+  config: MahjongConfig;
+  seatWind: MahjongWind;
+  tableWind: MahjongWind;
+}): Map<MahjongTileCode, WaitingTileInfo[]> {
+  const expectedConcealed = 14 - params.exposedMelds.length * 3;
+  if (params.concealedTiles.length !== expectedConcealed) {
+    return new Map();
+  }
+
+  const seenCodes = new Set<MahjongTileCode>();
+  const results = new Map<MahjongTileCode, WaitingTileInfo[]>();
+
+  for (let i = 0; i < params.concealedTiles.length; i++) {
+    const tile = params.concealedTiles[i];
+    if (!isStandardTileCode(tile.code) || seenCodes.has(tile.code)) continue;
+    seenCodes.add(tile.code);
+
+    const remaining = [
+      ...params.concealedTiles.slice(0, i),
+      ...params.concealedTiles.slice(i + 1),
+    ];
+    const waits = computeWaitingTiles({
+      ...params,
+      concealedTiles: remaining,
+    });
+    if (waits.length > 0) {
+      results.set(tile.code, waits);
+    }
+  }
+
+  return results;
+}

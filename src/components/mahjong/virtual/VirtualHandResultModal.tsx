@@ -1,5 +1,13 @@
 import { useState } from 'react';
-import { Check, ChevronDown, ChevronUp, Flag, Sparkles, Trophy } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Eye,
+  Flag,
+  Sparkles,
+  Trophy,
+} from 'lucide-react';
 import {
   WIND_BY_ID,
   getScoreUnitLabel,
@@ -28,6 +36,7 @@ export function VirtualHandResultModal({
   onEndSession: () => void;
 }) {
   const [showAllHands, setShowAllHands] = useState(false);
+  const [peekingTable, setPeekingTable] = useState(false);
   const result = state.lastHandResult;
   if (!result) return null;
 
@@ -55,12 +64,39 @@ export function VirtualHandResultModal({
       ? state.seats[result.baoSeat].player
       : null;
 
+  const winnerName = winnerPlayer?.displayName ?? 'Winner';
+  const paymentFlowLabel = isWin
+    ? result.winMethod === 'self_draw'
+      ? `All 3 opponents → ${winnerName}`
+      : result.winMethod === 'bao'
+      ? `${shooterPlayer?.displayName ?? 'Opponent'} pays all → ${winnerName}`
+      : `${shooterPlayer?.displayName ?? 'Shooter'} → ${winnerName}`
+    : null;
+
+  if (peekingTable) {
+    return (
+      <div className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex justify-center px-3">
+        <button
+          type="button"
+          onClick={() => setPeekingTable(false)}
+          className="mj-action-bar-in pointer-events-auto inline-flex min-h-[44px] items-center gap-2 rounded-2xl border border-amber-400/60 bg-slate-950/95 px-4 py-2 text-xs font-black text-amber-200 shadow-[0_14px_36px_rgba(0,0,0,0.7)] backdrop-blur-md transition hover:bg-slate-900"
+        >
+          <Trophy className="h-4 w-4 text-amber-400" />
+          <span>Return to Hand Result</span>
+          <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
+            {readyCount}/4 Ready
+          </span>
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-3 backdrop-blur-sm">
-      <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-3xl border border-emerald-400/30 bg-slate-900 p-4 text-white shadow-2xl sm:p-5">
+      <div className="mj-modal-in max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-3xl border border-emerald-400/30 bg-slate-900 p-4 text-white shadow-2xl sm:p-5">
         {/* Outcome Banner */}
         <div className="flex items-start justify-between gap-2 border-b border-white/10 pb-3">
-          <div>
+          <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-black uppercase text-emerald-300">
                 Round {result.roundNumber} · {windMeta.zh} {windMeta.label}
@@ -76,10 +112,9 @@ export function VirtualHandResultModal({
             <h2 className="mt-1.5 flex items-center gap-2 text-lg font-black">
               {isWin ? (
                 <>
-                  <Trophy className="h-5 w-5 text-amber-400" />
+                  <Trophy className="h-5 w-5 shrink-0 text-amber-400" />
                   <span>
-                    {winnerPlayer?.displayName ?? 'Winner'} —{' '}
-                    {result.primaryHandName || 'Win'}
+                    {winnerName} — {result.primaryHandName || 'Win'}
                   </span>
                 </>
               ) : (
@@ -87,17 +122,34 @@ export function VirtualHandResultModal({
               )}
             </h2>
             {isWin && (
-              <p className="text-xs text-slate-300">
-                {result.winMethod === 'self_draw'
-                  ? 'Self-Draw (自摸)'
-                  : result.winMethod === 'bao'
-                  ? `Pay-All (包) by ${shooterPlayer?.displayName ?? 'opponent'}`
-                  : `Won off ${shooterPlayer?.displayName ?? 'discard'}`}
-                {result.basePoints !== undefined &&
-                  ` · Base ${result.basePoints} pts`}
-              </p>
+              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-300">
+                <span>
+                  {result.winMethod === 'self_draw'
+                    ? 'Self-Draw (自摸)'
+                    : result.winMethod === 'bao'
+                    ? `Pay-All (包) by ${shooterPlayer?.displayName ?? 'opponent'}`
+                    : `Won off ${shooterPlayer?.displayName ?? 'discard'}`}
+                  {result.basePoints !== undefined &&
+                    ` · Base ${result.basePoints} pts`}
+                </span>
+                {paymentFlowLabel && (
+                  <span className="rounded-md border border-emerald-400/30 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-200">
+                    {paymentFlowLabel}
+                  </span>
+                )}
+              </div>
             )}
           </div>
+
+          <button
+            type="button"
+            onClick={() => setPeekingTable(true)}
+            title="Temporarily hide modal to inspect the final board"
+            className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-white/15 bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-slate-200 transition hover:bg-white/20"
+          >
+            <Eye className="h-3.5 w-3.5 text-emerald-300" />
+            <span>Peek Table</span>
+          </button>
         </div>
 
         {/* Winning Hand Display */}

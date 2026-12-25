@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getDefaultMahjongConfig } from '../../catalog';
 import {
+  computeTenpaiDiscards,
   computeWaitingTiles,
   decomposeStandardConcealedHand,
   evaluateVirtualWinningHand,
@@ -192,5 +193,43 @@ describe('virtual mahjong handEvaluator', () => {
     expect(waitCodes).toContain('m1');
     expect(waitCodes).toContain('m4');
     expect(waitCodes).toHaveLength(2);
+  });
+
+  it('computes all Tenpai-leading discards for a 14-tile hand and ignores wrong hand sizes', () => {
+    const sg = getDefaultMahjongConfig('singapore');
+    // 14 tiles: throwing w4 leaves m2-m3 waiting on m1/m4
+    const hand14 = makeTiles([
+      'm2', 'm3',
+      'p1', 'p2', 'p3',
+      's4', 's5', 's6',
+      'd1', 'd1', 'd1',
+      'p9', 'p9',
+      'w4',
+    ]);
+
+    const discardMap = computeTenpaiDiscards({
+      concealedTiles: hand14,
+      exposedMelds: [],
+      bonuses: [],
+      config: sg,
+      seatWind: 'south',
+      tableWind: 'east',
+    });
+
+    expect(discardMap.has('w4')).toBe(true);
+    expect(discardMap.get('w4')?.map((w) => w.code).sort()).toEqual(['m1', 'm4']);
+    expect(discardMap.has('d1')).toBe(false);
+    expect(discardMap.has('p9')).toBe(false);
+
+    // Wrong tile count (13 tiles) returns empty map
+    const emptyMap = computeTenpaiDiscards({
+      concealedTiles: hand14.slice(0, 13),
+      exposedMelds: [],
+      bonuses: [],
+      config: sg,
+      seatWind: 'south',
+      tableWind: 'east',
+    });
+    expect(emptyMap.size).toBe(0);
   });
 });
