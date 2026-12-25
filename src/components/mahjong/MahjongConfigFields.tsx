@@ -272,7 +272,7 @@ export function MahjongConfigFields({
             </div>
             <p className="mt-0.5 text-[11px] font-medium text-amber-900/90 dark:text-amber-200/80">
               {config.maxCap === getUncappedMaxCap(config.variant)
-                ? `Auto-uncapped (${config.maxCap} ${unit} — No Cap) for the last full week of the month. You can still adjust the cap below.`
+                ? `Auto-uncapped (${config.maxCap} ${unit} — No Cap) through the end of the month. You can still adjust the cap below.`
                 : `Manual cap override active (${config.maxCap} ${unit}) during Hot Week.`}
             </p>
           </div>

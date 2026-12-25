@@ -8,8 +8,8 @@ export interface HotWeekRange {
   startDay: number;
   endDay: number;
   startDate: string; // YYYY-MM-DD (Monday)
-  endDate: string; // YYYY-MM-DD (Sunday)
-  rangeLabel: string; // e.g. "Mon Dec 21 – Sun Dec 27"
+  endDate: string; // YYYY-MM-DD (last day of month)
+  rangeLabel: string; // e.g. "Mon Dec 21 – Thu Dec 31"
 }
 
 export interface HotWeekStatus {
@@ -21,6 +21,7 @@ export interface HotWeekStatus {
 }
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const SHORT_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 const SHORT_MONTHS = [
   'Jan',
   'Feb',
@@ -47,12 +48,11 @@ function formatIso(year: number, month: number, day: number): string {
 /**
  * Computes the Hot Week range for a given calendar year & month (1..12).
  *
- * Rule: Last full Monday–Sunday week of the month.
+ * Rule: Starts on the Monday of the last full Monday–Sunday week of the month
+ * and lasts through the final calendar day of the month.
  * - `lastSunday = daysInMonth - dayOfWeek(lastDayOfMonth)` (where Sun=0..Sat=6)
- * - `startMonday = lastSunday - 6`
- *
- * Always produces exactly 7 days starting on Monday and ending on Sunday,
- * never splitting a Friday–Sunday weekend.
+ * - `startDay = lastSunday - 6` (Monday)
+ * - `endDay = daysInMonth` (last day of the month)
  */
 export function getHotWeekRangeForMonth(
   year: number,
@@ -60,9 +60,11 @@ export function getHotWeekRangeForMonth(
 ): HotWeekRange {
   const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
   const lastDayDow = new Date(Date.UTC(year, month - 1, daysInMonth)).getUTCDay();
-  const endDay = daysInMonth - lastDayDow;
-  const startDay = endDay - 6;
+  const lastSunday = daysInMonth - lastDayDow;
+  const startDay = lastSunday - 6;
+  const endDay = daysInMonth;
   const monthLabel = SHORT_MONTHS[month - 1] ?? String(month);
+  const endDowLabel = SHORT_WEEKDAYS[lastDayDow] ?? '';
 
   return {
     year,
@@ -71,7 +73,7 @@ export function getHotWeekRangeForMonth(
     endDay,
     startDate: formatIso(year, month, startDay),
     endDate: formatIso(year, month, endDay),
-    rangeLabel: `Mon ${monthLabel} ${startDay} – Sun ${monthLabel} ${endDay}`,
+    rangeLabel: `Mon ${monthLabel} ${startDay} – ${endDowLabel} ${monthLabel} ${endDay}`,
   };
 }
 

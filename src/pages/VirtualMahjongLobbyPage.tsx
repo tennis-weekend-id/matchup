@@ -258,7 +258,7 @@ export function VirtualMahjongLobbyPage() {
               </span>
             </div>
             <p className="mt-0.5 text-[11px] font-medium text-amber-900/90 dark:text-amber-200/80">
-              New SG &amp; HK tables default to <strong>No Cap (13 Tai/Fan)</strong> this week unless manually adjusted.
+              New SG &amp; HK tables default to <strong>No Cap (13 Tai/Fan)</strong> through the end of the month unless manually adjusted.
             </p>
           </div>
         </div>
