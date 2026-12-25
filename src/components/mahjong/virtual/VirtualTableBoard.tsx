@@ -5,6 +5,7 @@ import {
   Bot,
   Copy,
   Crown,
+  DoorOpen,
   Eye,
   EyeOff,
   Flag,
@@ -19,6 +20,7 @@ import {
   Smile,
   Sparkles,
   Tag,
+  UserPlus,
   Users,
   Volume2,
   VolumeX,
@@ -327,10 +329,15 @@ function OpponentSeatPanel({
   directionTag,
   isTurn,
   isSpectatorInteractive,
+  canTakeOverBot = false,
+  canManageBot = false,
+  hasSpectators = false,
   showIndex,
   activeRadarCode,
   layout = 'side',
   onFocusSeat,
+  onTakeOverBot,
+  onManageBot,
   onInspectTile,
   onPinTile,
 }: {
@@ -340,10 +347,15 @@ function OpponentSeatPanel({
   directionTag: string;
   isTurn: boolean;
   isSpectatorInteractive: boolean;
+  canTakeOverBot?: boolean;
+  canManageBot?: boolean;
+  hasSpectators?: boolean;
   showIndex: boolean;
   activeRadarCode: VirtualTileCode | null;
   layout?: 'top' | 'side' | 'mobile';
   onFocusSeat?: () => void;
+  onTakeOverBot?: () => void;
+  onManageBot?: () => void;
   onInspectTile: (info: TileInspection | null) => void;
   onPinTile: (info: TileInspection) => void;
 }) {
@@ -426,6 +438,44 @@ function OpponentSeatPanel({
           </span>
         </div>
       </div>
+
+      {/* In-Game Bot Controls (Spectator Hot-Swap or Host Swap/Remove) */}
+      {(canTakeOverBot || canManageBot) && (
+        <div className="mt-1.5 flex flex-wrap gap-1 border-t border-white/10 pt-1.5">
+          {canTakeOverBot && onTakeOverBot && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onTakeOverBot();
+              }}
+              className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-emerald-500 px-2 py-1 text-[10px] font-black text-slate-950 transition hover:bg-emerald-400"
+              title="Take over this bot's seat and tiles right now"
+            >
+              <UserPlus className="h-3 w-3" />
+              <span>Take Seat</span>
+            </button>
+          )}
+          {canManageBot && onManageBot && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onManageBot();
+              }}
+              className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/15 px-2 py-1 text-[10px] font-extrabold text-rose-200 transition hover:bg-rose-500/25"
+              title={
+                hasSpectators
+                  ? 'Swap a spectator into this bot seat or remove the bot'
+                  : 'Remove this bot and return to lobby'
+              }
+            >
+              <X className="h-3 w-3" />
+              <span>{hasSpectators ? 'Swap / Remove' : 'Remove Bot'}</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Always-Visible Exposed Melds (Chow / Pong / Kong) & Flowers */}
       {hasExposed ? (
@@ -956,6 +1006,9 @@ export function VirtualTableBoard({
   onCopyCode,
   onToggleSpectatorOpenHands,
   onTogglePauseTimer,
+  onReturnToLobby,
+  onTakeOverBot,
+  onRemoveBotInGame,
   onEndSession,
   onDiscard,
   onSelfDrawHu,
@@ -980,6 +1033,9 @@ export function VirtualTableBoard({
   onCopyCode: () => void;
   onToggleSpectatorOpenHands: (openHands: boolean) => void;
   onTogglePauseTimer: () => void;
+  onReturnToLobby?: () => void;
+  onTakeOverBot?: (seatIndex: MahjongSeatIndex, targetUid?: string) => void;
+  onRemoveBotInGame?: (seatIndex: MahjongSeatIndex) => void;
   onEndSession: () => void;
   onDiscard: (tileUid: number) => void;
   onSelfDrawHu: () => void;
@@ -1003,6 +1059,9 @@ export function VirtualTableBoard({
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [showTileTracker, setShowTileTracker] = useState(false);
   const [showQuickRules, setShowQuickRules] = useState(false);
+  const [botManageSeat, setBotManageSeat] = useState<MahjongSeatIndex | null>(
+    null
+  );
   const [chatOpen, setChatOpen] = useState<boolean>(
     () => !practiceMode && isWideLandscapeViewport()
   );
@@ -1023,7 +1082,16 @@ export function VirtualTableBoard({
 
   const isHost = currentUid === state.hostId;
   const isSpectator = state.viewerRole === 'spectator';
-  const isBotTable = practiceMode || hasBotSeats(state);
+  const isBotTable =
+    practiceMode || hasBotSeats(state) || Boolean(state.sessionHadBots);
+
+  function handleManageBotSeat(seatIndex: MahjongSeatIndex) {
+    if (state.spectators.length > 0 && onTakeOverBot) {
+      setBotManageSeat(seatIndex);
+    } else {
+      onRemoveBotInGame?.(seatIndex);
+    }
+  }
 
   const bottomSeatIdx: MahjongSeatIndex =
     state.viewerSeat !== null ? state.viewerSeat : focusedSpectatorSeat;
@@ -1211,6 +1279,7 @@ export function VirtualTableBoard({
         setShowQuickRules(false);
         setShowEmotePicker(false);
         setShowMobileMenu(false);
+        setBotManageSeat(null);
         if (!isWideLandscapeViewport()) {
           setChatOpen(false);
         }
@@ -1844,6 +1913,19 @@ export function VirtualTableBoard({
                         {state.timerPaused ? 'Resume Game' : 'Pause Game'}
                       </span>
                     </button>
+                    {onReturnToLobby && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowMobileMenu(false);
+                          onReturnToLobby();
+                        }}
+                        className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 font-bold text-emerald-200 hover:bg-white/10"
+                      >
+                        <DoorOpen className="h-3.5 w-3.5" />
+                        <span>Return to Lobby</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -1881,6 +1963,17 @@ export function VirtualTableBoard({
                   <Pause className="h-3.5 w-3.5" />
                 )}
               </button>
+              {onReturnToLobby && (
+                <button
+                  type="button"
+                  onClick={onReturnToLobby}
+                  title="Return to room lobby to swap seats or remove bots"
+                  className="hidden h-8 items-center gap-1 rounded-lg border border-white/15 bg-white/10 px-2 text-[11px] font-bold text-slate-100 hover:bg-white/20 md:flex"
+                >
+                  <DoorOpen className="h-3.5 w-3.5 text-emerald-300" />
+                  <span>Lobby</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onEndSession}
@@ -1991,10 +2084,25 @@ export function VirtualTableBoard({
                   directionTag={tag}
                   isTurn={state.turnSeat === idx}
                   isSpectatorInteractive={isSpectator}
+                  canTakeOverBot={
+                    !practiceMode &&
+                    isSpectator &&
+                    Boolean(seat.player?.isBot) &&
+                    Boolean(onTakeOverBot)
+                  }
+                  canManageBot={
+                    !practiceMode &&
+                    isHost &&
+                    Boolean(seat.player?.isBot) &&
+                    Boolean(onRemoveBotInGame)
+                  }
+                  hasSpectators={state.spectators.length > 0}
                   showIndex={showIndex}
                   activeRadarCode={activeRadarCode}
                   layout="mobile"
                   onFocusSeat={() => setFocusedSpectatorSeat(idx)}
+                  onTakeOverBot={() => onTakeOverBot?.(idx)}
+                  onManageBot={() => handleManageBotSeat(idx)}
                   onInspectTile={setHoveredInspection}
                   onPinTile={handlePinInspection}
                 />
@@ -2036,10 +2144,25 @@ export function VirtualTableBoard({
                 directionTag="Across · 对家"
                 isTurn={state.turnSeat === topSeatIdx}
                 isSpectatorInteractive={isSpectator}
+                canTakeOverBot={
+                  !practiceMode &&
+                  isSpectator &&
+                  Boolean(topSeat.player?.isBot) &&
+                  Boolean(onTakeOverBot)
+                }
+                canManageBot={
+                  !practiceMode &&
+                  isHost &&
+                  Boolean(topSeat.player?.isBot) &&
+                  Boolean(onRemoveBotInGame)
+                }
+                hasSpectators={state.spectators.length > 0}
                 showIndex={showIndex}
                 activeRadarCode={activeRadarCode}
                 layout="top"
                 onFocusSeat={() => setFocusedSpectatorSeat(topSeatIdx)}
+                onTakeOverBot={() => onTakeOverBot?.(topSeatIdx)}
+                onManageBot={() => handleManageBotSeat(topSeatIdx)}
                 onInspectTile={setHoveredInspection}
                 onPinTile={handlePinInspection}
               />
@@ -2054,10 +2177,25 @@ export function VirtualTableBoard({
                 directionTag="Left · 上家 (Feeds Chow)"
                 isTurn={state.turnSeat === leftSeatIdx}
                 isSpectatorInteractive={isSpectator}
+                canTakeOverBot={
+                  !practiceMode &&
+                  isSpectator &&
+                  Boolean(leftSeat.player?.isBot) &&
+                  Boolean(onTakeOverBot)
+                }
+                canManageBot={
+                  !practiceMode &&
+                  isHost &&
+                  Boolean(leftSeat.player?.isBot) &&
+                  Boolean(onRemoveBotInGame)
+                }
+                hasSpectators={state.spectators.length > 0}
                 showIndex={showIndex}
                 activeRadarCode={activeRadarCode}
                 layout="side"
                 onFocusSeat={() => setFocusedSpectatorSeat(leftSeatIdx)}
+                onTakeOverBot={() => onTakeOverBot?.(leftSeatIdx)}
+                onManageBot={() => handleManageBotSeat(leftSeatIdx)}
                 onInspectTile={setHoveredInspection}
                 onPinTile={handlePinInspection}
               />
@@ -2087,10 +2225,25 @@ export function VirtualTableBoard({
                 directionTag="Right · 下家"
                 isTurn={state.turnSeat === rightSeatIdx}
                 isSpectatorInteractive={isSpectator}
+                canTakeOverBot={
+                  !practiceMode &&
+                  isSpectator &&
+                  Boolean(rightSeat.player?.isBot) &&
+                  Boolean(onTakeOverBot)
+                }
+                canManageBot={
+                  !practiceMode &&
+                  isHost &&
+                  Boolean(rightSeat.player?.isBot) &&
+                  Boolean(onRemoveBotInGame)
+                }
+                hasSpectators={state.spectators.length > 0}
                 showIndex={showIndex}
                 activeRadarCode={activeRadarCode}
                 layout="side"
                 onFocusSeat={() => setFocusedSpectatorSeat(rightSeatIdx)}
+                onTakeOverBot={() => onTakeOverBot?.(rightSeatIdx)}
+                onManageBot={() => handleManageBotSeat(rightSeatIdx)}
                 onInspectTile={setHoveredInspection}
                 onPinTile={handlePinInspection}
               />
@@ -2280,6 +2433,35 @@ export function VirtualTableBoard({
                 </div>
 
                 <div className="flex items-center gap-1.5">
+                  {!practiceMode &&
+                    isSpectator &&
+                    bottomSeat.player?.isBot &&
+                    onTakeOverBot && (
+                      <button
+                        type="button"
+                        onClick={() => onTakeOverBot(bottomSeatIdx)}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-emerald-500 px-2.5 text-[11px] font-black text-slate-950 shadow hover:bg-emerald-400"
+                      >
+                        <UserPlus className="h-3.5 w-3.5" />
+                        Take Over Bot
+                      </button>
+                    )}
+
+                  {!practiceMode &&
+                    isHost &&
+                    isSpectator &&
+                    bottomSeat.player?.isBot &&
+                    onRemoveBotInGame && (
+                      <button
+                        type="button"
+                        onClick={() => handleManageBotSeat(bottomSeatIdx)}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/15 px-2.5 text-[11px] font-extrabold text-rose-200 hover:bg-rose-500/25"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        Remove Bot
+                      </button>
+                    )}
+
                   {!isSpectator && (
                     <button
                       type="button"
@@ -2495,6 +2677,86 @@ export function VirtualTableBoard({
         turnTimeLimitSec={state.turnTimeLimitSec}
         onClose={() => setShowQuickRules(false)}
       />
+
+      {/* Host In-Game Bot Swap / Remove Modal */}
+      {botManageSeat !== null && state.seats[botManageSeat]?.player?.isBot && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+          onClick={() => setBotManageSeat(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-sm rounded-3xl border border-emerald-400/30 bg-slate-900 p-4 text-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Bot className="h-5 w-5 text-sky-300" />
+                <h2 className="text-sm font-black">
+                  Manage {state.seats[botManageSeat].player?.displayName}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBotManageSeat(null)}
+                aria-label="Close"
+                className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/10 text-slate-300 hover:bg-white/20"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {state.spectators.length > 0 && onTakeOverBot && (
+              <div className="mt-3 space-y-1.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+                  Swap Spectator In (Live Hand)
+                </p>
+                <p className="text-[11px] text-slate-300">
+                  The chosen spectator immediately takes over this bot&apos;s
+                  tiles and score without interrupting the hand.
+                </p>
+                <div className="mt-2 max-h-40 space-y-1.5 overflow-y-auto">
+                  {state.spectators.map((spec) => (
+                    <button
+                      key={spec.uid}
+                      type="button"
+                      onClick={() => {
+                        onTakeOverBot(botManageSeat, spec.uid);
+                        setBotManageSeat(null);
+                      }}
+                      className="flex w-full items-center justify-between rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3 py-2 text-left text-xs font-extrabold text-emerald-100 transition hover:bg-emerald-500/25"
+                    >
+                      <span className="truncate">{spec.displayName}</span>
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-500 px-2 py-0.5 text-[10px] font-black text-slate-950">
+                        <UserPlus className="h-3 w-3" />
+                        Assign
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {onRemoveBotInGame && (
+              <div className="mt-4 border-t border-white/10 pt-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const seat = botManageSeat;
+                    setBotManageSeat(null);
+                    onRemoveBotInGame(seat);
+                  }}
+                  className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-rose-400/40 bg-rose-500/15 px-3 text-xs font-extrabold text-rose-200 transition hover:bg-rose-500/25"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  <span>Remove Bot &amp; Return to Lobby</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

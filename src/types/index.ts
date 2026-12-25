@@ -1044,6 +1044,8 @@ export interface VirtualClientViewState {
   isPrivate?: boolean;
   meetId: string | null;
   tableId: string;
+  sessionNumber?: number;
+  sessionHadBots?: boolean;
   hostId: string;
   hostName: string;
   config: MahjongConfig;
@@ -1102,6 +1104,8 @@ export interface VirtualRoomDirectoryDoc {
   isPrivate?: boolean;
   meetId: string | null;
   tableId: string;
+  sessionNumber?: number;
+  sessionHadBots?: boolean;
   hostId: string;
   hostName: string;
   variant: MahjongVariant;

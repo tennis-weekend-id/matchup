@@ -285,7 +285,7 @@ export function HomePage() {
                 Virtual Mahjong Rooms
               </p>
               <p className="truncate text-[11px] text-emerald-100/90">
-                Play SG, HK &amp; China MCR online · 4 players + spectators
+                Play SG, HK &amp; MCR online · No Meet needed — auto-saves ranked
               </p>
             </div>
           </div>

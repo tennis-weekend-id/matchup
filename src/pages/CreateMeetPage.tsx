@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type SubmitEvent } from 'react';
-import { Calendar, Clock, CopyPlus, Sparkles, X } from 'lucide-react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Calendar, Clock, CopyPlus, Gamepad2, Sparkles, X } from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { CourtBookingsField } from '../components/CourtBookingsField';
 import { MahjongConfigFields } from '../components/mahjong/MahjongConfigFields';
 import { MaxPlayersSlider } from '../components/MaxPlayersSlider';
@@ -325,6 +325,31 @@ export function CreateMeetPage() {
             })}
           </div>
         </section>
+
+        {/* Direct Virtual Mahjong Shortcut (No Meet Needed) */}
+        {sport === 'mahjong' && (
+          <Link
+            to="/mahjong/virtual"
+            className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/90 px-3.5 py-3 text-emerald-950 transition hover:bg-emerald-100/80 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-100 dark:hover:bg-emerald-950/80"
+          >
+            <div className="flex min-w-0 items-center gap-2.5">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-2xs">
+                <Gamepad2 className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-black">
+                  Playing Online? Skip Creating a Meet
+                </p>
+                <p className="truncate text-[11px] text-emerald-800/90 dark:text-emerald-300/90">
+                  Open Virtual Mahjong directly — ranked 4-player games auto-save
+                </p>
+              </div>
+            </div>
+            <span className="shrink-0 rounded-xl bg-emerald-600 px-2.5 py-1.5 text-[11px] font-extrabold text-white">
+              Open →
+            </span>
+          </Link>
+        )}
 
         {/* Meet Info */}
         <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900">

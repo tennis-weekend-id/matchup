@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
   Bot,
+  CheckCircle2,
   Eye,
   EyeOff,
   Loader2,
@@ -42,7 +43,12 @@ import {
   unlockVirtualMahjongRoom,
 } from '../lib/mahjongVirtualService';
 import { notifyPushEvent } from '../lib/pushService';
-import type { MahjongVariant, VirtualRoomDirectoryDoc } from '../types';
+import type {
+  MahjongSeatIndex,
+  MahjongVariant,
+  VirtualClientViewState,
+  VirtualRoomDirectoryDoc,
+} from '../types';
 
 async function copyText(text: string): Promise<void> {
   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
@@ -77,8 +83,21 @@ export function VirtualMahjongRoomPage({
 
   const [muted, setMuted] = useState(() => isMahjongSoundMuted());
   const [confirmEnd, setConfirmEnd] = useState(false);
+  const [completeMeetOnEnd, setCompleteMeetOnEnd] = useState(true);
+  const [confirmReturnLobby, setConfirmReturnLobby] = useState<{
+    open: boolean;
+    resetSession: boolean;
+  }>({ open: false, resetSession: false });
+  const [removeBotTarget, setRemoveBotTarget] =
+    useState<MahjongSeatIndex | null>(null);
   const [confirmCancelLobby, setConfirmCancelLobby] = useState(false);
   const [cancellingLobby, setCancellingLobby] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<
+    'idle' | 'saving' | 'saved' | 'error'
+  >('idle');
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [savedCompleted, setSavedCompleted] = useState(false);
+  const [resolvedMeetId, setResolvedMeetId] = useState<string | null>(null);
   const [passwordInput, setPasswordInput] = useState('');
   const [showGatePassword, setShowGatePassword] = useState(false);
   const [unlocking, setUnlocking] = useState(false);
@@ -160,7 +179,13 @@ export function VirtualMahjongRoomPage({
     }
   }
 
-  const isBotTable = Boolean(state && (practiceMode || hasBotSeats(state)));
+  const isBotTable = Boolean(
+    state && (practiceMode || hasBotSeats(state) || state.sessionHadBots)
+  );
+  const effectiveMeetId = resolvedMeetId || state?.meetId || null;
+  const hasRankedEvents = Boolean(
+    state && !isBotTable && state.ledgerEvents.some((e) => !e.voided)
+  );
 
   // Sound effect triggers on state diffs
   const prevDiscardRef = useRef<string | null>(null);
@@ -263,10 +288,69 @@ export function VirtualMahjongRoomPage({
   const lastDirSigRef = useRef<string>('');
   const lastSyncedLedgerCountRef = useRef<number>(-1);
   const lastFinalizedRef = useRef(false);
+  const finalizingRef = useRef(false);
   const cancellingRef = useRef(false);
+
+  const finalizeSessionToMeet = useCallback(
+    async (
+      targetState: VirtualClientViewState,
+      finalizeMeetAsCompleted: boolean
+    ) => {
+      if (practiceMode || finalizingRef.current) return;
+      finalizingRef.current = true;
+      const ranked =
+        !hasBotSeats(targetState) &&
+        !targetState.sessionHadBots &&
+        targetState.ledgerEvents.some((e) => !e.voided);
+      if (ranked) {
+        setSaveStatus('saving');
+        setSaveError(null);
+      }
+      try {
+        const res = await syncVirtualLedgerToMeet(targetState, {
+          finalizeMeetAsCompleted,
+        });
+        if (res.meetId) {
+          setResolvedMeetId(res.meetId);
+          if (
+            user?.uid === targetState.hostId &&
+            res.meetId !== targetState.meetId
+          ) {
+            sendAction({ type: 'set_meet_id', meetId: res.meetId });
+          }
+        }
+        if (ranked) {
+          setSavedCompleted(res.completed);
+          setSaveStatus('saved');
+        }
+        lastFinalizedRef.current = true;
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Failed to save virtual session to Meet.';
+        if (ranked) {
+          setSaveStatus('error');
+          setSaveError(msg);
+          toast.error(msg);
+        }
+      } finally {
+        finalizingRef.current = false;
+      }
+    },
+    [practiceMode, sendAction, toast, user?.uid]
+  );
 
   useEffect(() => {
     if (practiceMode || !state || !user?.uid || cancellingRef.current) return;
+
+    if (state.status !== 'ended') {
+      lastFinalizedRef.current = false;
+      if (saveStatus !== 'idle') {
+        setSaveStatus('idle');
+        setSaveError(null);
+      }
+    }
 
     const hostSeat = state.seats.find((s) => s.player?.uid === state.hostId);
     const hostConnected =
@@ -279,6 +363,9 @@ export function VirtualMahjongRoomPage({
 
     const dirSig = [
       state.status,
+      state.meetId ?? '',
+      state.sessionNumber ?? 1,
+      state.sessionHadBots ? '1' : '0',
       state.config.variant,
       state.config.minScore,
       state.config.maxCap,
@@ -296,22 +383,51 @@ export function VirtualMahjongRoomPage({
       void syncVirtualRoomDirectory(state).catch(() => {});
     }
 
-    // Never sync bot-assisted games to the ranked MatchUp Leaderboard / Meet Ledger!
-    if (hasBotSeats(state)) return;
+    const shouldFinalize =
+      state.status === 'ended' &&
+      !lastFinalizedRef.current &&
+      !finalizingRef.current;
 
-    const shouldFinalize = state.status === 'ended' && !lastFinalizedRef.current;
+    if (shouldFinalize) {
+      lastSyncedLedgerCountRef.current = state.ledgerEvents.length;
+      void finalizeSessionToMeet(state, completeMeetOnEnd);
+      return;
+    }
+
+    // Never sync bot-assisted games to the ranked MatchUp Leaderboard / Meet Ledger!
+    if (hasBotSeats(state) || state.sessionHadBots) return;
+
     const ledgerGrew =
       state.ledgerEvents.length > 0 &&
       state.ledgerEvents.length !== lastSyncedLedgerCountRef.current;
 
-    if (ledgerGrew || shouldFinalize) {
+    if (ledgerGrew) {
       lastSyncedLedgerCountRef.current = state.ledgerEvents.length;
-      if (shouldFinalize) lastFinalizedRef.current = true;
       void syncVirtualLedgerToMeet(state, {
-        finalizeMeetAsCompleted: shouldFinalize,
-      }).catch(() => {});
+        finalizeMeetAsCompleted: false,
+      })
+        .then((res) => {
+          if (res.meetId) {
+            setResolvedMeetId(res.meetId);
+            if (
+              user.uid === state.hostId &&
+              res.meetId !== state.meetId
+            ) {
+              sendAction({ type: 'set_meet_id', meetId: res.meetId });
+            }
+          }
+        })
+        .catch(() => {});
     }
-  }, [practiceMode, state, user?.uid]);
+  }, [
+    practiceMode,
+    state,
+    user?.uid,
+    completeMeetOnEnd,
+    finalizeSessionToMeet,
+    saveStatus,
+    sendAction,
+  ]);
 
   function handleToggleMute() {
     const next = !muted;
@@ -342,10 +458,32 @@ export function VirtualMahjongRoomPage({
   }
 
   function handleLeaveRoom() {
-    if (!practiceMode && state?.meetId && !state.status.startsWith('lobby')) {
-      navigate(`/meets/${state.meetId}?tab=matches`);
+    if (!practiceMode && effectiveMeetId && !state?.status.startsWith('lobby')) {
+      navigate(`/meets/${effectiveMeetId}?tab=matches`);
     } else {
       navigate('/mahjong/virtual');
+    }
+  }
+
+  function handleReopenLobby() {
+    if (!state) return;
+    lastFinalizedRef.current = false;
+    lastSyncedLedgerCountRef.current = -1;
+    setSaveStatus('idle');
+    setSaveError(null);
+    setSavedCompleted(false);
+    setResolvedMeetId(null);
+    setCompleteMeetOnEnd(true);
+    sendAction({ type: 'reopen_lobby', detachMeet: true });
+    toast.success('Lobby reopened — ready for a new session!');
+  }
+
+  function handleConfirmEndSession() {
+    if (!state) return;
+    setConfirmEnd(false);
+    sendAction({ type: 'end_session' });
+    if (!practiceMode) {
+      void finalizeSessionToMeet(state, completeMeetOnEnd);
     }
   }
 
@@ -595,13 +733,51 @@ export function VirtualMahjongRoomPage({
             <h1 className="text-lg font-black">
               {isBotTable
                 ? 'Practice Session Complete'
-                : 'Session Saved to Leaderboard'}
+                : handsPlayed === 0
+                ? 'Virtual Session Ended'
+                : 'Session Complete'}
             </h1>
           </div>
           <p className="mt-1 text-xs text-slate-300">
             {state.title} · {handsPlayed} hand{handsPlayed === 1 ? '' : 's'} played
             {isBotTable && ' · Unranked bot practice'}
           </p>
+
+          {/* Meet & Leaderboard Save Status Banner */}
+          {!practiceMode && hasRankedEvents && (
+            <div className="mt-3">
+              {saveStatus === 'saving' ? (
+                <div className="flex items-center gap-2 rounded-xl border border-emerald-400/30 bg-emerald-950/60 px-3 py-2 text-xs font-bold text-emerald-200">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>Saving hands &amp; finalizing Meet...</span>
+                </div>
+              ) : saveStatus === 'error' ? (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-400/40 bg-rose-950/70 px-3 py-2 text-xs text-rose-200">
+                  <span className="truncate font-semibold">
+                    {saveError || 'Failed to save session to Meet.'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void finalizeSessionToMeet(state, completeMeetOnEnd)
+                    }
+                    className="shrink-0 rounded-lg bg-rose-500 px-2.5 py-1 text-[11px] font-black text-white hover:bg-rose-400"
+                  >
+                    Retry Save
+                  </button>
+                </div>
+              ) : saveStatus === 'saved' ? (
+                <div className="flex items-center gap-2 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3 py-2 text-xs font-bold text-emerald-200">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                  <span>
+                    {savedCompleted
+                      ? 'Meet auto-completed & synced to Leaderboard'
+                      : 'Hands synced to Meet (Meet kept open)'}
+                  </span>
+                </div>
+              ) : null}
+            </div>
+          )}
 
           <div className="mt-4 space-y-2">
             {rankedSeats.map((s, idx) => (
@@ -641,22 +817,34 @@ export function VirtualMahjongRoomPage({
             {practiceMode ? (
               <button
                 type="button"
-                onClick={() =>
-                  navigate(
-                    `/mahjong/practice?variant=${state.config.variant}&autodeal=1&r=${Date.now()}`,
-                    { replace: true }
-                  )
-                }
+                onClick={handleReopenLobby}
                 className="col-span-2 flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3 text-xs font-black text-slate-950 hover:bg-amber-300"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                Play Another Practice Table
+                Reopen Practice Lobby (Play Again)
               </button>
             ) : (
               <>
-                {!isBotTable && state.meetId && (
+                {currentUid === state.hostId && (
+                  <button
+                    type="button"
+                    disabled={saveStatus === 'saving'}
+                    onClick={handleReopenLobby}
+                    className="col-span-2 flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3 text-xs font-black text-slate-950 shadow-sm transition hover:bg-amber-300 disabled:opacity-55"
+                  >
+                    <RotateCcw className="h-4 w-4" />
+                    Reopen Lobby (Play Again · {state.roomCode})
+                  </button>
+                )}
+                {currentUid !== state.hostId && (
+                  <p className="col-span-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-center text-[11px] font-semibold text-slate-300">
+                    Waiting for {state.hostName} to reopen the lobby for another
+                    game, or leave to browse tables.
+                  </p>
+                )}
+                {!isBotTable && effectiveMeetId && (
                   <Link
-                    to={`/meets/${state.meetId}?tab=standings`}
+                    to={`/meets/${effectiveMeetId}?tab=standings`}
                     className="flex min-h-[44px] items-center justify-center rounded-xl bg-emerald-500 px-3 text-xs font-black text-slate-950 hover:bg-emerald-400"
                   >
                     View Meet Ledger
@@ -665,7 +853,7 @@ export function VirtualMahjongRoomPage({
                 <Link
                   to="/leaderboard"
                   className={`flex min-h-[44px] items-center justify-center rounded-xl border border-white/15 bg-white/10 px-3 text-xs font-extrabold text-white hover:bg-white/20 ${
-                    isBotTable || !state.meetId ? 'col-span-2' : ''
+                    isBotTable || !effectiveMeetId ? 'col-span-2' : ''
                   }`}
                 >
                   Leaderboard
@@ -782,6 +970,13 @@ export function VirtualMahjongRoomPage({
             sendAction({ type: 'set_spectator_open_hands', openHands })
           }
           onTogglePauseTimer={() => sendAction({ type: 'toggle_pause_timer' })}
+          onReturnToLobby={() =>
+            setConfirmReturnLobby({ open: true, resetSession: false })
+          }
+          onTakeOverBot={(seatIndex, targetUid) =>
+            sendAction({ type: 'take_over_bot', seatIndex, targetUid })
+          }
+          onRemoveBotInGame={(seatIndex) => setRemoveBotTarget(seatIndex)}
           onEndSession={() => setConfirmEnd(true)}
           onDiscard={(tileUid) => sendAction({ type: 'discard', tileUid })}
           onSelfDrawHu={() => sendAction({ type: 'self_draw_hu' })}
@@ -803,7 +998,15 @@ export function VirtualMahjongRoomPage({
         <VirtualHandResultModal
           state={state}
           currentUid={currentUid}
+          practiceMode={practiceMode}
           onReadyNextHand={() => sendAction({ type: 'ready_next_hand' })}
+          onReturnToLobby={(resetSession = false) =>
+            setConfirmReturnLobby({ open: true, resetSession })
+          }
+          onTakeOverBot={(seatIndex, targetUid) =>
+            sendAction({ type: 'take_over_bot', seatIndex, targetUid })
+          }
+          onRemoveBotInGame={(seatIndex) => setRemoveBotTarget(seatIndex)}
           onEndSession={() => setConfirmEnd(true)}
         />
       )}
@@ -817,16 +1020,91 @@ export function VirtualMahjongRoomPage({
         }
         message={
           isBotTable
-            ? 'This ends the current bot practice session and shows the final summary. Bot games are not recorded on the ranked Leaderboard.'
-            : 'This closes the virtual table and finalizes all completed hands onto the MatchUp Mahjong Leaderboard and History.'
+            ? 'This ends the current bot practice session and shows the final summary. You can reopen the lobby anytime to play again.'
+            : hasRankedEvents
+            ? 'This finishes the current session and saves all completed hands to MatchUp History & Leaderboard. You can still reopen this room lobby anytime for a new session.'
+            : 'No hands have been completed yet. Ending will show the summary screen without creating a Meet. You can reopen the lobby anytime.'
         }
-        confirmLabel={isBotTable ? 'End Practice' : 'End & Save Session'}
+        confirmLabel={
+          isBotTable
+            ? 'End Practice'
+            : hasRankedEvents
+            ? 'End & Save Session'
+            : 'End Session'
+        }
+        tone="danger"
+        onConfirm={handleConfirmEndSession}
+        onCancel={() => setConfirmEnd(false)}
+      >
+        {!practiceMode && hasRankedEvents && state.meetId && (
+          <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs dark:border-slate-700 dark:bg-slate-800/70">
+            <input
+              type="checkbox"
+              checked={completeMeetOnEnd}
+              onChange={(e) => setCompleteMeetOnEnd(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+            />
+            <div>
+              <div className="font-bold text-slate-900 dark:text-slate-100">
+                Also mark linked Meet as Completed
+              </div>
+              <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                Uncheck if other tables are still playing in this Meet.
+              </div>
+            </div>
+          </label>
+        )}
+      </ConfirmModal>
+
+      <ConfirmModal
+        open={confirmReturnLobby.open}
+        title={
+          confirmReturnLobby.resetSession
+            ? 'Start Fresh Ranked Session?'
+            : 'Return to Room Lobby?'
+        }
+        message={
+          confirmReturnLobby.resetSession
+            ? 'This clears the unranked bot warmup scores and returns all 4 human players to the lobby so you can deal a fresh ranked session.'
+            : state.status === 'playing'
+            ? 'This aborts the current unfinished hand and returns everyone to the room lobby so you can swap seats, add/remove bots, or adjust settings without closing the room.'
+            : 'Returns everyone to the room lobby so you can swap seats or adjust bots without closing the room.'
+        }
+        confirmLabel={
+          confirmReturnLobby.resetSession
+            ? 'Reset & Open Lobby'
+            : 'Return to Lobby'
+        }
+        tone="primary"
+        onConfirm={() => {
+          const reset = confirmReturnLobby.resetSession;
+          setConfirmReturnLobby({ open: false, resetSession: false });
+          sendAction({ type: 'return_to_lobby', resetSession: reset });
+        }}
+        onCancel={() =>
+          setConfirmReturnLobby({ open: false, resetSession: false })
+        }
+      />
+
+      <ConfirmModal
+        open={removeBotTarget !== null}
+        title="Remove Bot & Return to Lobby?"
+        message={
+          removeBotTarget !== null
+            ? `Remove ${
+                state.seats[removeBotTarget]?.player?.displayName ?? 'this bot'
+              }? The current hand will stop and all remaining players will return to the room lobby with that seat open for a friend to join.`
+            : ''
+        }
+        confirmLabel="Remove Bot"
         tone="danger"
         onConfirm={() => {
-          setConfirmEnd(false);
-          sendAction({ type: 'end_session' });
+          if (removeBotTarget !== null) {
+            sendAction({ type: 'remove_bot', seatIndex: removeBotTarget });
+          }
+          setRemoveBotTarget(null);
         }}
-        onCancel={() => setConfirmEnd(false)}
+        onCancel={() => setRemoveBotTarget(null)}
       />
 
       <ConfirmModal

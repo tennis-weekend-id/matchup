@@ -80,6 +80,8 @@ export interface VirtualRoomServerState {
   isPrivate?: boolean;
   meetId: string | null;
   tableId: string;
+  sessionNumber?: number;
+  sessionHadBots?: boolean;
   hostId: string;
   hostName: string;
   config: MahjongConfig;
@@ -142,6 +144,8 @@ export interface CreateServerRoomParams {
   isPrivate?: boolean;
   meetId: string | null;
   tableId: string;
+  sessionNumber?: number;
+  sessionHadBots?: boolean;
   hostId: string;
   hostName: string;
   config: MahjongConfig;
@@ -204,6 +208,8 @@ export function createInitialVirtualRoomState(
     isPrivate: Boolean(params.isPrivate),
     meetId: params.meetId,
     tableId: params.tableId || 'table-1',
+    sessionNumber: 1,
+    sessionHadBots: false,
     hostId: params.hostId,
     hostName: params.hostName,
     config: params.config,
@@ -547,6 +553,50 @@ function replaceInitialHandBonuses(
       : null;
 }
 
+function resetTableHandState(state: VirtualRoomServerState): void {
+  state.wall = [];
+  state.turnPhase = 'awaiting_action';
+  state.countdownEndsAt = null;
+  state.phaseDeadlineAt = null;
+  state.timerPaused = false;
+  state.lastDiscard = null;
+  state.discardPool = [];
+  state.nextDiscardSeq = 1;
+  state.pendingRobKong = null;
+  state.pendingClaims = {};
+  state.lastDrawWasReplacement = false;
+  state.turnCountInHand = 0;
+  state.lastHandResult = null;
+  state.lastInstantNotice = null;
+  state.lastActionEvent = null;
+
+  for (const s of state.seats) {
+    s.hand = [];
+    s.drawnTileUid = null;
+    s.melds = [];
+    s.bonuses = [];
+    s.discards = [];
+    s.awardedInstantKeys = [];
+  }
+}
+
+function resetSessionScoresAndLedger(state: VirtualRoomServerState): void {
+  state.roundNumber = 1;
+  state.handNumber = 0;
+  state.tableWind = 'east';
+  state.dealerSeat = 0;
+  state.dealerStreak = 0;
+  state.ledgerEvents = [];
+  state.nextEventSeq = 1;
+  state.sessionHadBots = false;
+
+  for (const s of state.seats) {
+    s.score = state.config.startingScore;
+    s.netPoints = 0;
+    s.awardedInstantKeys = [];
+  }
+}
+
 export function dealNewHand(
   state: VirtualRoomServerState,
   now: number,
@@ -554,6 +604,16 @@ export function dealNewHand(
 ): { state: VirtualRoomServerState; newLedgerEvents: Omit<MahjongEvent, 'meetId'>[] } {
   const next = cloneState(state);
   const newLedgerEvents: Omit<MahjongEvent, 'meetId'>[] = [];
+
+  if (hasBotSeats(next)) {
+    next.sessionHadBots = true;
+  } else if (
+    next.sessionHadBots &&
+    (state.status === 'lobby' || state.status === 'countdown')
+  ) {
+    // Clean transition from unranked bot warmup back to a 4-human ranked session
+    resetSessionScoresAndLedger(next);
+  }
 
   // Recompute round / wind / dealer cleanly from ledger
   const tableState = computeMahjongTableState(
@@ -1579,7 +1639,11 @@ export function applyVirtualAction(
   const actorSeat = findPlayerSeatIndex(next, actor.uid);
   const newLedgerEvents: Omit<MahjongEvent, 'meetId'>[] = [];
 
-  if (next.status === 'ended') {
+  if (
+    next.status === 'ended' &&
+    action.type !== 'reopen_lobby' &&
+    action.type !== 'set_meet_id'
+  ) {
     return { state, error: 'This virtual session has already ended.' };
   }
 
@@ -1725,19 +1789,112 @@ export function applyVirtualAction(
 
     case 'remove_bot': {
       if (!isHost) return { state, error: 'Only the host can remove bots.' };
-      if (next.status !== 'lobby' && next.status !== 'countdown') {
-        return { state, error: 'Bots can only be removed in the lobby.' };
+      if (
+        next.status !== 'lobby' &&
+        next.status !== 'countdown' &&
+        next.status !== 'playing' &&
+        next.status !== 'hand_result'
+      ) {
+        return { state, error: 'Bots cannot be removed right now.' };
       }
       const target = next.seats[action.seatIndex];
       if (!target?.player?.isBot) {
         return { state, error: 'That seat does not contain a bot.' };
       }
       target.player = null;
-      if (next.status === 'countdown') {
+      if (next.status === 'playing' || next.status === 'hand_result') {
+        resetTableHandState(next);
+        next.status = 'lobby';
+        for (const s of next.seats) {
+          if (s.player) s.player.ready = Boolean(s.player.isBot);
+        }
+      } else if (next.status === 'countdown') {
         next.status = 'lobby';
         next.countdownEndsAt = null;
         next.phaseDeadlineAt = null;
       }
+      next.version += 1;
+      next.updatedAt = now;
+      return { state: next, shouldSyncDirectory: true };
+    }
+
+    case 'take_over_bot': {
+      if (
+        next.status !== 'lobby' &&
+        next.status !== 'countdown' &&
+        next.status !== 'playing' &&
+        next.status !== 'hand_result'
+      ) {
+        return { state, error: 'Cannot take over a bot seat right now.' };
+      }
+      const target = next.seats[action.seatIndex];
+      if (!target?.player?.isBot) {
+        return { state, error: 'That seat does not contain a bot.' };
+      }
+
+      let incomingUid: string;
+      let incomingName: string;
+
+      if (action.targetUid) {
+        if (!isHost) {
+          return {
+            state,
+            error: 'Only the host can assign another player to a bot seat.',
+          };
+        }
+        if (findPlayerSeatIndex(next, action.targetUid) !== null) {
+          return { state, error: 'That player is already seated at this table.' };
+        }
+        const spec = next.spectators.find((s) => s.uid === action.targetUid);
+        if (!spec) {
+          return {
+            state,
+            error: 'Selected spectator is no longer connected to this room.',
+          };
+        }
+        incomingUid = spec.uid;
+        incomingName = spec.displayName;
+      } else {
+        if (actorSeat !== null) {
+          return { state, error: 'You are already seated at this table.' };
+        }
+        incomingUid = actor.uid;
+        incomingName = actor.displayName || 'Player';
+      }
+
+      const wasMidGame = next.status === 'playing';
+      target.player = {
+        seatIndex: action.seatIndex,
+        uid: incomingUid,
+        displayName: incomingName,
+        ready: wasMidGame,
+        connected: true,
+        joinedAt: now,
+        isBot: false,
+      };
+      next.spectators = next.spectators.filter((s) => s.uid !== incomingUid);
+
+      if (next.status === 'countdown') {
+        next.status = 'lobby';
+        next.countdownEndsAt = null;
+        next.phaseDeadlineAt = null;
+      } else if (next.status === 'playing') {
+        next.sessionHadBots = true;
+        if (
+          next.turnPhase === 'awaiting_action' &&
+          next.turnSeat === action.seatIndex
+        ) {
+          next.phaseDeadlineAt = computeTurnDeadline(next, now);
+        } else if (
+          (next.turnPhase === 'claim_window' ||
+            next.turnPhase === 'rob_kong_window') &&
+          next.pendingClaims[action.seatIndex] &&
+          !next.pendingClaims[action.seatIndex]!.submitted
+        ) {
+          next.phaseDeadlineAt = computeClaimDeadline(next, now);
+        }
+      }
+
       next.version += 1;
       next.updatedAt = now;
       return { state: next, shouldSyncDirectory: true };
@@ -1843,7 +2000,14 @@ export function applyVirtualAction(
       if (next.status !== 'lobby') {
         return {
           state,
-          error: 'Rules can only be changed before the first hand begins.',
+          error: 'Rules can only be changed in the lobby.',
+        };
+      }
+      if (next.ledgerEvents.length > 0 && !next.sessionHadBots) {
+        return {
+          state,
+          error:
+            'Rules cannot be changed mid-session after ranked hands are recorded.',
         };
       }
       next.config = action.config;
@@ -2217,6 +2381,31 @@ export function applyVirtualAction(
       return { state: next };
     }
 
+    case 'return_to_lobby': {
+      if (!isHost) {
+        return { state, error: 'Only the host can return the table to lobby.' };
+      }
+      if (next.status === 'lobby') return { state };
+      if (
+        next.status !== 'countdown' &&
+        next.status !== 'playing' &&
+        next.status !== 'hand_result'
+      ) {
+        return { state, error: 'Cannot return to lobby from current state.' };
+      }
+      resetTableHandState(next);
+      if (action.resetSession) {
+        resetSessionScoresAndLedger(next);
+      }
+      next.status = 'lobby';
+      for (const s of next.seats) {
+        if (s.player) s.player.ready = Boolean(s.player.isBot);
+      }
+      next.version += 1;
+      next.updatedAt = now;
+      return { state: next, shouldSyncDirectory: true };
+    }
+
     case 'end_session': {
       if (!isHost) {
         return { state, error: 'Only the host can end the session.' };
@@ -2225,6 +2414,40 @@ export function applyVirtualAction(
       next.phaseDeadlineAt = null;
       next.countdownEndsAt = null;
       next.pendingClaims = {};
+      next.version += 1;
+      next.updatedAt = now;
+      return { state: next, shouldSyncDirectory: true };
+    }
+
+    case 'reopen_lobby': {
+      if (!isHost) {
+        return { state, error: 'Only the host can reopen this room.' };
+      }
+      if (next.status !== 'ended') {
+        return { state, error: 'Room is already open.' };
+      }
+      resetTableHandState(next);
+      resetSessionScoresAndLedger(next);
+      next.sessionNumber = (next.sessionNumber ?? 1) + 1;
+      if (action.detachMeet !== false) {
+        next.meetId = null;
+      }
+      next.status = 'lobby';
+      for (const s of next.seats) {
+        if (s.player) s.player.ready = Boolean(s.player.isBot);
+      }
+      next.version += 1;
+      next.updatedAt = now;
+      return { state: next, shouldSyncDirectory: true };
+    }
+
+    case 'set_meet_id': {
+      if (!isHost) {
+        return { state, error: 'Only the host can update the linked meet.' };
+      }
+      const nextMeetId = action.meetId ? String(action.meetId) : null;
+      if (next.meetId === nextMeetId) return { state };
+      next.meetId = nextMeetId;
       next.version += 1;
       next.updatedAt = now;
       return { state: next, shouldSyncDirectory: true };
@@ -2310,6 +2533,8 @@ export function projectRoomStateForClient(
     isPrivate: Boolean(state.isPrivate),
     meetId: state.meetId,
     tableId: state.tableId,
+    sessionNumber: state.sessionNumber ?? 1,
+    sessionHadBots: Boolean(state.sessionHadBots),
     hostId: state.hostId,
     hostName: state.hostName,
     config: state.config,

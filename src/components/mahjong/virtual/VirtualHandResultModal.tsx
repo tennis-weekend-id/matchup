@@ -1,12 +1,16 @@
 import { useState } from 'react';
 import {
+  Bot,
   Check,
   ChevronDown,
   ChevronUp,
+  DoorOpen,
   Eye,
   Flag,
   Sparkles,
   Trophy,
+  UserPlus,
+  X,
 } from 'lucide-react';
 import {
   WIND_BY_ID,
@@ -27,12 +31,20 @@ import { MahjongTile } from './MahjongTile';
 export function VirtualHandResultModal({
   state,
   currentUid,
+  practiceMode = false,
   onReadyNextHand,
+  onReturnToLobby,
+  onTakeOverBot,
+  onRemoveBotInGame,
   onEndSession,
 }: {
   state: VirtualClientViewState;
   currentUid: string;
+  practiceMode?: boolean;
   onReadyNextHand: () => void;
+  onReturnToLobby?: (resetSession?: boolean) => void;
+  onTakeOverBot?: (seatIndex: MahjongSeatIndex, targetUid?: string) => void;
+  onRemoveBotInGame?: (seatIndex: MahjongSeatIndex) => void;
   onEndSession: () => void;
 }) {
   const [showAllHands, setShowAllHands] = useState(false);
@@ -41,7 +53,10 @@ export function VirtualHandResultModal({
   if (!result) return null;
 
   const isHost = currentUid === state.hostId;
-  const isBotTable = hasBotSeats(state);
+  const hasActiveBots = hasBotSeats(state);
+  const isBotTable = practiceMode || hasActiveBots || Boolean(state.sessionHadBots);
+  const allHumansAfterBotWarmup =
+    !practiceMode && !hasActiveBots && Boolean(state.sessionHadBots);
   const mySeat = state.viewerSeat;
   const myReady = mySeat !== null ? Boolean(state.seats[mySeat].player?.ready) : false;
   const readyCount = state.seats.filter((s) => s.player?.ready).length;
@@ -238,6 +253,7 @@ export function VirtualHandResultModal({
             const delta = result.deltas[seat.seatIndex] ?? 0;
             const sw = WIND_BY_ID[getSeatWind(seat.seatIndex, result.dealerSeat)];
             const isWinner = winnerSeat === seat.seatIndex;
+            const isBotSeat = Boolean(seat.player?.isBot);
             return (
               <div
                 key={seat.seatIndex}
@@ -248,8 +264,9 @@ export function VirtualHandResultModal({
                 }`}
               >
                 <div className="flex items-center justify-between text-[10px] font-bold text-slate-400">
-                  <span>
+                  <span className="inline-flex items-center gap-1">
                     {sw.zh} {sw.label}
+                    {isBotSeat && <Bot className="h-3 w-3 text-sky-300" />}
                   </span>
                   {seat.player?.ready && (
                     <span className="text-emerald-400">✓ Ready</span>
@@ -274,10 +291,59 @@ export function VirtualHandResultModal({
                     {delta > 0 ? `+${delta}` : delta}
                   </span>
                 </div>
+
+                {!practiceMode && isBotSeat && (
+                  <div className="mt-2 flex flex-wrap gap-1 border-t border-white/10 pt-1.5">
+                    {mySeat === null && onTakeOverBot && (
+                      <button
+                        type="button"
+                        onClick={() => onTakeOverBot(seat.seatIndex)}
+                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-emerald-500 px-2 py-1 text-[10px] font-black text-slate-950 transition hover:bg-emerald-400"
+                      >
+                        <UserPlus className="h-3 w-3" />
+                        Take Seat
+                      </button>
+                    )}
+                    {isHost && onRemoveBotInGame && (
+                      <button
+                        type="button"
+                        onClick={() => onRemoveBotInGame(seat.seatIndex)}
+                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/15 px-2 py-1 text-[10px] font-extrabold text-rose-200 transition hover:bg-rose-500/25"
+                      >
+                        <X className="h-3 w-3" />
+                        Remove Bot
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}
         </div>
+
+        {/* All-Humans Ranked Transition Banner after Bot Hot-Swap */}
+        {allHumansAfterBotWarmup && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-2.5 text-xs">
+            <div className="min-w-0">
+              <p className="font-black text-emerald-200">
+                All 4 seats are now human!
+              </p>
+              <p className="text-[11px] text-emerald-100/80">
+                Earlier hands used a bot (unranked). Reset to Lobby to start a
+                fresh ranked session for the Leaderboard.
+              </p>
+            </div>
+            {isHost && onReturnToLobby && (
+              <button
+                type="button"
+                onClick={() => onReturnToLobby(true)}
+                className="shrink-0 rounded-xl bg-amber-400 px-3 py-1.5 text-[11px] font-black text-slate-950 hover:bg-amber-300"
+              >
+                Start Ranked Session
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Toggle Reveal All 4 Hands */}
         <button
@@ -385,6 +451,18 @@ export function VirtualHandResultModal({
             <div className="flex min-h-[44px] flex-1 items-center justify-center rounded-xl bg-white/5 px-3 text-xs font-bold text-slate-300">
               Waiting for players to ready up ({readyCount}/4)
             </div>
+          )}
+
+          {isHost && onReturnToLobby && (
+            <button
+              type="button"
+              onClick={() => onReturnToLobby(false)}
+              title="Return to room lobby to adjust seats or bots"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 text-xs font-extrabold text-slate-100 hover:bg-white/20"
+            >
+              <DoorOpen className="h-3.5 w-3.5" />
+              <span>Lobby</span>
+            </button>
           )}
 
           {isHost && (

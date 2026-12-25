@@ -19,6 +19,7 @@ import { useToast } from '../../contexts/ToastContext';
 import {
   createVirtualMahjongRoom,
   isMahjongWorkerConfigured,
+  subscribeVirtualRoomDirectoryDoc,
 } from '../../lib/mahjongVirtualService';
 import { isTileScannerAvailable } from '../../lib/mahjong/tileVisionService';
 import { ConfirmModal } from '../ConfirmModal';
@@ -65,6 +66,7 @@ import type {
   MahjongWinSelection,
   Meet,
   Participant,
+  VirtualRoomDirectoryDoc,
 } from '../../types';
 
 export function MeetMahjongTab({
@@ -187,16 +189,44 @@ export function MeetMahjongTab({
   const [voidTarget, setVoidTarget] = useState<MahjongEvent | null>(null);
   const [showVoided, setShowVoided] = useState(false);
   const [launchingVirtual, setLaunchingVirtual] = useState(false);
+  const [linkedRoom, setLinkedRoom] = useState<VirtualRoomDirectoryDoc | null>(
+    null
+  );
+  const [linkedRoomLoaded, setLinkedRoomLoaded] = useState(false);
   const navigate = useNavigate();
   const { user, profile } = useAuth();
   const toast = useToast();
   const workerConfigured = isMahjongWorkerConfigured();
 
-  async function handleLaunchOrEnterVirtualTable() {
-    if (meet.virtualRoomId) {
-      navigate(`/mahjong/rooms/${meet.virtualRoomId}`);
+  useEffect(() => {
+    if (!meet.virtualRoomId) {
+      setLinkedRoom(null);
+      setLinkedRoomLoaded(true);
       return;
     }
+    setLinkedRoomLoaded(false);
+    return subscribeVirtualRoomDirectoryDoc(
+      meet.virtualRoomId,
+      (docData) => {
+        setLinkedRoom(docData);
+        setLinkedRoomLoaded(true);
+      },
+      () => {
+        setLinkedRoom(null);
+        setLinkedRoomLoaded(true);
+      }
+    );
+  }, [meet.virtualRoomId]);
+
+  const hasLiveVirtualRoom = Boolean(
+    meet.virtualRoomId &&
+      (!linkedRoomLoaded || (linkedRoom && linkedRoom.status !== 'ended'))
+  );
+  const hasEndedVirtualRoom = Boolean(
+    meet.virtualRoomId && linkedRoomLoaded && linkedRoom?.status === 'ended'
+  );
+
+  async function handleLaunchNewVirtualTable() {
     if (!user || !profile) return;
     setLaunchingVirtual(true);
     try {
@@ -219,8 +249,19 @@ export function MeetMahjongTab({
     }
   }
 
+  async function handleLaunchOrEnterVirtualTable() {
+    if (hasLiveVirtualRoom && meet.virtualRoomId) {
+      navigate(`/mahjong/rooms/${meet.virtualRoomId}`);
+      return;
+    }
+    await handleLaunchNewVirtualTable();
+  }
+
   const virtualBanner =
-    !isCompleted && (meet.virtualRoomId || (isHost && workerConfigured)) ? (
+    !isCompleted &&
+    (hasLiveVirtualRoom ||
+      hasEndedVirtualRoom ||
+      (isHost && workerConfigured)) ? (
       <section className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-600 to-teal-700 p-3 text-white shadow-2xs dark:border-emerald-800/70">
         <div className="flex min-w-0 items-center gap-2.5">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/15">
@@ -228,29 +269,48 @@ export function MeetMahjongTab({
           </div>
           <div className="min-w-0">
             <p className="text-xs font-black">
-              {meet.virtualRoomId
+              {hasLiveVirtualRoom
                 ? `Virtual Table Active${meet.virtualRoomCode ? ` · ${meet.virtualRoomCode}` : ''}`
+                : hasEndedVirtualRoom
+                ? `Virtual Session Ended${meet.virtualRoomCode ? ` · ${meet.virtualRoomCode}` : ''}`
                 : 'Play Virtually in Browser'}
             </p>
             <p className="truncate text-[11px] text-emerald-100/90">
-              {meet.virtualRoomId
+              {hasLiveVirtualRoom
                 ? 'Join a seat or spectate live — hands auto-sync to this meet'
+                : hasEndedVirtualRoom
+                ? 'Reopen the previous room lobby or launch a fresh virtual table'
                 : 'Launch a 4-player live web table using these exact rules'}
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          disabled={launchingVirtual}
-          onClick={() => void handleLaunchOrEnterVirtualTable()}
-          className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-xl bg-white px-3 text-xs font-black text-emerald-900 shadow-xs transition hover:bg-emerald-50 disabled:opacity-60"
-        >
-          {launchingVirtual
-            ? 'Opening...'
-            : meet.virtualRoomId
-            ? 'Enter Table →'
-            : 'Launch Virtual'}
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {hasEndedVirtualRoom && meet.virtualRoomId && (
+            <button
+              type="button"
+              onClick={() => navigate(`/mahjong/rooms/${meet.virtualRoomId}`)}
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-xl border border-white/25 bg-white/15 px-3 text-xs font-extrabold text-white transition hover:bg-white/25"
+            >
+              Reopen Room →
+            </button>
+          )}
+          {(hasLiveVirtualRoom || (isHost && workerConfigured)) && (
+            <button
+              type="button"
+              disabled={launchingVirtual}
+              onClick={() => void handleLaunchOrEnterVirtualTable()}
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-xl bg-white px-3 text-xs font-black text-emerald-900 shadow-xs transition hover:bg-emerald-50 disabled:opacity-60"
+            >
+              {launchingVirtual
+                ? 'Opening...'
+                : hasLiveVirtualRoom
+                ? 'Enter Table →'
+                : hasEndedVirtualRoom
+                ? 'New Table'
+                : 'Launch Virtual'}
+            </button>
+          )}
+        </div>
       </section>
     ) : null;
 

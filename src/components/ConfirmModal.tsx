@@ -1,9 +1,10 @@
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 
 interface ConfirmModalProps {
   open: boolean;
   title: string;
   message: string;
+  children?: ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
   tone?: 'danger' | 'primary';
@@ -16,6 +17,7 @@ export function ConfirmModal({
   open,
   title,
   message,
+  children,
   confirmLabel = 'Confirm',
   cancelLabel = 'Cancel',
   tone = 'danger',
@@ -59,6 +61,8 @@ export function ConfirmModal({
         <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
           {message}
         </p>
+
+        {children && <div className="mt-3">{children}</div>}
 
         <div className="mt-5 grid grid-cols-2 gap-2">
           <button

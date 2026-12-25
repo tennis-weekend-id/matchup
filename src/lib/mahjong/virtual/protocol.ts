@@ -12,6 +12,7 @@ export type VirtualClientAction =
   | { type: 'leave_seat' }
   | { type: 'add_bot'; seatIndex?: MahjongSeatIndex }
   | { type: 'remove_bot'; seatIndex: MahjongSeatIndex }
+  | { type: 'take_over_bot'; seatIndex: MahjongSeatIndex; targetUid?: string }
   | { type: 'fill_bots' }
   | { type: 'toggle_ready'; ready?: boolean }
   | { type: 'shuffle_seats' }
@@ -30,7 +31,10 @@ export type VirtualClientAction =
       chowTileUids?: [number, number];
     }
   | { type: 'ready_next_hand' }
+  | { type: 'return_to_lobby'; resetSession?: boolean }
   | { type: 'end_session' }
+  | { type: 'reopen_lobby'; detachMeet?: boolean }
+  | { type: 'set_meet_id'; meetId: string | null }
   | { type: 'emote'; emoji: string }
   | { type: 'chat'; text: string };
 

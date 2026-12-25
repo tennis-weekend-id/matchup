@@ -13,6 +13,7 @@ import {
   Lock,
   Play,
   Plus,
+  RotateCcw,
   Settings2,
   Sparkles,
   Trash2,
@@ -40,6 +41,7 @@ import {
   isMahjongWorkerConfigured,
   normalizeRoomCode,
   subscribeActiveVirtualRooms,
+  subscribeHostRecentEndedRooms,
 } from '../lib/mahjongVirtualService';
 import { isSuperAdmin } from '../lib/permissions';
 import type {
@@ -62,6 +64,7 @@ export function VirtualMahjongLobbyPage() {
 
   const workerConfigured = isMahjongWorkerConfigured();
   const [rooms, setRooms] = useState<VirtualRoomDirectoryDoc[]>([]);
+  const [endedRooms, setEndedRooms] = useState<VirtualRoomDirectoryDoc[]>([]);
   const [loadingRooms, setLoadingRooms] = useState(true);
   const [roomsError, setRoomsError] = useState<string | null>(null);
 
@@ -103,6 +106,14 @@ export function VirtualMahjongLobbyPage() {
     );
     return unsub;
   }, []);
+
+  useEffect(() => {
+    if (!user?.uid) {
+      setEndedRooms([]);
+      return;
+    }
+    return subscribeHostRecentEndedRooms(user.uid, setEndedRooms);
+  }, [user?.uid]);
 
   function handleConfigChange(next: MahjongConfig) {
     if (next.maxCap !== config.maxCap) {
@@ -229,7 +240,7 @@ export function VirtualMahjongLobbyPage() {
               <span>Virtual Mahjong</span>
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              4-player live tables · Unlimited spectators · Syncs to Leaderboard
+              No Meet needed · 4-player games auto-save to Leaderboard
             </p>
           </div>
         </div>
@@ -400,7 +411,7 @@ export function VirtualMahjongLobbyPage() {
               Create Virtual Mahjong Room
             </h2>
             <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
-              144 Tiles · Counts to Leaderboard
+              No Meet Needed · Auto-Saves Ranked
             </span>
           </div>
 
@@ -784,6 +795,66 @@ export function VirtualMahjongLobbyPage() {
           </div>
         )}
       </section>
+
+      {/* Recently Ended Rooms Hosted by Current User (1-Tap Re-enter & Reopen) */}
+      {endedRooms.length > 0 && (
+        <section className="space-y-2.5">
+          <div className="flex items-center justify-between px-1">
+            <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Your Recently Ended Rooms ({endedRooms.length})
+            </h2>
+          </div>
+
+          <div className="space-y-2">
+            {endedRooms.map((room) => (
+              <article
+                key={room.id}
+                className="flex items-center justify-between gap-2.5 rounded-2xl border border-slate-200 bg-white/90 p-3.5 shadow-2xs dark:border-slate-800 dark:bg-slate-900/90"
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-black tracking-wider text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                      {room.roomCode}
+                    </span>
+                    {room.isPrivate && (
+                      <span className="inline-flex items-center gap-0.5 rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                        <Lock className="h-2.5 w-2.5" />
+                        Private
+                      </span>
+                    )}
+                    <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                      {getMahjongVariantLabel(room.variant)} ·{' '}
+                      {room.handsCompleted ?? 0}h
+                    </span>
+                  </div>
+                  <h3 className="mt-1 truncate text-sm font-black text-slate-900 dark:text-slate-100">
+                    {room.title}
+                  </h3>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setCancelTarget(room)}
+                    title="Delete ended room"
+                    aria-label={`Delete ${room.title}`}
+                    className="flex h-[36px] w-[36px] items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-600 transition hover:bg-rose-100 dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-300"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                  <Link
+                    to={`/mahjong/rooms/${room.id}`}
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-extrabold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-950"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>Reopen</span>
+                  </Link>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
 
       <ConfirmModal
         open={Boolean(cancelTarget)}

@@ -385,4 +385,227 @@ describe('virtual mahjong engine', () => {
     expect(privateState.isPrivate).toBe(true);
     expect(projectRoomStateForClient(privateState, P0.uid).isPrivate).toBe(true);
   });
+
+  it('reopens an ended room back to lobby with fresh scores, incremented sessionNumber, and preserved players', () => {
+    const lobby = createFourPlayerRoom('singapore');
+    let { state } = dealNewHand(lobby, 9000, () => 0.33);
+    state.seats[0].netPoints = 24;
+    state.seats[0].score = state.config.startingScore + 24;
+    state.isPrivate = true;
+
+    // Host ends session
+    const ended = applyVirtualAction(state, P0, { type: 'end_session' }, 9100).state;
+    expect(ended.status).toBe('ended');
+
+    // Non-host cannot reopen
+    const denied = applyVirtualAction(ended, P1, { type: 'reopen_lobby' }, 9150);
+    expect(denied.error).toBeDefined();
+
+    // Host reopens lobby (detaching previous archived Meet by default)
+    const reopened = applyVirtualAction(ended, P0, { type: 'reopen_lobby' }, 9200);
+    expect(reopened.error).toBeUndefined();
+    expect(reopened.state.status).toBe('lobby');
+    expect(reopened.state.sessionNumber).toBe(2);
+    expect(reopened.state.meetId).toBeNull();
+    expect(reopened.state.handNumber).toBe(0);
+    expect(reopened.state.roundNumber).toBe(1);
+    expect(reopened.state.ledgerEvents).toHaveLength(0);
+    expect(reopened.state.isPrivate).toBe(true);
+    expect(reopened.state.seats[0].score).toBe(state.config.startingScore);
+    expect(reopened.state.seats[0].netPoints).toBe(0);
+    expect(reopened.state.seats[0].hand).toHaveLength(0);
+    expect(reopened.state.seats.map((s) => s.player?.uid)).toEqual([
+      P0.uid,
+      P1.uid,
+      P2.uid,
+      P3.uid,
+    ]);
+    expect(reopened.state.spectators.some((s) => s.uid === SPEC.uid)).toBe(true);
+  });
+
+  it('allows host to return_to_lobby mid-hand without closing room and supports resetSession', () => {
+    const lobby = createFourPlayerRoom('singapore');
+    let { state } = dealNewHand(lobby, 10000, () => 0.2);
+    state.seats[1].netPoints = 10;
+    state.seats[1].score = state.config.startingScore + 10;
+
+    // Non-host rejected
+    const denied = applyVirtualAction(state, P1, { type: 'return_to_lobby' }, 10050);
+    expect(denied.error).toBeDefined();
+
+    // Host returns to lobby preserving scores
+    const back = applyVirtualAction(state, P0, { type: 'return_to_lobby' }, 10100);
+    expect(back.error).toBeUndefined();
+    expect(back.state.status).toBe('lobby');
+    expect(back.state.wall).toHaveLength(0);
+    expect(back.state.seats[0].hand).toHaveLength(0);
+    expect(back.state.seats[1].netPoints).toBe(10);
+
+    // Returning with resetSession clears scores & sessionHadBots
+    state.sessionHadBots = true;
+    const resetBack = applyVirtualAction(
+      state,
+      P0,
+      { type: 'return_to_lobby', resetSession: true },
+      10200
+    );
+    expect(resetBack.state.status).toBe('lobby');
+    expect(resetBack.state.seats[1].netPoints).toBe(0);
+    expect(resetBack.state.sessionHadBots).toBe(false);
+    expect(resetBack.state.ledgerEvents).toHaveLength(0);
+  });
+
+  it('allows spectator hot-swap and host assignment via take_over_bot mid-hand preserving tiles and refreshing timer', () => {
+    let lobby = createInitialVirtualRoomState({
+      roomId: 'room-bot',
+      roomCode: 'BOT123',
+      title: 'Bot Swap Test',
+      meetId: null,
+      tableId: 'table-1',
+      hostId: P0.uid,
+      hostName: P0.displayName,
+      config: getDefaultMahjongConfig('singapore'),
+      turnTimeLimitSec: 30,
+      now: 11000,
+    });
+    lobby = applyVirtualAction(lobby, P1, { type: 'sit', seatIndex: 1 }, 11001).state;
+    lobby = applyVirtualAction(lobby, P2, { type: 'sit', seatIndex: 2 }, 11002).state;
+    lobby = applyVirtualAction(lobby, P0, { type: 'add_bot', seatIndex: 3 }, 11003).state;
+    lobby = updateClientPresence(lobby, SPEC, true, 11004).state;
+
+    let { state } = dealNewHand(lobby, 11100, () => 0.4);
+    expect(state.sessionHadBots).toBe(true);
+    state.turnSeat = 3;
+    state.turnPhase = 'awaiting_action';
+    state.phaseDeadlineAt = 11150;
+    const botHandCodes = state.seats[3].hand.map((t) => t.code);
+
+    // Already seated player cannot take over bot
+    const seatedErr = applyVirtualAction(
+      state,
+      P1,
+      { type: 'take_over_bot', seatIndex: 3 },
+      11200
+    );
+    expect(seatedErr.error).toBeDefined();
+
+    // Spectator takes over bot seat mid-hand
+    const swapped = applyVirtualAction(
+      state,
+      SPEC,
+      { type: 'take_over_bot', seatIndex: 3 },
+      11200
+    );
+    expect(swapped.error).toBeUndefined();
+    expect(swapped.state.status).toBe('playing');
+    expect(swapped.state.seats[3].player?.uid).toBe(SPEC.uid);
+    expect(swapped.state.seats[3].player?.isBot).toBe(false);
+    expect(swapped.state.seats[3].hand.map((t) => t.code)).toEqual(botHandCodes);
+    expect(swapped.state.spectators.some((s) => s.uid === SPEC.uid)).toBe(false);
+    // Turn timer refreshed for incoming human
+    expect(swapped.state.phaseDeadlineAt).toBe(11200 + 30_000);
+    // Session remains flagged as bot-assisted until reset
+    expect(swapped.state.sessionHadBots).toBe(true);
+
+    // Projected view immediately gives incoming human their concealed tiles
+    const specView = projectRoomStateForClient(swapped.state, SPEC.uid);
+    expect(specView.viewerRole).toBe('player');
+    expect(specView.viewerSeat).toBe(3);
+    expect(specView.seats[3].hand?.map((t) => t.code)).toEqual(botHandCodes);
+
+    // Host can also assign a connected spectator via targetUid
+    let withSecondBot = structuredClone(state);
+    const hostAssigned = applyVirtualAction(
+      withSecondBot,
+      P0,
+      { type: 'take_over_bot', seatIndex: 3, targetUid: SPEC.uid },
+      11300
+    );
+    expect(hostAssigned.error).toBeUndefined();
+    expect(hostAssigned.state.seats[3].player?.uid).toBe(SPEC.uid);
+  });
+
+  it('allows host to remove_bot during an ongoing game, returning to lobby and transitioning cleanly to ranked when 4th human sits', () => {
+    let lobby = createInitialVirtualRoomState({
+      roomId: 'room-bot-rm',
+      roomCode: 'BOT999',
+      title: 'Remove Bot Test',
+      meetId: null,
+      tableId: 'table-1',
+      hostId: P0.uid,
+      hostName: P0.displayName,
+      config: getDefaultMahjongConfig('singapore'),
+      now: 12000,
+    });
+    lobby = applyVirtualAction(lobby, P1, { type: 'sit', seatIndex: 1 }, 12001).state;
+    lobby = applyVirtualAction(lobby, P2, { type: 'sit', seatIndex: 2 }, 12002).state;
+    lobby = applyVirtualAction(lobby, P0, { type: 'add_bot', seatIndex: 3 }, 12003).state;
+
+    let { state } = dealNewHand(lobby, 12100, () => 0.5);
+    expect(state.status).toBe('playing');
+    expect(state.sessionHadBots).toBe(true);
+    state.seats[0].netPoints = 16;
+
+    // Host removes bot mid-hand -> returns to lobby with seat 3 open
+    const removed = applyVirtualAction(
+      state,
+      P0,
+      { type: 'remove_bot', seatIndex: 3 },
+      12200
+    );
+    expect(removed.error).toBeUndefined();
+    expect(removed.state.status).toBe('lobby');
+    expect(removed.state.seats[3].player).toBeNull();
+    expect(removed.state.seats[0].hand).toHaveLength(0);
+
+    // 4th human sits and host deals -> unranked bot warmup automatically resets to clean ranked session!
+    const seated = applyVirtualAction(
+      removed.state,
+      P3,
+      { type: 'sit', seatIndex: 3 },
+      12250
+    ).state;
+    const rankedStart = applyVirtualAction(
+      seated,
+      P0,
+      { type: 'start_game' },
+      12300,
+      () => 0.6
+    );
+    expect(rankedStart.error).toBeUndefined();
+    expect(rankedStart.state.status).toBe('playing');
+    expect(rankedStart.state.sessionHadBots).toBe(false);
+    // Warmup +16 netPoints was cleared; any netPoints now come strictly from fresh deal instant bonuses
+    const freshDealDelta0 = (rankedStart.newLedgerEvents ?? []).reduce(
+      (sum, ev) => sum + ev.deltas[0],
+      0
+    );
+    expect(rankedStart.state.seats[0].netPoints).toBe(freshDealDelta0);
+    expect(rankedStart.state.ledgerEvents).toHaveLength(
+      rankedStart.newLedgerEvents?.length ?? 0
+    );
+    expect(rankedStart.state.handNumber).toBe(1);
+  });
+
+  it('allows host to set_meet_id while playing or ended for lazy Meet sync', () => {
+    const lobby = createFourPlayerRoom('singapore');
+    const ended = applyVirtualAction(lobby, P0, { type: 'end_session' }, 13000).state;
+
+    const denied = applyVirtualAction(
+      ended,
+      P1,
+      { type: 'set_meet_id', meetId: 'vm_room-test_s1' },
+      13010
+    );
+    expect(denied.error).toBeDefined();
+
+    const updated = applyVirtualAction(
+      ended,
+      P0,
+      { type: 'set_meet_id', meetId: 'vm_room-test_s1' },
+      13020
+    );
+    expect(updated.error).toBeUndefined();
+    expect(updated.state.meetId).toBe('vm_room-test_s1');
+  });
 });

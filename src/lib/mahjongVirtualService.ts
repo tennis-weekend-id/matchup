@@ -1,5 +1,4 @@
 import {
-  addDoc,
   collection,
   deleteDoc,
   deleteField,
@@ -24,6 +23,7 @@ import {
 import {
   ROOM_PASSWORD_MAX_LENGTH,
   ROOM_PASSWORD_MIN_LENGTH,
+  hasBotSeats,
   type CreateVirtualRoomWorkerPayload,
 } from './mahjong/virtual';
 import {
@@ -82,6 +82,19 @@ export function normalizeRoomCode(raw: string): string {
   return raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
 }
 
+/**
+ * Deterministic Meet ID for standalone virtual rooms so lazy Meet creation and
+ * retries are 100% idempotent, and reopening a room (`sessionNumber + 1`)
+ * automatically archives the previous Meet and creates a fresh one.
+ */
+export function buildLazyVirtualMeetId(
+  roomId: string,
+  sessionNumber = 1
+): string {
+  const safeSession = Math.max(1, Math.trunc(sessionNumber || 1));
+  return `vm_${roomId}_s${safeSession}`;
+}
+
 function variantToPresetId(variant: MahjongConfig['variant']): ScoringPresetId {
   if (variant === 'hongkong') return 'mj_hongkong';
   if (variant === 'mcr') return 'mj_mcr';
@@ -124,7 +137,9 @@ export interface CreateVirtualRoomInput {
 
 /**
  * Creates a new Virtual Mahjong room:
- * 1. Creates (or links to) a backing Mahjong Meet so finished rounds always sync to Leaderboard & History.
+ * 1. Links to an existing Mahjong Meet only if explicitly launched from one (`existingMeetId`).
+ *    Standalone rooms start decoupled (`meetId: null`) and lazily create a Meet only when a
+ *    4-human ranked session records hands / finishes.
  * 2. Initializes the authoritative Cloudflare Durable Object room via POST /rooms.
  * 3. Writes the lightweight Firestore directory document `mahjongRooms/{roomId}` for lobby discovery & code lookup.
  */
@@ -165,46 +180,9 @@ export async function createVirtualMahjongRoom(
   const title = input.title.trim() || `Virtual Mahjong · ${roomCode}`;
   const tableId = input.tableId || 'table-1';
 
-  // 1. Create backing virtual Meet if not launched from an existing Meet
-  let meetId = input.existingMeetId ?? null;
-  if (!meetId) {
-    const date = formatIsoDateInGmt7(now);
-    const startHour = getCurrentGmt7Hour();
-    const startsAtMs = buildGmt7StartsAtMs(date, startHour);
-    const hostParticipant: Participant = {
-      id: input.host.uid,
-      displayName: input.host.displayName,
-      isGuestWalkIn: false,
-      joinedAt: now,
-    };
-
-    const meetDoc = {
-      title,
-      clubName: 'Virtual Table',
-      sport: 'mahjong' as const,
-      scoringPresetId: variantToPresetId(input.config.variant),
-      mahjongConfig: input.config,
-      isVirtualMahjong: true,
-      virtualRoomId: roomId,
-      virtualRoomCode: roomCode,
-      date,
-      startHour,
-      durationHours: 2 as const,
-      startsAtMs,
-      maxPlayers: 4,
-      hostId: input.host.uid,
-      hostName: input.host.displayName,
-      coHostIds: [] as string[],
-      status: 'live' as const,
-      participants: [hostParticipant],
-      participantUids: [input.host.uid],
-      createdAt: now,
-      updatedAt: now,
-    };
-    const createdMeetRef = await addDoc(collection(db, 'meets'), meetDoc);
-    meetId = createdMeetRef.id;
-  } else {
-    // Link existing meet to this virtual room
+  // 1. Link to an existing Meet only when launched from inside a Meet
+  const meetId = input.existingMeetId ?? null;
+  if (meetId) {
     await updateDoc(doc(db, 'meets', meetId), {
       virtualRoomId: roomId,
       virtualRoomCode: roomCode,
@@ -255,6 +233,8 @@ export async function createVirtualMahjongRoom(
     isPrivate,
     meetId,
     tableId,
+    sessionNumber: 1,
+    sessionHadBots: false,
     hostId: input.host.uid,
     hostName: input.host.displayName,
     variant: input.config.variant,
@@ -350,6 +330,68 @@ export async function getVirtualRoomDirectoryDoc(
   };
 }
 
+export function subscribeVirtualRoomDirectoryDoc(
+  roomId: string | null | undefined,
+  onData: (room: VirtualRoomDirectoryDoc | null) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  if (!db || !roomId) {
+    onData(null);
+    return () => {};
+  }
+  return onSnapshot(
+    doc(db, 'mahjongRooms', roomId),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      onData({
+        ...(snap.data() as Omit<VirtualRoomDirectoryDoc, 'id'>),
+        id: snap.id,
+      });
+    },
+    (err) => onError?.(err)
+  );
+}
+
+/**
+ * Subscribes to the current host's recently ended virtual rooms so they can
+ * re-enter and reopen an ended room in 1 tap without recreating it.
+ * Uses a single-field `hostId` query (zero composite Firestore indexes needed).
+ */
+export function subscribeHostRecentEndedRooms(
+  hostId: string | null | undefined,
+  onData: (rooms: VirtualRoomDirectoryDoc[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  if (!db || !hostId) {
+    onData([]);
+    return () => {};
+  }
+
+  const q = query(
+    collection(db, 'mahjongRooms'),
+    where('hostId', '==', hostId)
+  );
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const ended = snap.docs
+        .map((d) => ({
+          ...(d.data() as Omit<VirtualRoomDirectoryDoc, 'id'>),
+          id: d.id,
+        }))
+        .filter((r) => r.status === 'ended')
+        .sort((a, b) => b.updatedAt - a.updatedAt)
+        .slice(0, 5);
+      onData(ended);
+    },
+    (err) => onError?.(err)
+  );
+}
+
 /**
  * Low-frequency sync of the room directory card (only invoked on lobby seat changes,
  * config changes, hand completion, or session end — never per discard!).
@@ -379,6 +421,9 @@ export async function syncVirtualRoomDirectory(
 
   await updateDoc(doc(db, 'mahjongRooms', view.roomId), {
     status: view.status,
+    meetId: view.meetId ?? null,
+    sessionNumber: view.sessionNumber ?? 1,
+    sessionHadBots: Boolean(view.sessionHadBots),
     variant: view.config.variant,
     config: view.config,
     spectatorOpenHands: view.spectatorOpenHands,
@@ -393,20 +438,62 @@ export async function syncVirtualRoomDirectory(
   });
 }
 
+export interface SyncVirtualMeetResult {
+  meetId: string | null;
+  completed: boolean;
+  createdLazyMeet?: boolean;
+  cleanedUpEmptyMeet?: boolean;
+  skippedReason?: 'bots' | 'no_hands' | 'not_configured';
+}
+
 /**
  * Idempotently syncs completed Virtual Mahjong events (`win`, `draw`, `instant`)
  * into the linked MatchUp `Meet` document (`meets/{meetId}/mahjongEvents/{eventId}`
- * + `mahjongTables` + `mahjongSummary`) so every completed virtual session
+ * + `mahjongTables` + `mahjongSummary`) so every completed 4-human virtual session
  * automatically counts toward the MatchUp Mahjong Leaderboard and History!
+ *
+ * - Standalone rooms (`view.meetId === null`) lazily create a deterministic Meet
+ *   (`vm_{roomId}_s{sessionNumber}`) ONLY once ranked 4-human events exist.
+ * - Bot-assisted sessions and 0-hand lobbies never create a Meet (and clean up
+ *   any legacy empty auto-created Meet on finalize).
+ * - When `finalizeMeetAsCompleted` is true and hands exist, BOTH lazy virtual
+ *   Meets and manually-created linked Meets are automatically marked `completed`.
  */
 export async function syncVirtualLedgerToMeet(
   view: VirtualClientViewState,
   options?: { finalizeMeetAsCompleted?: boolean }
-): Promise<void> {
-  if (!db || !view.meetId) return;
+): Promise<SyncVirtualMeetResult> {
+  if (!db) {
+    return { meetId: view.meetId, completed: false, skippedReason: 'not_configured' };
+  }
+
+  const isBotSession = hasBotSeats(view) || Boolean(view.sessionHadBots);
+  if (isBotSession) {
+    // Clean up any legacy auto-created empty Meet if a bot session ends
+    if (options?.finalizeMeetAsCompleted && view.meetId) {
+      const legacyRef = doc(db, 'meets', view.meetId);
+      const legacySnap = await getDoc(legacyRef).catch(() => null);
+      if (legacySnap?.exists()) {
+        const legacyMeet = legacySnap.data() as Omit<Meet, 'id'>;
+        const hasRecorded =
+          (legacyMeet.mahjongSummary?.totalHands ?? 0) > 0 ||
+          (legacyMeet.mahjongSummary?.totalInstants ?? 0) > 0;
+        if (legacyMeet.isVirtualMahjong && !hasRecorded) {
+          await deleteDoc(legacyRef).catch(() => {});
+          return {
+            meetId: null,
+            completed: false,
+            cleanedUpEmptyMeet: true,
+            skippedReason: 'bots',
+          };
+        }
+      }
+    }
+    return { meetId: view.meetId, completed: false, skippedReason: 'bots' };
+  }
 
   const seatedPlayers: MahjongSeat[] = view.seats
-    .filter((s) => s.player !== null)
+    .filter((s) => s.player !== null && !s.player.isBot)
     .map((s) => ({
       seatIndex: s.seatIndex,
       playerId: s.player!.uid,
@@ -414,11 +501,77 @@ export async function syncVirtualLedgerToMeet(
       isGuestWalkIn: false,
     }));
 
-  if (seatedPlayers.length !== 4) return;
+  if (seatedPlayers.length !== 4) {
+    return { meetId: view.meetId, completed: false, skippedReason: 'bots' };
+  }
 
-  const meetRef = doc(db, 'meets', view.meetId);
-  const meetSnap = await getDoc(meetRef);
-  if (!meetSnap.exists()) return;
+  const hasViewEvents = view.ledgerEvents.some((e) => !e.voided);
+  if (!view.meetId && !hasViewEvents) {
+    return { meetId: null, completed: false, skippedReason: 'no_hands' };
+  }
+
+  const targetMeetId =
+    view.meetId || buildLazyVirtualMeetId(view.roomId, view.sessionNumber ?? 1);
+  const meetRef = doc(db, 'meets', targetMeetId);
+  let meetSnap = await getDoc(meetRef);
+  let createdLazyMeet = false;
+  const now = Date.now();
+
+  if (!meetSnap.exists()) {
+    if (!hasViewEvents) {
+      return { meetId: null, completed: false, skippedReason: 'no_hands' };
+    }
+    const date = formatIsoDateInGmt7(now);
+    const startHour = getCurrentGmt7Hour();
+    const startsAtMs = buildGmt7StartsAtMs(date, startHour);
+    const participants: Participant[] = seatedPlayers.map((s) => ({
+      id: s.playerId,
+      displayName: s.displayName,
+      isGuestWalkIn: false,
+      joinedAt: now,
+    }));
+    const participantUids = seatedPlayers.map((s) => s.playerId);
+    const sessionSuffix =
+      (view.sessionNumber ?? 1) > 1 ? ` (Session ${view.sessionNumber})` : '';
+
+    // Create with status: 'live' to satisfy firestore.rules `allow create`, then
+    // update to 'completed' in the batch below when finalizing.
+    const lazyMeetDoc = {
+      title: `${view.title}${sessionSuffix}`,
+      clubName: 'Virtual Table',
+      sport: 'mahjong' as const,
+      scoringPresetId: variantToPresetId(view.config.variant),
+      mahjongConfig: view.config,
+      isVirtualMahjong: true,
+      virtualRoomId: view.roomId,
+      virtualRoomCode: view.roomCode,
+      date,
+      startHour,
+      durationHours: 2 as const,
+      startsAtMs,
+      maxPlayers: 4,
+      hostId: view.hostId,
+      hostName: view.hostName,
+      coHostIds: [] as string[],
+      status: 'live' as const,
+      participants,
+      participantUids,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await setDoc(meetRef, lazyMeetDoc);
+    createdLazyMeet = true;
+    await updateDoc(doc(db, 'mahjongRooms', view.roomId), {
+      meetId: targetMeetId,
+      updatedAt: now,
+    }).catch(() => {});
+    meetSnap = await getDoc(meetRef);
+    if (!meetSnap.exists()) {
+      return { meetId: null, completed: false };
+    }
+  }
+
   const meet = {
     ...(meetSnap.data() as Omit<Meet, 'id'>),
     id: meetSnap.id,
@@ -426,7 +579,7 @@ export async function syncVirtualLedgerToMeet(
 
   // Load any existing events on the meet (in case linked to a multi-table physical+virtual meet)
   const existingSnap = await getDocs(
-    collection(db, 'meets', view.meetId, 'mahjongEvents')
+    collection(db, 'meets', targetMeetId, 'mahjongEvents')
   );
   const existingMap = new Map<string, MahjongEvent>();
   for (const d of existingSnap.docs) {
@@ -441,7 +594,7 @@ export async function syncVirtualLedgerToMeet(
     if (!existingMap.has(ev.id)) {
       const fullEv: MahjongEvent = stripUndefinedDeep({
         ...ev,
-        meetId: view.meetId,
+        meetId: targetMeetId,
         tableId: view.tableId || 'table-1',
       });
       eventsToWrite.push(fullEv);
@@ -449,12 +602,16 @@ export async function syncVirtualLedgerToMeet(
     }
   }
 
+  // Short-circuit if already finalized with no new events to write
+  if (eventsToWrite.length === 0 && meet.status === 'completed') {
+    return { meetId: targetMeetId, completed: true, createdLazyMeet };
+  }
+
   const allEvents = Array.from(existingMap.values());
   const config = resolveMeetMahjongConfig(
     meet.scoringPresetId,
     view.config ?? meet.mahjongConfig ?? getDefaultMahjongConfig()
   );
-  const now = Date.now();
 
   // Ensure all 4 seated players are listed on the meet's participants roster
   const existingParticipants = [...(meet.participants ?? [])];
@@ -513,10 +670,27 @@ export async function syncVirtualLedgerToMeet(
 
   const hasHands =
     (meetSummary?.totalHands ?? 0) > 0 || (meetSummary?.totalInstants ?? 0) > 0;
+
+  // Clean up any legacy auto-created virtual Meet that ended with 0 hands
+  if (!hasHands) {
+    if (options?.finalizeMeetAsCompleted && meet.isVirtualMahjong) {
+      await deleteDoc(meetRef).catch(() => {});
+      return {
+        meetId: null,
+        completed: false,
+        cleanedUpEmptyMeet: true,
+        skippedReason: 'no_hands',
+      };
+    }
+    return {
+      meetId: targetMeetId,
+      completed: false,
+      skippedReason: 'no_hands',
+    };
+  }
+
   const shouldComplete =
-    Boolean(options?.finalizeMeetAsCompleted) &&
-    Boolean(meet.isVirtualMahjong) &&
-    hasHands;
+    Boolean(options?.finalizeMeetAsCompleted) && hasHands;
 
   const meetUpdates: Record<string, unknown> = {
     mahjongConfig: config,
@@ -539,10 +713,16 @@ export async function syncVirtualLedgerToMeet(
   const batch = writeBatch(db);
   for (const ev of eventsToWrite) {
     const { id, ...docData } = ev;
-    batch.set(doc(db, 'meets', view.meetId, 'mahjongEvents', id), docData);
+    batch.set(doc(db, 'meets', targetMeetId, 'mahjongEvents', id), docData);
   }
   batch.update(meetRef, meetUpdates);
   await batch.commit();
+
+  return {
+    meetId: targetMeetId,
+    completed: shouldComplete || meet.status === 'completed',
+    createdLazyMeet,
+  };
 }
 
 /**
