@@ -294,37 +294,30 @@ service cloud.firestore {
         && isMatchTeamMigrated(resource.data.teamB, request.resource.data.teamB, removedIds[0], addedIds[0]);
     }
 
-    function isValidMeetRosterMigrationForGuest(guestId) {
-      let guestData = get(/databases/$(database)/documents/guests/$(guestId)).data;
-      let targetUid = guestData.get('linkedUserId', null);
-      let oldUids = resource.data.participantUids;
-      let newUids = request.resource.data.participantUids;
-      let addedUids = newUids.removeAll(oldUids);
-      let oldParts = resource.data.participants;
-      let newParts = request.resource.data.participants;
-      let removedParts = oldParts.removeAll(newParts);
-      let addedParts = newParts.removeAll(oldParts);
-      let callerAuthorized = targetUid is string
-        && targetUid.size() > 0
-        && (
-          guestData.get('createdBy', '') == request.auth.uid
-          || targetUid == request.auth.uid
-          || guestData.get('linkedBy', null) == request.auth.uid
-        );
-      let isReplacement = addedUids.size() == 1
+    function isMeetRosterReplacement(guestId, targetUid) {
+      let addedUids = request.resource.data.participantUids.removeAll(resource.data.participantUids);
+      let removedParts = resource.data.participants.removeAll(request.resource.data.participants);
+      let addedParts = request.resource.data.participants.removeAll(resource.data.participants);
+      return addedUids.size() == 1
         && addedUids[0] == targetUid
-        && newUids.size() == oldUids.size()
-        && newParts.size() == oldParts.size()
+        && request.resource.data.participantUids.size() == resource.data.participantUids.size()
+        && request.resource.data.participants.size() == resource.data.participants.size()
         && removedParts.size() == 1
         && removedParts[0].id == guestId
         && addedParts.size() == 1
         && addedParts[0].id == targetUid
         && addedParts[0].isGuestWalkIn == false;
-      let isDeduplication = addedUids.size() == 0
-        && targetUid in oldUids
-        && targetUid in newUids
-        && newUids.size() == oldUids.size() - 1
-        && newParts.size() == oldParts.size() - 1
+    }
+
+    function isMeetRosterDeduplication(guestId, targetUid) {
+      let addedUids = request.resource.data.participantUids.removeAll(resource.data.participantUids);
+      let removedParts = resource.data.participants.removeAll(request.resource.data.participants);
+      let addedParts = request.resource.data.participants.removeAll(resource.data.participants);
+      return addedUids.size() == 0
+        && targetUid in resource.data.participantUids
+        && targetUid in request.resource.data.participantUids
+        && request.resource.data.participantUids.size() == resource.data.participantUids.size() - 1
+        && request.resource.data.participants.size() == resource.data.participants.size() - 1
         && (
           (
             removedParts.size() == 1
@@ -342,7 +335,22 @@ service cloud.firestore {
             && addedParts[0].isGuestWalkIn == false
           )
         );
-      return callerAuthorized && (isReplacement || isDeduplication);
+    }
+
+    function isValidMeetRosterMigrationForGuest(guestId) {
+      let guestData = get(/databases/$(database)/documents/guests/$(guestId)).data;
+      let targetUid = guestData.get('linkedUserId', null);
+      return targetUid is string
+        && targetUid.size() > 0
+        && (
+          guestData.get('createdBy', '') == request.auth.uid
+          || targetUid == request.auth.uid
+          || guestData.get('linkedBy', null) == request.auth.uid
+        )
+        && (
+          isMeetRosterReplacement(guestId, targetUid)
+          || isMeetRosterDeduplication(guestId, targetUid)
+        );
     }
 
     function isGuestMahjongOnlyMeetMigration() {
