@@ -296,6 +296,8 @@ export interface GuestPlayer {
   linkedUserName?: string | null;
   linkedAt?: number | null;
   linkedBy?: string | null;
+  historyMigratedAt?: number | null;
+  historyMigratedBy?: string | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -318,6 +320,7 @@ export interface PlayerDirectoryEntry {
   createdBy?: string;
   linkedUserId?: string | null;
   linkedUserName?: string | null;
+  historyMigratedAt?: number | null;
   linkedGuestNames?: string[];
   createdAt: number;
 }

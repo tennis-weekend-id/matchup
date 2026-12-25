@@ -292,6 +292,7 @@ export function buildPlayerDirectory(
       createdBy: guest.createdBy,
       linkedUserId: guest.linkedUserId ?? null,
       linkedUserName: resolvedLinkedName,
+      historyMigratedAt: guest.historyMigratedAt ?? null,
       createdAt: guest.createdAt ?? 0,
     });
   }

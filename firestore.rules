@@ -186,6 +186,7 @@ service cloud.firestore {
           || request.resource.data.linkedUserId == request.auth.uid
         );
       let isUnlinking = existingLinkedUid != null
+        && resource.data.get('historyMigratedAt', null) == null
         && request.resource.data.linkedUserId == null
         && request.resource.data.linkedUserName == null
         && request.resource.data.linkedAt == null
@@ -196,6 +197,248 @@ service cloud.firestore {
           || existingLinkedBy == request.auth.uid
         );
       return linkKeysOnly && (isLinking || isUnlinking);
+    }
+
+    function isGuestMigrationCompleteUpdate() {
+      let existingLinkedUid = resource.data.get('linkedUserId', null);
+      let existingCreatedBy = resource.data.get('createdBy', '');
+      let existingLinkedBy = resource.data.get('linkedBy', null);
+      return existingLinkedUid != null
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['historyMigratedAt', 'historyMigratedBy', 'updatedAt'])
+        && request.resource.data.historyMigratedAt is int
+        && request.resource.data.historyMigratedBy == request.auth.uid
+        && request.resource.data.updatedAt is int
+        && (
+          existingCreatedBy == request.auth.uid
+          || existingLinkedUid == request.auth.uid
+          || existingLinkedBy == request.auth.uid
+        );
+    }
+
+    function hasAuthorizedGuestLink(guestId, targetUid) {
+      let guestData = get(/databases/$(database)/documents/guests/$(guestId)).data;
+      return guestData.get('linkedUserId', null) == targetUid
+        && (
+          guestData.get('createdBy', '') == request.auth.uid
+          || guestData.get('linkedUserId', null) == request.auth.uid
+          || guestData.get('linkedBy', null) == request.auth.uid
+        );
+    }
+
+    function isAuthorizedGuestMigration(guestId, targetUid) {
+      return guestId is string
+        && guestId.size() > 0
+        && targetUid is string
+        && targetUid.size() > 0
+        && exists(/databases/$(database)/documents/guests/$(guestId))
+        && hasAuthorizedGuestLink(guestId, targetUid);
+    }
+
+    function isMatchSlotMigrated(oldIds, newIds, oldNames, newNames, idx, guestId, targetUid) {
+      return (newIds[idx] == oldIds[idx] && newNames[idx] == oldNames[idx])
+        || (
+          oldIds[idx] == guestId
+          && newIds[idx] == targetUid
+          && newNames[idx] is string
+          && newNames[idx].size() > 0
+          && newNames[idx].size() <= 60
+        );
+    }
+
+    function isMatchTeamMigrated(oldTeam, newTeam, guestId, targetUid) {
+      return newTeam is map
+        && newTeam.keys().hasOnly(['playerIds', 'playerNames'])
+        && newTeam.playerIds is list
+        && newTeam.playerNames is list
+        && newTeam.playerIds.size() == oldTeam.playerIds.size()
+        && newTeam.playerNames.size() == oldTeam.playerNames.size()
+        && newTeam.playerIds.size() == newTeam.playerNames.size()
+        && newTeam.playerIds.size() >= 1
+        && newTeam.playerIds.size() <= 2
+        && isMatchSlotMigrated(
+          oldTeam.playerIds,
+          newTeam.playerIds,
+          oldTeam.playerNames,
+          newTeam.playerNames,
+          0,
+          guestId,
+          targetUid
+        )
+        && (
+          newTeam.playerIds.size() == 1
+          || isMatchSlotMigrated(
+            oldTeam.playerIds,
+            newTeam.playerIds,
+            oldTeam.playerNames,
+            newTeam.playerNames,
+            1,
+            guestId,
+            targetUid
+          )
+        );
+    }
+
+    function isGuestMatchMigration() {
+      let oldIds = resource.data.teamA.playerIds.concat(resource.data.teamB.playerIds);
+      let newIds = request.resource.data.teamA.playerIds.concat(request.resource.data.teamB.playerIds);
+      let removedIds = oldIds.removeAll(newIds);
+      let addedIds = newIds.removeAll(oldIds);
+      return request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['teamA', 'teamB', 'updatedAt'])
+        && request.resource.data.updatedAt is int
+        && removedIds.size() == 1
+        && addedIds.size() == 1
+        && isAuthorizedGuestMigration(removedIds[0], addedIds[0])
+        && isMatchTeamMigrated(resource.data.teamA, request.resource.data.teamA, removedIds[0], addedIds[0])
+        && isMatchTeamMigrated(resource.data.teamB, request.resource.data.teamB, removedIds[0], addedIds[0]);
+    }
+
+    function isValidMeetRosterMigrationForGuest(guestId) {
+      let guestData = get(/databases/$(database)/documents/guests/$(guestId)).data;
+      let targetUid = guestData.get('linkedUserId', null);
+      let oldUids = resource.data.participantUids;
+      let newUids = request.resource.data.participantUids;
+      let addedUids = newUids.removeAll(oldUids);
+      let oldParts = resource.data.participants;
+      let newParts = request.resource.data.participants;
+      let removedParts = oldParts.removeAll(newParts);
+      let addedParts = newParts.removeAll(oldParts);
+      let callerAuthorized = targetUid is string
+        && targetUid.size() > 0
+        && (
+          guestData.get('createdBy', '') == request.auth.uid
+          || targetUid == request.auth.uid
+          || guestData.get('linkedBy', null) == request.auth.uid
+        );
+      let isReplacement = addedUids.size() == 1
+        && addedUids[0] == targetUid
+        && newUids.size() == oldUids.size()
+        && newParts.size() == oldParts.size()
+        && removedParts.size() == 1
+        && removedParts[0].id == guestId
+        && addedParts.size() == 1
+        && addedParts[0].id == targetUid
+        && addedParts[0].isGuestWalkIn == false;
+      let isDeduplication = addedUids.size() == 0
+        && targetUid in oldUids
+        && targetUid in newUids
+        && newUids.size() == oldUids.size() - 1
+        && newParts.size() == oldParts.size() - 1
+        && (
+          (
+            removedParts.size() == 1
+            && removedParts[0].id == guestId
+            && addedParts.size() == 0
+          )
+          || (
+            removedParts.size() == 2
+            && (
+              (removedParts[0].id == guestId && removedParts[1].id == targetUid)
+              || (removedParts[0].id == targetUid && removedParts[1].id == guestId)
+            )
+            && addedParts.size() == 1
+            && addedParts[0].id == targetUid
+            && addedParts[0].isGuestWalkIn == false
+          )
+        );
+      return callerAuthorized && (isReplacement || isDeduplication);
+    }
+
+    function isGuestMahjongOnlyMeetMigration() {
+      let oldSeats = resource.data.get('mahjongSeats', []);
+      let newSeats = request.resource.data.get('mahjongSeats', []);
+      let guestId = oldSeats.size() == 4 && newSeats.size() == 4
+        ? (
+            oldSeats[0].playerId != newSeats[0].playerId ? oldSeats[0].playerId
+            : (oldSeats[1].playerId != newSeats[1].playerId ? oldSeats[1].playerId
+            : (oldSeats[2].playerId != newSeats[2].playerId ? oldSeats[2].playerId
+            : (oldSeats[3].playerId != newSeats[3].playerId ? oldSeats[3].playerId : '')))
+          )
+        : '';
+      let targetUid = oldSeats.size() == 4 && newSeats.size() == 4
+        ? (
+            oldSeats[0].playerId != newSeats[0].playerId ? newSeats[0].playerId
+            : (oldSeats[1].playerId != newSeats[1].playerId ? newSeats[1].playerId
+            : (oldSeats[2].playerId != newSeats[2].playerId ? newSeats[2].playerId
+            : (oldSeats[3].playerId != newSeats[3].playerId ? newSeats[3].playerId : '')))
+          )
+        : '';
+      return resource.data.sport == 'mahjong'
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['mahjongSeats', 'mahjongTables', 'mahjongSummary', 'updatedAt'])
+        && request.resource.data.updatedAt is int
+        && isAuthorizedGuestMigration(guestId, targetUid);
+    }
+
+    function isGuestMeetMigration() {
+      let changedKeys = request.resource.data.diff(resource.data).affectedKeys();
+      let oldUids = resource.data.get('participantUids', []);
+      let newUids = request.resource.data.get('participantUids', []);
+      let removedUids = oldUids.removeAll(newUids);
+      let mahjongKeysOk = resource.data.sport == 'mahjong'
+        || !changedKeys.hasAny(['mahjongSeats', 'mahjongTables', 'mahjongSummary']);
+      return changedKeys.hasOnly([
+          'participants',
+          'participantUids',
+          'scheduleConfig',
+          'mahjongSeats',
+          'mahjongTables',
+          'mahjongSummary',
+          'updatedAt'
+        ])
+        && mahjongKeysOk
+        && request.resource.data.updatedAt is int
+        && (
+          (
+            removedUids.size() == 1
+            && exists(/databases/$(database)/documents/guests/$(removedUids[0]))
+            && isValidMeetRosterMigrationForGuest(removedUids[0])
+          )
+          || isGuestMahjongOnlyMeetMigration()
+        );
+    }
+
+    function isGuestMahjongPlayerRefMigrated(oldRef, newRef, guestId, targetUid) {
+      return newRef == oldRef
+        || (
+          oldRef is map
+          && newRef is map
+          && oldRef.playerId == guestId
+          && newRef.playerId == targetUid
+          && newRef.isGuestWalkIn == false
+          && newRef.displayName is string
+          && newRef.displayName.size() > 0
+          && newRef.displayName.size() <= 60
+          && newRef.keys().hasOnly(['playerId', 'displayName', 'isGuestWalkIn'])
+        );
+    }
+
+    function isGuestMahjongEventMigration() {
+      let oldOutId = resource.data.get('outgoingPlayer', {}).get('playerId', '');
+      let newOutId = request.resource.data.get('outgoingPlayer', {}).get('playerId', '');
+      let oldInId = resource.data.get('incomingPlayer', {}).get('playerId', '');
+      let newInId = request.resource.data.get('incomingPlayer', {}).get('playerId', '');
+      let guestId = oldOutId != newOutId ? oldOutId : oldInId;
+      let targetUid = oldOutId != newOutId ? newOutId : newInId;
+      return resource.data.type == 'adjustment'
+        && resource.data.get('adjustmentKind', '') == 'seat_replace'
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['outgoingPlayer', 'incomingPlayer', 'note'])
+        && (oldOutId != newOutId || oldInId != newInId)
+        && isAuthorizedGuestMigration(guestId, targetUid)
+        && isGuestMahjongPlayerRefMigrated(
+          resource.data.outgoingPlayer,
+          request.resource.data.outgoingPlayer,
+          guestId,
+          targetUid
+        )
+        && isGuestMahjongPlayerRefMigrated(
+          resource.data.incomingPlayer,
+          request.resource.data.incomingPlayer,
+          guestId,
+          targetUid
+        );
     }
 
     function isGuestRenameUpdate() {
@@ -307,14 +550,34 @@ service cloud.firestore {
         && request.resource.data.displayName is string
         && request.resource.data.displayName.size() > 0
         && request.resource.data.createdBy == request.auth.uid
-        && request.resource.data.linkedUserId == null;
+        && request.resource.data.linkedUserId == null
+        && request.resource.data.get('historyMigratedAt', null) == null;
       allow update: if isSuperAdmin()
-        || (isVerifiedOrGuest() && (isGuestLinkUpdate() || isGuestRenameUpdate()));
+        || (
+          isVerifiedOrGuest()
+          && (
+            isGuestLinkUpdate()
+            || isGuestMigrationCompleteUpdate()
+            || isGuestRenameUpdate()
+          )
+        );
       allow delete: if isSuperAdmin()
         || (
           isVerifiedOrGuest()
-          && resource.data.createdBy == request.auth.uid
-          && resource.data.get('linkedUserId', null) == null
+          && (
+            (
+              resource.data.createdBy == request.auth.uid
+              && resource.data.get('linkedUserId', null) == null
+            )
+            || (
+              resource.data.get('historyMigratedAt', null) != null
+              && (
+                resource.data.createdBy == request.auth.uid
+                || resource.data.get('linkedUserId', null) == request.auth.uid
+                || resource.data.get('linkedBy', null) == request.auth.uid
+              )
+            )
+          )
         );
     }
 
@@ -356,6 +619,7 @@ service cloud.firestore {
         || isSelfLeave()
         || isChatPreviewUpdate()
         || isMemberMahjongTableUpdate()
+        || isGuestMeetMigration()
       ));
 
       allow delete: if isSuperAdmin()
@@ -414,6 +678,7 @@ service cloud.firestore {
               isValidMahjongWinEdit()
               && canEditMahjongWinByMeetId(meetId)
             )
+            || isGuestMahjongEventMigration()
           )
         );
 
@@ -451,6 +716,7 @@ service cloud.firestore {
               || isMemberMatchScoreSubmit()
             )
           )
+          || isGuestMatchMigration()
         )
       );
 

@@ -15,6 +15,7 @@ import {
   canResetCompletedMatch,
   canSelfJoinOrLeaveMeet,
   canStartAndScoreMatch,
+  canTransferLinkedGuestHistory,
   canUnlinkGuest,
   isMeetCoHost,
   isMeetHost,
@@ -87,6 +88,14 @@ describe('guest directory permissions', () => {
     createdBy: 'andy-uid',
     linkedUserId: 'budi-uid',
     linkedBy: 'citra-uid',
+    historyMigratedAt: null,
+  };
+
+  const migratedGuest = {
+    createdBy: 'andy-uid',
+    linkedUserId: 'budi-uid',
+    linkedBy: 'citra-uid',
+    historyMigratedAt: 1700000000000,
   };
 
   it('allows only creator to link unlinked guest to any user or delete it', () => {
@@ -102,13 +111,32 @@ describe('guest directory permissions', () => {
     expect(canLinkGuestToSelf(linkedGuest, 'budi-uid', false)).toBe(false);
   });
 
-  it('allows creator, linked user, or linker to unlink a linked guest, and blocks deletion while linked', () => {
+  it('allows creator, linked user, or linker to unlink or transfer a legacy linked guest, and blocks deletion until migrated', () => {
     expect(canUnlinkGuest(linkedGuest, 'andy-uid')).toBe(true);
     expect(canUnlinkGuest(linkedGuest, 'budi-uid')).toBe(true);
     expect(canUnlinkGuest(linkedGuest, 'citra-uid')).toBe(true);
     expect(canUnlinkGuest(linkedGuest, 'stranger-uid')).toBe(false);
     expect(canUnlinkGuest(unlinkedGuest, 'andy-uid')).toBe(false);
+
+    expect(canTransferLinkedGuestHistory(linkedGuest, 'andy-uid')).toBe(true);
+    expect(canTransferLinkedGuestHistory(linkedGuest, 'budi-uid')).toBe(true);
+    expect(canTransferLinkedGuestHistory(linkedGuest, 'citra-uid')).toBe(true);
+    expect(canTransferLinkedGuestHistory(linkedGuest, 'stranger-uid')).toBe(false);
+    expect(canTransferLinkedGuestHistory(unlinkedGuest, 'andy-uid')).toBe(false);
+
     expect(canDeleteGuest(linkedGuest, 'andy-uid')).toBe(false);
+    expect(canDeleteGuest(linkedGuest, 'budi-uid')).toBe(false);
+  });
+
+  it('allows creator, linked user, or linker to delete a history-migrated guest and disallows unlinking it', () => {
+    expect(canDeleteGuest(migratedGuest, 'andy-uid')).toBe(true);
+    expect(canDeleteGuest(migratedGuest, 'budi-uid')).toBe(true);
+    expect(canDeleteGuest(migratedGuest, 'citra-uid')).toBe(true);
+    expect(canDeleteGuest(migratedGuest, 'stranger-uid')).toBe(false);
+
+    expect(canUnlinkGuest(migratedGuest, 'andy-uid')).toBe(false);
+    expect(canUnlinkGuest(migratedGuest, 'budi-uid')).toBe(false);
+    expect(canTransferLinkedGuestHistory(migratedGuest, 'andy-uid')).toBe(false);
   });
 });
 

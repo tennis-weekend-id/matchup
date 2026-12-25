@@ -4,7 +4,7 @@ type MeetPermissionSubject = Pick<Meet, 'hostId' | 'participantUids' | 'coHostId
 type MeetAdminSubject = Pick<Meet, 'hostId' | 'coHostIds'>;
 type GuestPermissionSubject = Pick<
   GuestPlayer,
-  'createdBy' | 'linkedUserId' | 'linkedBy'
+  'createdBy' | 'linkedUserId' | 'linkedBy' | 'historyMigratedAt'
 >;
 
 const SUPER_ADMIN_UIDS = new Set<string>(['6Y5diCvRaRWB4Kujtk656B1J7hE3']);
@@ -202,14 +202,17 @@ export function canLinkGuestToSelf(
 }
 
 /**
- * A linked guest can be unlinked by its creator, the linked user themselves,
- * the user who created the link, or a super admin.
+ * A linked guest that has not yet had its history permanently transferred can
+ * be unlinked by its creator, the linked user themselves, the user who created
+ * the link, or a super admin.
  */
 export function canUnlinkGuest(
   guest: GuestPermissionSubject | null | undefined,
   uid: string | null | undefined
 ): boolean {
-  if (!guest || !uid || !guest.linkedUserId) return false;
+  if (!guest || !uid || !guest.linkedUserId || guest.historyMigratedAt) {
+    return false;
+  }
   return (
     isSuperAdmin(uid) ||
     guest.createdBy === uid ||
@@ -219,16 +222,53 @@ export function canUnlinkGuest(
 }
 
 /**
- * Only the creator can delete an unlinked guest from the directory, unless the
- * caller is a super admin.
+ * A legacy linked guest whose history has not yet been transferred can have
+ * its history transferred by its creator, the linked user, the linker, or a
+ * super admin.
+ */
+export function canTransferLinkedGuestHistory(
+  guest: GuestPermissionSubject | null | undefined,
+  uid: string | null | undefined
+): boolean {
+  if (!guest || !uid || !guest.linkedUserId || guest.historyMigratedAt) {
+    return false;
+  }
+  return (
+    isSuperAdmin(uid) ||
+    guest.createdBy === uid ||
+    guest.linkedUserId === uid ||
+    guest.linkedBy === uid
+  );
+}
+
+/**
+ * Allows deleting a guest when:
+ * - Caller is a super admin, OR
+ * - Guest is unlinked and caller created it, OR
+ * - Guest's history has already been transferred (`historyMigratedAt != null`)
+ *   and caller is the creator, the linked user, or the user who linked it.
  */
 export function canDeleteGuest(
-  guest: Pick<GuestPlayer, 'createdBy' | 'linkedUserId'> | null | undefined,
+  guest:
+    | Pick<
+        GuestPlayer,
+        'createdBy' | 'linkedUserId' | 'linkedBy' | 'historyMigratedAt'
+      >
+    | null
+    | undefined,
   uid: string | null | undefined
 ): boolean {
   if (!guest || !uid) return false;
   if (isSuperAdmin(uid)) return true;
-  return Boolean(!guest.linkedUserId && guest.createdBy === uid);
+  if (!guest.linkedUserId && guest.createdBy === uid) return true;
+  if (guest.historyMigratedAt) {
+    return (
+      guest.createdBy === uid ||
+      guest.linkedUserId === uid ||
+      guest.linkedBy === uid
+    );
+  }
+  return false;
 }
 
 /**

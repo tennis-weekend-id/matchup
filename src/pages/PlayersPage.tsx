@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type SubmitEvent } from 'react';
 import {
+  ArrowRight,
   BarChart3,
   CheckCircle2,
   Link2,
@@ -25,6 +26,7 @@ import {
   buildPlayerDirectory,
   normalizePlayerName,
 } from '../lib/guestIdentity';
+import { formatGuestTransferFeedback } from '../lib/guestMigrationService';
 import {
   computeLeaderboard,
   getCurrentSeasonYear,
@@ -36,6 +38,7 @@ import {
   canLinkGuestToAnyUser,
   canLinkGuestToSelf,
   canRenameGuest,
+  canTransferLinkedGuestHistory,
   canUnlinkGuest,
 } from '../lib/permissions';
 import {
@@ -89,6 +92,7 @@ export function PlayersPage() {
     kind: 'unlink' | 'delete';
     guestId: string;
     name: string;
+    transferredTo?: string | null;
   } | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [localError, setError] = useState<string | null>(null);
@@ -404,9 +408,16 @@ export function PlayersPage() {
                 ? guestById.get(player.id) ?? null
                 : null;
               const isLinkedGuest = Boolean(player.linkedUserId);
+              const isTransferredGuest = Boolean(
+                player.linkedUserId && player.historyMigratedAt
+              );
               const canEditGuest = canRenameGuest(guestRecord, user?.uid);
               const canDelete = canDeleteGuest(guestRecord, user?.uid);
               const canUnlink = canUnlinkGuest(guestRecord, user?.uid);
+              const canTransferLegacy = canTransferLinkedGuestHistory(
+                guestRecord,
+                user?.uid
+              );
               const canLinkAny = canLinkGuestToAnyUser(guestRecord, user?.uid);
               const canLinkSelf = canLinkGuestToSelf(
                 guestRecord,
@@ -417,23 +428,40 @@ export function PlayersPage() {
 
               const guestMenuItems: ActionMenuItem[] = [];
               if (guestRecord) {
-                if (isLinkedGuest && canUnlink) {
-                  guestMenuItems.push({
-                    id: 'unlink',
-                    label: 'Unlink Account',
-                    icon: <Unlink className="h-3.5 w-3.5" />,
-                    disabled: busyActionId === player.id,
-                    onSelect: () =>
-                      setConfirmGuestAction({
-                        kind: 'unlink',
-                        guestId: player.id,
-                        name: player.displayName,
-                      }),
-                  });
+                if (isLinkedGuest && !isTransferredGuest) {
+                  if (canTransferLegacy) {
+                    guestMenuItems.push({
+                      id: 'transfer-history',
+                      label: 'Transfer History',
+                      icon: (
+                        <ArrowRight className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                      ),
+                      disabled: busyActionId === player.id,
+                      onSelect: () => {
+                        setError(null);
+                        setFeedback(null);
+                        setLinkingGuest(guestRecord);
+                      },
+                    });
+                  }
+                  if (canUnlink) {
+                    guestMenuItems.push({
+                      id: 'unlink',
+                      label: 'Unlink Account',
+                      icon: <Unlink className="h-3.5 w-3.5" />,
+                      disabled: busyActionId === player.id,
+                      onSelect: () =>
+                        setConfirmGuestAction({
+                          kind: 'unlink',
+                          guestId: player.id,
+                          name: player.displayName,
+                        }),
+                    });
+                  }
                 } else if (!isLinkedGuest && canLink) {
                   guestMenuItems.push({
                     id: 'link',
-                    label: 'Link to Account',
+                    label: 'Link & Transfer History',
                     icon: <Link2 className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />,
                     disabled: busyActionId === player.id,
                     onSelect: () => {
@@ -482,6 +510,9 @@ export function PlayersPage() {
                         kind: 'delete',
                         guestId: player.id,
                         name: player.displayName,
+                        transferredTo: isTransferredGuest
+                          ? player.linkedUserName || 'Account'
+                          : null,
                       }),
                   });
                 }
@@ -532,12 +563,18 @@ export function PlayersPage() {
 
                       {player.isGuestWalkIn ? (
                         <div className="mt-0.5 space-y-1">
-                          {isLinkedGuest && (
+                          {isTransferredGuest ? (
+                            <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                              <CheckCircle2 className="h-3 w-3 shrink-0" />
+                              History transferred →{' '}
+                              {player.linkedUserName || 'Account'}
+                            </div>
+                          ) : isLinkedGuest ? (
                             <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
                               <Link2 className="h-3 w-3 shrink-0" />
                               Linked → {player.linkedUserName || 'Account'}
                             </div>
-                          )}
+                          ) : null}
                           {player.preferredSports &&
                             player.preferredSports.length > 0 && (
                               <div className="flex flex-wrap gap-1">
@@ -644,6 +681,9 @@ export function PlayersPage() {
                         kind: 'delete',
                         guestId: player.id,
                         name: player.displayName,
+                        transferredTo: isTransferredGuest
+                          ? player.linkedUserName || 'Account'
+                          : null,
                       })
                     }
                   >
@@ -698,11 +738,19 @@ export function PlayersPage() {
           registeredUsers={users}
           currentUserId={user.uid}
           restrictToUserId={
-            canLinkGuestToAnyUser(linkingGuest, user.uid) ? undefined : user.uid
+            linkingGuest.linkedUserId
+              ? linkingGuest.linkedUserId
+              : canLinkGuestToAnyUser(linkingGuest, user.uid)
+              ? undefined
+              : user.uid
           }
-          onLinked={(targetName) => {
+          onLinked={(targetName, result) => {
             setFeedback(
-              `Linked guest "${linkingGuest.displayName}" to "${targetName}" — all statistics are now combined.`
+              formatGuestTransferFeedback(
+                linkingGuest.displayName,
+                targetName,
+                result
+              )
             );
             setLinkingGuest(null);
           }}
@@ -720,6 +768,8 @@ export function PlayersPage() {
         message={
           confirmGuestAction?.kind === 'unlink'
             ? `Unlink guest "${confirmGuestAction.name}" from its registered account? Match history will separate again.`
+            : confirmGuestAction?.transferredTo
+            ? `Remove guest "${confirmGuestAction.name}" from the player directory? All history has already been carried over to "${confirmGuestAction.transferredTo}" and will be kept.`
             : confirmGuestAction
             ? `Remove guest "${confirmGuestAction.name}" from the player directory? Existing match history is kept.`
             : ''

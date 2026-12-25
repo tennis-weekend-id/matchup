@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type SubmitEvent } from 'react';
 import {
+  ArrowRight,
   BarChart3,
   Check,
+  CheckCircle2,
   ChevronRight,
   Link2,
   LogOut,
@@ -10,15 +12,18 @@ import {
   Save,
   Smartphone,
   Sun,
+  Trash2,
   Unlink,
   User,
 } from 'lucide-react';
 import { AppFooter } from '../components/AppFooter';
 import { CollapsibleSection } from '../components/CollapsibleSection';
+import { ConfirmModal } from '../components/ConfirmModal';
 import {
   InstallBanner,
   resetInstallBannerDismissal,
 } from '../components/InstallBanner';
+import { LinkGuestModal } from '../components/LinkGuestModal';
 import { NotificationSettingsCard } from '../components/NotificationSettingsCard';
 import { PlayerStatsModal } from '../components/PlayerStatsModal';
 import { useAppData } from '../contexts/AppDataContext';
@@ -27,6 +32,7 @@ import { useChatReads } from '../contexts/ChatReadsContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { getAuthProviderLabel } from '../lib/authHelpers';
 import { normalizePlayerName } from '../lib/guestIdentity';
+import { formatGuestTransferFeedback } from '../lib/guestMigrationService';
 import {
   computeLeaderboard,
   computePlayerDetailStats,
@@ -35,8 +41,13 @@ import {
 } from '../lib/leaderboard';
 import { getMeetStartsAtMs } from '../lib/meetStatus';
 import {
-  linkGuestNameToUser,
-  linkGuestToUser,
+  canDeleteGuest,
+  canTransferLinkedGuestHistory,
+  canUnlinkGuest,
+} from '../lib/permissions';
+import {
+  createOrGetGuest,
+  deleteGuest,
   unlinkGuest,
 } from '../lib/playerService';
 import { SPORTS, SPORT_META } from '../lib/sports';
@@ -46,6 +57,7 @@ export function ProfilePage() {
   const { user, profile, updateUserProfile, signOut } = useAuth();
   const { meets } = useChatReads();
   const {
+    users,
     guests,
     guestLinks,
     guestNames,
@@ -149,6 +161,9 @@ export function ProfilePage() {
   const [showInstallGuide, setShowInstallGuide] = useState(false);
   const [selectedGuestId, setSelectedGuestId] = useState('');
   const [legacyGuestName, setLegacyGuestName] = useState('');
+  const [linkingGuest, setLinkingGuest] = useState<GuestPlayer | null>(null);
+  const [confirmDeleteGuest, setConfirmDeleteGuest] =
+    useState<GuestPlayer | null>(null);
   const [linkBusy, setLinkBusy] = useState(false);
   const [linkFeedback, setLinkFeedback] = useState<string | null>(null);
   const [linkError, setLinkError] = useState<string | null>(null);
@@ -171,28 +186,10 @@ export function ProfilePage() {
     return unlinkedGuests.find((g) => g.normalizedName === myNorm) ?? null;
   }, [profile, unlinkedGuests]);
 
-  async function handleLinkSelectedGuest(guest: GuestPlayer) {
-    if (!user || !profile) return;
-    setLinkBusy(true);
+  function openSelfTransferModal(guest: GuestPlayer) {
     setLinkError(null);
     setLinkFeedback(null);
-    try {
-      await linkGuestToUser(
-        guest.id,
-        { uid: profile.uid, displayName: profile.displayName },
-        user.uid
-      );
-      setSelectedGuestId('');
-      setLinkFeedback(
-        `Linked guest "${guest.displayName}" to your account — all past & future stats are now combined.`
-      );
-    } catch (err) {
-      setLinkError(
-        err instanceof Error ? err.message : 'Failed to link guest account.'
-      );
-    } finally {
-      setLinkBusy(false);
-    }
+    setLinkingGuest(guest);
   }
 
   async function handleLinkByName(e: SubmitEvent<HTMLFormElement>) {
@@ -202,18 +199,46 @@ export function ProfilePage() {
     setLinkError(null);
     setLinkFeedback(null);
     try {
-      const linked = await linkGuestNameToUser(
-        legacyGuestName,
-        { uid: profile.uid, displayName: profile.displayName },
-        user.uid
-      );
+      const { guest } = await createOrGetGuest(legacyGuestName, user.uid);
+      if (guest.linkedUserId && guest.linkedUserId !== profile.uid) {
+        setLinkError(
+          `Guest "${guest.displayName}" is already linked to ${
+            guest.linkedUserName || 'another account'
+          }.`
+        );
+        return;
+      }
+      if (guest.historyMigratedAt) {
+        setLinkFeedback(
+          `Guest "${guest.displayName}" has already been transferred to your account.`
+        );
+        return;
+      }
       setLegacyGuestName('');
-      setLinkFeedback(
-        `Linked guest "${linked.displayName}" to your account — all past & future stats are now combined.`
-      );
+      setLinkingGuest(guest);
     } catch (err) {
       setLinkError(
-        err instanceof Error ? err.message : 'Failed to link guest name.'
+        err instanceof Error ? err.message : 'Failed to find guest name.'
+      );
+    } finally {
+      setLinkBusy(false);
+    }
+  }
+
+  async function handleDeleteTransferredGuest() {
+    if (!confirmDeleteGuest) return;
+    setLinkBusy(true);
+    setLinkError(null);
+    setLinkFeedback(null);
+    try {
+      await deleteGuest(confirmDeleteGuest.id);
+      setLinkFeedback(
+        `Removed guest "${confirmDeleteGuest.displayName}" — your transferred history is kept.`
+      );
+      setConfirmDeleteGuest(null);
+    } catch (err) {
+      setLinkError(
+        err instanceof Error ? err.message : 'Failed to remove guest.'
       );
     } finally {
       setLinkBusy(false);
@@ -537,16 +562,21 @@ export function ProfilePage() {
           badge={
             suggestedGuest
               ? 'Match found'
+              : linkedToMe.some((g) => !g.historyMigratedAt)
+              ? 'Transfer ready'
               : linkedToMe.length > 0
-              ? `${linkedToMe.length} linked`
+              ? `${linkedToMe.length} transferred`
               : undefined
           }
-          defaultOpen={Boolean(suggestedGuest)}
+          defaultOpen={Boolean(
+            suggestedGuest || linkedToMe.some((g) => !g.historyMigratedAt)
+          )}
         >
           <div className="space-y-3">
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Played as a walk-in guest before registering? Link it to combine
-              your leaderboard stats.
+              Played as a walk-in guest before registering? Link it to carry
+              over all past matches, meets, and Mahjong records under your
+              name.
             </p>
 
             {suggestedGuest && (
@@ -558,10 +588,10 @@ export function ProfilePage() {
                 <button
                   type="button"
                   disabled={linkBusy}
-                  onClick={() => handleLinkSelectedGuest(suggestedGuest)}
+                  onClick={() => openSelfTransferModal(suggestedGuest)}
                   className="shrink-0 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
                 >
-                  Link Now
+                  Transfer Now
                 </button>
               </div>
             )}
@@ -572,30 +602,76 @@ export function ProfilePage() {
                   Linked Guest Profiles ({linkedToMe.length})
                 </div>
                 <ul className="space-y-1.5">
-                  {linkedToMe.map((g) => (
-                    <li
-                      key={g.id}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-indigo-100 bg-indigo-50/40 px-3 py-2 dark:border-indigo-900/70 dark:bg-indigo-950/30"
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate text-xs font-bold text-slate-900 dark:text-slate-100">
-                          {g.displayName}
-                        </div>
-                        <div className="truncate font-mono text-[10px] text-slate-400 dark:text-slate-500">
-                          {g.id}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={linkBusy}
-                        onClick={() => handleUnlinkMyGuest(g)}
-                        className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                  {linkedToMe.map((g) => {
+                    const isTransferred = Boolean(g.historyMigratedAt);
+                    const showTransfer = canTransferLinkedGuestHistory(
+                      g,
+                      user?.uid
+                    );
+                    const showUnlink = canUnlinkGuest(g, user?.uid);
+                    const showDelete = canDeleteGuest(g, user?.uid);
+                    return (
+                      <li
+                        key={g.id}
+                        className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 ${
+                          isTransferred
+                            ? 'border-emerald-100 bg-emerald-50/40 dark:border-emerald-900/70 dark:bg-emerald-950/20'
+                            : 'border-indigo-100 bg-indigo-50/40 dark:border-indigo-900/70 dark:bg-indigo-950/30'
+                        }`}
                       >
-                        <Unlink className="h-3 w-3" />
-                        Unlink
-                      </button>
-                    </li>
-                  ))}
+                        <div className="min-w-0">
+                          <div className="truncate text-xs font-bold text-slate-900 dark:text-slate-100">
+                            {g.displayName}
+                          </div>
+                          {isTransferred ? (
+                            <div className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                              <CheckCircle2 className="h-3 w-3 shrink-0" />
+                              History transferred — safe to remove
+                            </div>
+                          ) : (
+                            <div className="text-[10px] font-medium text-indigo-700 dark:text-indigo-300">
+                              Soft-linked — transfer history to delete guest
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {showTransfer && (
+                            <button
+                              type="button"
+                              disabled={linkBusy}
+                              onClick={() => openSelfTransferModal(g)}
+                              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-indigo-600 px-2.5 text-[11px] font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+                            >
+                              <ArrowRight className="h-3 w-3" />
+                              Transfer
+                            </button>
+                          )}
+                          {showUnlink && (
+                            <button
+                              type="button"
+                              disabled={linkBusy}
+                              onClick={() => handleUnlinkMyGuest(g)}
+                              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                            >
+                              <Unlink className="h-3 w-3" />
+                              Unlink
+                            </button>
+                          )}
+                          {isTransferred && showDelete && (
+                            <button
+                              type="button"
+                              disabled={linkBusy}
+                              onClick={() => setConfirmDeleteGuest(g)}
+                              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 text-[11px] font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-50 dark:border-rose-800/70 dark:bg-slate-800 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              Remove
+                            </button>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
             )}
@@ -622,7 +698,10 @@ export function ProfilePage() {
                     const g = unlinkedGuests.find(
                       (item) => item.id === selectedGuestId
                     );
-                    if (g) handleLinkSelectedGuest(g);
+                    if (g) {
+                      setSelectedGuestId('');
+                      openSelfTransferModal(g);
+                    }
                   }}
                   className="inline-flex h-10 shrink-0 items-center gap-1 rounded-xl bg-indigo-600 px-3 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
                 >
@@ -645,7 +724,7 @@ export function ProfilePage() {
                 disabled={linkBusy || !legacyGuestName.trim()}
                 className="inline-flex h-10 shrink-0 items-center gap-1 rounded-xl bg-slate-900 px-3 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-emerald-600 dark:hover:bg-emerald-500"
               >
-                Link Name
+                Find & Link
               </button>
             </form>
 
@@ -662,6 +741,41 @@ export function ProfilePage() {
           </div>
         </CollapsibleSection>
       )}
+
+      {linkingGuest && user && profile && (
+        <LinkGuestModal
+          guest={linkingGuest}
+          registeredUsers={users}
+          currentUserId={user.uid}
+          restrictToUserId={profile.uid}
+          onLinked={(targetName, result) => {
+            setLinkFeedback(
+              formatGuestTransferFeedback(
+                linkingGuest.displayName,
+                targetName,
+                result
+              )
+            );
+            setLinkingGuest(null);
+          }}
+          onClose={() => setLinkingGuest(null)}
+        />
+      )}
+
+      <ConfirmModal
+        open={Boolean(confirmDeleteGuest)}
+        title="Remove Guest?"
+        message={
+          confirmDeleteGuest
+            ? `Remove guest "${confirmDeleteGuest.displayName}" from the player directory? All history has already been carried over to your account and will be kept.`
+            : ''
+        }
+        confirmLabel="Remove Guest"
+        tone="danger"
+        busy={linkBusy}
+        onCancel={() => setConfirmDeleteGuest(null)}
+        onConfirm={handleDeleteTransferredGuest}
+      />
 
       {/* Install Guide Toggle */}
       <button

@@ -36,6 +36,8 @@ function mapGuestDoc(id: string, data: Partial<GuestPlayer>): GuestPlayer {
     linkedUserName: data.linkedUserName ?? null,
     linkedAt: data.linkedAt ?? null,
     linkedBy: data.linkedBy ?? null,
+    historyMigratedAt: data.historyMigratedAt ?? null,
+    historyMigratedBy: data.historyMigratedBy ?? null,
     createdAt: data.createdAt ?? 0,
     updatedAt: data.updatedAt ?? 0,
   };
@@ -141,6 +143,8 @@ export async function createOrGetGuest(
     linkedUserName: null,
     linkedAt: null,
     linkedBy: null,
+    historyMigratedAt: null,
+    historyMigratedBy: null,
     createdAt: now,
     updatedAt: now,
   };
@@ -206,6 +210,22 @@ export async function unlinkGuest(guestId: string): Promise<void> {
     linkedAt: null,
     linkedBy: null,
     updatedAt: Date.now(),
+  });
+}
+
+export async function markGuestHistoryMigrated(
+  guestId: string,
+  migratedBy: string,
+  migratedAt = Date.now()
+): Promise<void> {
+  if (!db) throw new Error('Firestore is not configured.');
+  if (!guestId) throw new Error('Guest ID is required.');
+  if (!migratedBy) throw new Error('Migrated by UID is required.');
+
+  await updateDoc(doc(db, 'guests', guestId), {
+    historyMigratedAt: migratedAt,
+    historyMigratedBy: migratedBy,
+    updatedAt: migratedAt,
   });
 }
 
