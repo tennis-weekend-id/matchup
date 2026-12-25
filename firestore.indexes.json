@@ -1,22 +1,35 @@
 {
-  "indexes": [
+  "indexes": [],
+  "fieldOverrides": [
     {
-      "collectionGroup": "matches",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "meetId", "order": "ASCENDING" },
-        { "fieldPath": "round", "order": "ASCENDING" },
-        { "fieldPath": "court", "order": "ASCENDING" }
-      ]
+      "collectionGroup": "messages",
+      "fieldPath": "imageDataUrl",
+      "indexes": []
     },
     {
-      "collectionGroup": "matches",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "status", "order": "ASCENDING" },
-        { "fieldPath": "sport", "order": "ASCENDING" }
-      ]
+      "collectionGroup": "analytics",
+      "fieldPath": "courtPoints",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "analytics",
+      "fieldPath": "heatmaps",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "analytics",
+      "fieldPath": "heatmapImageDataUrl",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "analytics",
+      "fieldPath": "rallies",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "analytics",
+      "fieldPath": "movementBuckets",
+      "indexes": []
     }
-  ],
-  "fieldOverrides": []
+  ]
 }
