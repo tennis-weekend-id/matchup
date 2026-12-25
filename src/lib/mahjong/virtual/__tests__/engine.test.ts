@@ -354,4 +354,35 @@ describe('virtual mahjong engine', () => {
     expect(view.discardPool).toHaveLength(2);
     expect(view.discardPool![1].seat).toBe(1);
   });
+
+  it('propagates isPrivate flag from server state to client view (defaults to false)', () => {
+    const publicState = createInitialVirtualRoomState({
+      roomId: 'room-pub',
+      roomCode: 'PUB123',
+      title: 'Public Table',
+      meetId: null,
+      tableId: 'table-1',
+      hostId: P0.uid,
+      hostName: P0.displayName,
+      config: getDefaultMahjongConfig('singapore'),
+      now: 1000,
+    });
+    expect(publicState.isPrivate).toBe(false);
+    expect(projectRoomStateForClient(publicState, P0.uid).isPrivate).toBe(false);
+
+    const privateState = createInitialVirtualRoomState({
+      roomId: 'room-priv',
+      roomCode: 'PRV123',
+      title: 'Private Table',
+      isPrivate: true,
+      meetId: null,
+      tableId: 'table-1',
+      hostId: P0.uid,
+      hostName: P0.displayName,
+      config: getDefaultMahjongConfig('singapore'),
+      now: 1000,
+    });
+    expect(privateState.isPrivate).toBe(true);
+    expect(projectRoomStateForClient(privateState, P0.uid).isPrivate).toBe(true);
+  });
 });

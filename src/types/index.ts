@@ -1038,6 +1038,7 @@ export interface VirtualClientViewState {
   roomId: string;
   roomCode: string;
   title: string;
+  isPrivate?: boolean;
   meetId: string | null;
   tableId: string;
   hostId: string;
@@ -1095,6 +1096,7 @@ export interface VirtualRoomDirectoryDoc {
   id: string;
   roomCode: string;
   title: string;
+  isPrivate?: boolean;
   meetId: string | null;
   tableId: string;
   hostId: string;

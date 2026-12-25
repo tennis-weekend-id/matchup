@@ -31,23 +31,23 @@ describe('virtual mahjong handEvaluator', () => {
     ];
     const concealed = makeTiles(['s5', 's6', 's7', 'm5', 'm5', 'm5', 'p9', 'p9'], 20);
 
-    const sgMin1 = getDefaultMahjongConfig('singapore'); // minScore = 1
-    const resMin1 = evaluateVirtualWinningHand({
+    const sgDefault = getDefaultMahjongConfig('singapore'); // minScore = 2
+    const resMin = evaluateVirtualWinningHand({
       concealedTiles: concealed,
       exposedMelds: openMelds,
       bonuses: [],
       context: {
-        config: sgMin1,
+        config: sgDefault,
         winnerSeatWind: 'south',
         tableWind: 'east',
         winMethod: 'discard',
       },
     });
-    expect(resMin1.isStructurallyComplete).toBe(true);
-    expect(resMin1.canWin).toBe(false);
-    expect(resMin1.blockedReason).toMatch(/Minimum 1 Tai/i);
+    expect(resMin.isStructurallyComplete).toBe(true);
+    expect(resMin.canWin).toBe(false);
+    expect(resMin.blockedReason).toMatch(/Minimum 2 Tai/i);
 
-    const sgChicken = { ...sgMin1, minScore: 0 };
+    const sgChicken = { ...sgDefault, minScore: 0 };
     const resChicken = evaluateVirtualWinningHand({
       concealedTiles: concealed,
       exposedMelds: openMelds,

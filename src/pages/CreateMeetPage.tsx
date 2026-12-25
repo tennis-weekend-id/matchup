@@ -10,6 +10,9 @@ import { useAppData } from '../contexts/AppDataContext';
 import { useAuth } from '../contexts/AuthContext';
 import {
   getDefaultMahjongConfig,
+  getHotWeekStatus,
+  getScheduledMahjongConfig,
+  getUncappedMaxCap,
   getVariantFromPresetId,
   resolveMeetMahjongConfig,
 } from '../lib/mahjong';
@@ -78,15 +81,25 @@ export function CreateMeetPage() {
   const [padelTargetPoints, setPadelTargetPoints] = useState(
     cloneFrom?.padelTargetPoints ?? 24
   );
-  const [mahjongConfig, setMahjongConfig] = useState<MahjongConfig>(() =>
-    resolveMeetMahjongConfig(
-      cloneFrom?.scoringPresetId ?? 'mj_singapore',
-      cloneFrom?.mahjongConfig
-    )
-  );
   const [date, setDate] = useState(() =>
     cloneFrom ? computeNextWeekOrTodayIsoDate(cloneFrom.date) : formatIsoDateInGmt7()
   );
+  const [mahjongConfig, setMahjongConfig] = useState<MahjongConfig>(() => {
+    const initialDate = cloneFrom
+      ? computeNextWeekOrTodayIsoDate(cloneFrom.date)
+      : formatIsoDateInGmt7();
+    if (cloneFrom?.mahjongConfig) {
+      return resolveMeetMahjongConfig(
+        cloneFrom.scoringPresetId ?? 'mj_singapore',
+        cloneFrom.mahjongConfig
+      );
+    }
+    return getScheduledMahjongConfig(
+      getVariantFromPresetId(cloneFrom?.scoringPresetId ?? 'mj_singapore'),
+      initialDate
+    ).config;
+  });
+  const capManuallyEditedRef = useRef(Boolean(cloneFrom?.mahjongConfig));
   const [startHour, setStartHour] = useState<number>(
     cloneFrom?.startHour ?? 19
   );
@@ -129,6 +142,24 @@ export function CreateMeetPage() {
 
   const presets = getPresetsForSport(sport);
   const padelMeta = SPORT_META.padel;
+  const hotWeek = useMemo(() => getHotWeekStatus(date), [date]);
+
+  useEffect(() => {
+    if (sport !== 'mahjong' || capManuallyEditedRef.current) return;
+    const expectedCap = hotWeek.isHotWeek
+      ? getUncappedMaxCap(mahjongConfig.variant)
+      : getDefaultMahjongConfig(mahjongConfig.variant).maxCap;
+    if (mahjongConfig.maxCap !== expectedCap) {
+      setMahjongConfig((prev) => ({ ...prev, maxCap: expectedCap }));
+    }
+  }, [sport, hotWeek.isHotWeek, mahjongConfig.variant, mahjongConfig.maxCap]);
+
+  function handleMahjongConfigChange(next: MahjongConfig) {
+    if (next.maxCap !== mahjongConfig.maxCap) {
+      capManuallyEditedRef.current = true;
+    }
+    setMahjongConfig(next);
+  }
 
   const hostExcludeSet = useMemo(
     () => (user?.uid ? new Set([user.uid]) : new Set<string>()),
@@ -142,7 +173,11 @@ export function CreateMeetPage() {
     setScoringPresetId(nextPreset);
     if (nextSport === 'mahjong') {
       setMaxPlayers(Math.min(32, Math.max(4, courtBookings.length * 4)));
-      setMahjongConfig(getDefaultMahjongConfig(getVariantFromPresetId(nextPreset)));
+      capManuallyEditedRef.current = false;
+      setMahjongConfig(
+        getScheduledMahjongConfig(getVariantFromPresetId(nextPreset), date)
+          .config
+      );
     } else if (sport === 'mahjong' && maxPlayers === 4) {
       setMaxPlayers(8);
     }
@@ -156,7 +191,8 @@ export function CreateMeetPage() {
     if (sport === 'mahjong') {
       const nextVariant = getVariantFromPresetId(nextPreset);
       if (mahjongConfig.variant !== nextVariant) {
-        const defaults = getDefaultMahjongConfig(nextVariant);
+        capManuallyEditedRef.current = false;
+        const defaults = getScheduledMahjongConfig(nextVariant, date).config;
         setMahjongConfig({
           ...defaults,
           startingScore: mahjongConfig.startingScore,
@@ -482,8 +518,9 @@ export function CreateMeetPage() {
           {sport === 'mahjong' && (
             <MahjongConfigFields
               config={mahjongConfig}
-              onChange={setMahjongConfig}
+              onChange={handleMahjongConfigChange}
               disabled={submitting}
+              hotWeek={hotWeek}
             />
           )}
         </section>

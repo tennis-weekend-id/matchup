@@ -17,6 +17,7 @@
   ],
   "exclude": [
     "../../src/lib/mahjong/**/__tests__/**",
+    "../../src/lib/mahjong/tileVisionService.ts",
     "../../src/lib/mahjong/virtual/sounds.ts"
   ]
 }

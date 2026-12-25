@@ -21,7 +21,11 @@ import {
   resolveMahjongTables,
   resolveMeetMahjongConfig,
 } from './mahjong';
-import type { CreateVirtualRoomWorkerPayload } from './mahjong/virtual';
+import {
+  ROOM_PASSWORD_MAX_LENGTH,
+  ROOM_PASSWORD_MIN_LENGTH,
+  type CreateVirtualRoomWorkerPayload,
+} from './mahjong/virtual';
 import {
   buildGmt7StartsAtMs,
   formatIsoDateInGmt7,
@@ -111,6 +115,8 @@ export interface CreateVirtualRoomInput {
   spectatorOpenHands: boolean;
   turnTimeLimitSec: number;
   host: { uid: string; displayName: string };
+  isPrivate?: boolean;
+  password?: string;
   /** Optional existing Mahjong Meet to link this virtual table to */
   existingMeetId?: string | null;
   tableId?: string;
@@ -135,6 +141,21 @@ export async function createVirtualMahjongRoom(
   const currentUser = auth?.currentUser;
   if (!currentUser) {
     throw new Error('Sign in before creating a Virtual Mahjong room.');
+  }
+
+  const isPrivate = Boolean(input.isPrivate);
+  const trimmedPassword = (input.password ?? '').trim();
+  if (isPrivate) {
+    if (trimmedPassword.length < ROOM_PASSWORD_MIN_LENGTH) {
+      throw new Error(
+        `Private room password must be at least ${ROOM_PASSWORD_MIN_LENGTH} characters.`
+      );
+    }
+    if (trimmedPassword.length > ROOM_PASSWORD_MAX_LENGTH) {
+      throw new Error(
+        `Private room password must be at most ${ROOM_PASSWORD_MAX_LENGTH} characters.`
+      );
+    }
   }
 
   const now = Date.now();
@@ -197,6 +218,8 @@ export async function createVirtualMahjongRoom(
     roomId,
     roomCode,
     title,
+    isPrivate,
+    ...(isPrivate ? { password: trimmedPassword } : {}),
     meetId,
     tableId,
     hostName: input.host.displayName,
@@ -224,11 +247,12 @@ export async function createVirtualMahjongRoom(
     );
   }
 
-  // 3. Create Firestore directory doc
+  // 3. Create Firestore directory doc (never store room password in Firestore)
   const directoryDoc: VirtualRoomDirectoryDoc = {
     id: roomId,
     roomCode,
     title,
+    isPrivate,
     meetId,
     tableId,
     hostId: input.host.uid,
@@ -519,6 +543,55 @@ export async function syncVirtualLedgerToMeet(
   }
   batch.update(meetRef, meetUpdates);
   await batch.commit();
+}
+
+/**
+ * Verifies a password for a private Virtual Mahjong room via POST /rooms/:roomId/unlock.
+ * On success, the Durable Object records the user's verified Firebase UID so subsequent
+ * WebSocket connections and page refreshes bypass the password prompt automatically.
+ */
+export async function unlockVirtualMahjongRoom(
+  roomId: string,
+  password: string
+): Promise<void> {
+  const workerBase = getMahjongWorkerBaseUrl();
+  if (!workerBase) {
+    throw new Error('Virtual Mahjong server is not configured.');
+  }
+  const currentUser = auth?.currentUser;
+  if (!currentUser) {
+    throw new Error('Sign in before unlocking a Virtual Mahjong room.');
+  }
+
+  const trimmed = password.trim();
+  if (!trimmed) {
+    throw new Error('Enter the room password.');
+  }
+
+  const idToken = await currentUser.getIdToken();
+  const res = await fetch(
+    `${workerBase}/rooms/${encodeURIComponent(roomId)}/unlock`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ password: trimmed }),
+    }
+  );
+
+  if (!res.ok) {
+    const errBody = (await res.json().catch(() => null)) as {
+      error?: string;
+    } | null;
+    throw new Error(
+      errBody?.error ||
+        (res.status === 403
+          ? 'Incorrect room password.'
+          : `Unable to unlock room (${res.status}).`)
+    );
+  }
 }
 
 /**

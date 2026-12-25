@@ -1557,7 +1557,7 @@ export function getDefaultMahjongConfig(
   return {
     variant: 'singapore',
     startingScore: 0,
-    minScore: 1, // Standard SG 1-Tai minimum (host can switch to 0 for Chicken Hand)
+    minScore: 2, // Standard SG 2-Tai minimum (host can switch to 0 for Chicken Hand)
     maxCap: 5, // Standard SG 5-Tai cap (满)
     pointMultiplier: 1,
     drawRule: 'stay',

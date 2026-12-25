@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
   Bot,
+  Eye,
+  EyeOff,
   Loader2,
+  Lock,
   RefreshCw,
   RotateCcw,
   Trophy,
@@ -33,11 +36,13 @@ import {
 } from '../lib/mahjong/virtual/sounds';
 import {
   cancelVirtualMahjongRoom,
+  getVirtualRoomDirectoryDoc,
   syncVirtualLedgerToMeet,
   syncVirtualRoomDirectory,
+  unlockVirtualMahjongRoom,
 } from '../lib/mahjongVirtualService';
 import { notifyPushEvent } from '../lib/pushService';
-import type { MahjongVariant } from '../types';
+import type { MahjongVariant, VirtualRoomDirectoryDoc } from '../types';
 
 async function copyText(text: string): Promise<void> {
   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
@@ -74,6 +79,12 @@ export function VirtualMahjongRoomPage({
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [confirmCancelLobby, setConfirmCancelLobby] = useState(false);
   const [cancellingLobby, setCancellingLobby] = useState(false);
+  const [passwordInput, setPasswordInput] = useState('');
+  const [showGatePassword, setShowGatePassword] = useState(false);
+  const [unlocking, setUnlocking] = useState(false);
+  const [unlockError, setUnlockError] = useState<string | null>(null);
+  const [lockedRoomMeta, setLockedRoomMeta] =
+    useState<VirtualRoomDirectoryDoc | null>(null);
 
   const practiceVariant = parseVariantParam(searchParams.get('variant'));
   const practiceAutoDeal = searchParams.get('autodeal') !== '0';
@@ -110,6 +121,44 @@ export function VirtualMahjongRoomPage({
   const sendAction = practiceMode
     ? localRoom.sendAction
     : onlineRoom.sendAction;
+
+  useEffect(() => {
+    if (practiceMode || connectionStatus !== 'password_required' || !roomId) {
+      return;
+    }
+    let cancelled = false;
+    void getVirtualRoomDirectoryDoc(roomId)
+      .then((doc) => {
+        if (!cancelled) setLockedRoomMeta(doc);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [practiceMode, connectionStatus, roomId]);
+
+  async function handleUnlockPrivateRoom(e: FormEvent) {
+    e.preventDefault();
+    if (!roomId || unlocking) return;
+    const trimmed = passwordInput.trim();
+    if (!trimmed) {
+      setUnlockError('Enter the room password.');
+      return;
+    }
+    setUnlocking(true);
+    setUnlockError(null);
+    try {
+      await unlockVirtualMahjongRoom(roomId, trimmed);
+      setPasswordInput('');
+      onlineRoom.reconnect();
+    } catch (err) {
+      setUnlockError(
+        err instanceof Error ? err.message : 'Incorrect room password.'
+      );
+    } finally {
+      setUnlocking(false);
+    }
+  }
 
   const isBotTable = Boolean(state && (practiceMode || hasBotSeats(state)));
 
@@ -273,10 +322,13 @@ export function VirtualMahjongRoomPage({
   async function handleCopyInvite(mode: 'link' | 'code') {
     if (!state || practiceMode) return;
     const shareUrl = `${window.location.origin}${window.location.pathname}#/mahjong/rooms/${state.roomId}`;
+    const privateNote = state.isPrivate
+      ? '\n(Private room — ask the host for the password)'
+      : '';
     const text =
       mode === 'code'
         ? state.roomCode
-        : `Join my MatchUp Virtual Mahjong room "${state.title}"!\nCode: ${state.roomCode}\n${shareUrl}`;
+        : `Join my MatchUp Virtual Mahjong room "${state.title}"!\nCode: ${state.roomCode}${privateNote}\n${shareUrl}`;
     try {
       await copyText(text);
       toast.success(
@@ -384,6 +436,110 @@ export function VirtualMahjongRoomPage({
   }
 
   if (!state) {
+    if (!practiceMode && connectionStatus === 'password_required') {
+      return (
+        <div className="flex min-h-screen flex-col items-center justify-center bg-[radial-gradient(ellipse_at_center,_#166534_0%,_#064e3b_55%,_#022c22_100%)] px-4 py-6 text-white">
+          <div className="w-full max-w-sm rounded-3xl border border-amber-400/30 bg-slate-950/85 p-5 shadow-2xl backdrop-blur-md">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-400/15 text-amber-300 ring-1 ring-amber-400/35">
+                <Lock className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <span className="inline-block rounded-md bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-200">
+                  Private Table
+                </span>
+                <h1 className="mt-0.5 truncate text-base font-black text-white">
+                  {lockedRoomMeta?.title || 'Password Protected Room'}
+                </h1>
+              </div>
+            </div>
+
+            {lockedRoomMeta && (
+              <p className="mt-2 text-xs text-emerald-200/80">
+                Code:{' '}
+                <strong className="tracking-wider text-amber-200">
+                  {lockedRoomMeta.roomCode}
+                </strong>{' '}
+                · Host: {lockedRoomMeta.hostName}
+              </p>
+            )}
+
+            <p className="mt-2.5 text-xs text-slate-300">
+              Enter the room password to join a seat or spectate this table.
+            </p>
+
+            <form
+              onSubmit={(e) => void handleUnlockPrivateRoom(e)}
+              className="mt-4 space-y-3"
+            >
+              <div className="relative">
+                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type={showGatePassword ? 'text' : 'password'}
+                  autoFocus
+                  autoComplete="current-password"
+                  disabled={unlocking}
+                  value={passwordInput}
+                  onChange={(e) => {
+                    setPasswordInput(e.target.value);
+                    if (unlockError) setUnlockError(null);
+                  }}
+                  placeholder="Enter room password..."
+                  className="h-11 w-full rounded-xl border border-white/15 bg-white/10 pl-10 pr-10 text-sm font-semibold text-white placeholder:text-slate-400 focus:border-amber-400 focus:bg-white/15 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowGatePassword((p) => !p)}
+                  aria-label={
+                    showGatePassword ? 'Hide password' : 'Show password'
+                  }
+                  className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-slate-300 hover:bg-white/10"
+                >
+                  {showGatePassword ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+
+              {unlockError && (
+                <div className="rounded-xl border border-rose-400/40 bg-rose-950/70 px-3 py-2 text-xs font-semibold text-rose-200">
+                  {unlockError}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={unlocking || !passwordInput.trim()}
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-amber-400 px-4 text-xs font-black text-slate-950 shadow-sm transition hover:bg-amber-300 disabled:opacity-50"
+              >
+                {unlocking ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Verifying...</span>
+                  </>
+                ) : (
+                  <>
+                    <Lock className="h-3.5 w-3.5" />
+                    <span>Unlock &amp; Enter Room</span>
+                  </>
+                )}
+              </button>
+            </form>
+
+            <Link
+              to="/mahjong/virtual"
+              className="mt-3 flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/5 text-xs font-bold text-slate-200 transition hover:bg-white/10"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Back to Virtual Lobby</span>
+            </Link>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-emerald-950 px-5 text-center text-white">
         {connectionStatus === 'disconnected' ? (

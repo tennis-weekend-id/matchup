@@ -154,7 +154,7 @@ describe('Singapore Mahjong scoring', () => {
     // Standalone All Chow add-on (+1 Tai, no +0 chicken pill)
     const allChowOnly = evaluateMahjongHand(
       { ...empty, allChow: true },
-      sgCfg,
+      { ...sgCfg, minScore: 1 },
       { winMethod: 'discard', winnerSeatWind: 'south', tableWind: 'east' }
     );
     expect(allChowOnly.valid).toBe(true);

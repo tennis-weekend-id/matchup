@@ -4,11 +4,12 @@ import {
   getMahjongWorkerBaseUrl,
   toWebSocketUrl,
 } from '../lib/mahjongVirtualService';
-import type {
-  VirtualChatMessage,
-  VirtualClientAction,
-  VirtualEmoteEvent,
-  VirtualServerMessage,
+import {
+  WS_CLOSE_PASSWORD_REQUIRED,
+  type VirtualChatMessage,
+  type VirtualClientAction,
+  type VirtualEmoteEvent,
+  type VirtualServerMessage,
 } from '../lib/mahjong/virtual';
 import type { VirtualClientViewState } from '../types';
 
@@ -16,6 +17,7 @@ export type VirtualConnectionStatus =
   | 'connecting'
   | 'connected'
   | 'reconnecting'
+  | 'password_required'
   | 'disconnected'
   | 'unconfigured';
 
@@ -36,6 +38,7 @@ export function useVirtualMahjongRoom(params: {
   const retryTimerRef = useRef<number | null>(null);
   const pingTimerRef = useRef<number | null>(null);
   const disposedRef = useRef(false);
+  const passwordRequiredRef = useRef(false);
 
   const clearTimers = useCallback(() => {
     if (retryTimerRef.current !== null) {
@@ -131,6 +134,12 @@ export function useVirtualMahjongRoom(params: {
       ws.onclose = (ev) => {
         clearTimers();
         if (disposedRef.current) return;
+        if (ev.code === WS_CLOSE_PASSWORD_REQUIRED) {
+          passwordRequiredRef.current = true;
+          setConnectionStatus('password_required');
+          setServerError(null);
+          return;
+        }
         if (ev.code === 4404 || ev.code === 1008) {
           setConnectionStatus('disconnected');
           setServerError('Room not found or closed.');
@@ -160,12 +169,14 @@ export function useVirtualMahjongRoom(params: {
 
   useEffect(() => {
     disposedRef.current = false;
+    passwordRequiredRef.current = false;
     setConnectionStatus('connecting');
     void connect();
 
     const handleOnline = () => {
       if (
         !disposedRef.current &&
+        !passwordRequiredRef.current &&
         (!wsRef.current || wsRef.current.readyState === WebSocket.CLOSED)
       ) {
         retryCountRef.current = 0;
@@ -206,6 +217,20 @@ export function useVirtualMahjongRoom(params: {
     return true;
   }, []);
 
+  const reconnect = useCallback(() => {
+    passwordRequiredRef.current = false;
+    retryCountRef.current = 0;
+    clearTimers();
+    if (wsRef.current) {
+      wsRef.current.onclose = null;
+      wsRef.current.close();
+      wsRef.current = null;
+    }
+    setServerError(null);
+    setConnectionStatus('connecting');
+    void connect();
+  }, [clearTimers, connect]);
+
   const clearError = useCallback(() => setServerError(null), []);
 
   return {
@@ -216,5 +241,6 @@ export function useVirtualMahjongRoom(params: {
     recentEmotes,
     chatMessages,
     sendAction,
+    reconnect,
   };
 }

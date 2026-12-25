@@ -1,4 +1,5 @@
 export * from './catalog';
+export * from './hotWeek';
 export * from './scoring';
 export * from './rotation';
 export * from './tileDetector';

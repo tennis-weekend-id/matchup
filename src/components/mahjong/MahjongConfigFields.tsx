@@ -1,6 +1,10 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
-import { getScoreUnitLabel } from '../../lib/mahjong';
+import { ChevronDown, ChevronUp, Flame } from 'lucide-react';
+import {
+  getScoreUnitLabel,
+  getUncappedMaxCap,
+  type HotWeekStatus,
+} from '../../lib/mahjong';
 import { SPORT_META } from '../../lib/sports';
 import type {
   MahjongConfig,
@@ -19,10 +23,12 @@ export function MahjongConfigFields({
   config,
   onChange,
   disabled = false,
+  hotWeek,
 }: {
   config: MahjongConfig;
   onChange: (next: MahjongConfig) => void;
   disabled?: boolean;
+  hotWeek?: HotWeekStatus;
 }) {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const meta = SPORT_META.mahjong;
@@ -75,7 +81,7 @@ export function MahjongConfigFields({
                     ? 8
                     : isHk
                     ? 3
-                    : 1
+                    : 2
                   : config.minScore,
               })
             }
@@ -249,6 +255,26 @@ export function MahjongConfigFields({
                 );
               })}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Hot Week Callout */}
+      {hotWeek?.isHotWeek && !isMcr && (
+        <div className="flex items-start gap-2 rounded-xl border border-amber-300/80 bg-gradient-to-r from-amber-50 via-orange-50 to-rose-50 px-3 py-2 text-xs dark:border-amber-700/70 dark:from-amber-950/50 dark:via-orange-950/40 dark:to-rose-950/40">
+          <Flame className="mt-0.5 h-4 w-4 shrink-0 text-orange-500 dark:text-amber-400" />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5 font-extrabold text-amber-950 dark:text-amber-200">
+              <span>Hot Week Active</span>
+              <span className="rounded-md bg-orange-500/15 px-1.5 py-0.5 text-[10px] font-bold text-orange-700 dark:bg-amber-400/20 dark:text-amber-200">
+                {hotWeek.rangeLabel}
+              </span>
+            </div>
+            <p className="mt-0.5 text-[11px] font-medium text-amber-900/90 dark:text-amber-200/80">
+              {config.maxCap === getUncappedMaxCap(config.variant)
+                ? `Auto-uncapped (${config.maxCap} ${unit} — No Cap) for the last full week of the month. You can still adjust the cap below.`
+                : `Manual cap override active (${config.maxCap} ${unit}) during Hot Week.`}
+            </p>
           </div>
         </div>
       )}

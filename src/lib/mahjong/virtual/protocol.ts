@@ -59,10 +59,16 @@ export type VirtualServerMessage =
   | { type: 'chat'; message: VirtualChatMessage }
   | { type: 'chat_history'; messages: VirtualChatMessage[] };
 
+export const ROOM_PASSWORD_MIN_LENGTH = 4;
+export const ROOM_PASSWORD_MAX_LENGTH = 32;
+export const WS_CLOSE_PASSWORD_REQUIRED = 4403;
+
 export interface CreateVirtualRoomWorkerPayload {
   roomId: string;
   roomCode: string;
   title: string;
+  isPrivate?: boolean;
+  password?: string;
   meetId: string | null;
   tableId: string;
   hostName: string;

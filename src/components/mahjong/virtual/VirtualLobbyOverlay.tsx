@@ -7,6 +7,7 @@ import {
   Crown,
   Eye,
   EyeOff,
+  Lock,
   MessageCircle,
   Play,
   Settings2,
@@ -182,6 +183,12 @@ export function VirtualLobbyOverlay({
               <span className="rounded-md bg-emerald-500/20 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-300 ring-1 ring-emerald-400/30">
                 {practiceMode ? 'Solo Practice' : 'Virtual Table'}
               </span>
+              {!practiceMode && state.isPrivate && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/20 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-200 ring-1 ring-amber-400/35">
+                  <Lock className="h-3 w-3" />
+                  Private
+                </span>
+              )}
               {hasBots && (
                 <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/20 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-200 ring-1 ring-amber-400/35">
                   <Bot className="h-3 w-3" />

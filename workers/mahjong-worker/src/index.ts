@@ -1,4 +1,5 @@
 import { verifyFirebaseIdToken } from './firebaseAuth';
+import { validateRoomPassword } from './roomAccess';
 import { MahjongRoomDO } from './roomDO';
 import type { CreateVirtualRoomWorkerPayload } from '../../../src/lib/mahjong/virtual';
 
@@ -87,6 +88,13 @@ export default {
         return jsonResponse({ error: 'Invalid roomId.' }, 400, cors);
       }
 
+      if (body.isPrivate) {
+        const pwCheck = validateRoomPassword(body.password);
+        if (!pwCheck.ok) {
+          return jsonResponse({ error: pwCheck.error }, 400, cors);
+        }
+      }
+
       const id = env.MAHJONG_ROOMS.idFromName(body.roomId);
       const stub = env.MAHJONG_ROOMS.get(id);
       const doRes = await stub.fetch('https://mahjong-room/init', {
@@ -95,6 +103,45 @@ export default {
         body: JSON.stringify({ ...body, hostId: user.uid }),
       });
 
+      const data = await doRes.json().catch(() => ({ ok: doRes.ok }));
+      return jsonResponse(data, doRes.status, cors);
+    }
+
+    // POST /rooms/:roomId/unlock — Verify password for a private room
+    const unlockMatch = pathname.match(/^\/rooms\/([a-zA-Z0-9_-]{4,64})\/unlock$/);
+    if (request.method === 'POST' && unlockMatch) {
+      const token = extractBearerToken(request);
+      let user;
+      try {
+        user = await verifyFirebaseIdToken(token, env.FIREBASE_PROJECT_ID);
+      } catch (err) {
+        return jsonResponse(
+          { error: err instanceof Error ? err.message : 'Unauthorized' },
+          401,
+          cors
+        );
+      }
+
+      let body: { password?: unknown };
+      try {
+        body = (await request.json()) as { password?: unknown };
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON body.' }, 400, cors);
+      }
+
+      const roomId = unlockMatch[1];
+      const id = env.MAHJONG_ROOMS.idFromName(roomId);
+      const stub = env.MAHJONG_ROOMS.get(id);
+      const doRes = await stub.fetch('https://mahjong-room/unlock', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Auth-Uid': user.uid,
+        },
+        body: JSON.stringify({
+          password: typeof body.password === 'string' ? body.password : '',
+        }),
+      });
       const data = await doRes.json().catch(() => ({ ok: doRes.ok }));
       return jsonResponse(data, doRes.status, cors);
     }

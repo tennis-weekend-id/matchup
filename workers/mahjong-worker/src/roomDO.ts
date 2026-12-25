@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
+  WS_CLOSE_PASSWORD_REQUIRED,
   applyVirtualAction,
   createInitialVirtualRoomState,
   handleTimerExpired,
@@ -13,6 +14,18 @@ import {
   type VirtualRoomServerState,
   type VirtualServerMessage,
 } from '../../../src/lib/mahjong/virtual';
+import {
+  addUnlockedUid,
+  checkUnlockRateLimit,
+  clearFailedUnlocks,
+  createRoomAccessRecord,
+  isUidAuthorizedForRoom,
+  recordFailedUnlock,
+  validateRoomPassword,
+  verifyRoomPassword,
+  type RoomAccessRecord,
+  type UnlockAttemptWindow,
+} from './roomAccess';
 
 interface WsClientAttachment {
   uid: string;
@@ -21,6 +34,7 @@ interface WsClientAttachment {
 
 const ROOM_STORAGE_KEY = 'room_state_v1';
 const ROOM_CHAT_KEY = 'room_chat_v1';
+const ROOM_ACCESS_KEY = 'room_access_v1';
 const MAX_CHAT_MESSAGES = 60;
 const MAX_CHAT_LENGTH = 240;
 const ALLOWED_EMOTES = new Set(['👍', '🔥', '😂', '😱', '👏', '🀄', '🙏', '💀']);
@@ -28,6 +42,8 @@ const ALLOWED_EMOTES = new Set(['👍', '🔥', '😂', '😱', '👏', '🀄', 
 export class MahjongRoomDO extends DurableObject {
   private roomState: VirtualRoomServerState | null = null;
   private chatMessages: VirtualChatMessage[] | null = null;
+  private roomAccess: RoomAccessRecord | null | undefined = undefined;
+  private failedUnlocks = new Map<string, UnlockAttemptWindow>();
 
   private async loadState(): Promise<VirtualRoomServerState | null> {
     if (this.roomState) return this.roomState;
@@ -50,6 +66,19 @@ export class MahjongRoomDO extends DurableObject {
   private async clearChatMessages(): Promise<void> {
     this.chatMessages = [];
     await this.ctx.storage.delete(ROOM_CHAT_KEY);
+  }
+
+  private async loadAccess(): Promise<RoomAccessRecord | null> {
+    if (this.roomAccess !== undefined) return this.roomAccess;
+    const stored =
+      await this.ctx.storage.get<RoomAccessRecord>(ROOM_ACCESS_KEY);
+    this.roomAccess = stored ?? null;
+    return this.roomAccess;
+  }
+
+  private async saveAccess(access: RoomAccessRecord): Promise<void> {
+    this.roomAccess = access;
+    await this.ctx.storage.put(ROOM_ACCESS_KEY, access);
   }
 
   private async saveStateAndSchedule(
@@ -133,10 +162,24 @@ export class MahjongRoomDO extends DurableObject {
         );
       }
 
+      const isPrivate = Boolean(body.isPrivate);
+      let accessRecord: RoomAccessRecord | null = null;
+      if (isPrivate) {
+        const pwCheck = validateRoomPassword(body.password);
+        if (!pwCheck.ok) {
+          return new Response(JSON.stringify({ error: pwCheck.error }), {
+            status: 400,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        accessRecord = await createRoomAccessRecord(body.hostId, pwCheck.password);
+      }
+
       const initial = createInitialVirtualRoomState({
         roomId: body.roomId,
         roomCode: body.roomCode,
         title: body.title,
+        isPrivate,
         meetId: body.meetId ?? null,
         tableId: body.tableId || 'table-1',
         hostId: body.hostId,
@@ -147,11 +190,91 @@ export class MahjongRoomDO extends DurableObject {
         autoSitHost: body.autoSitHost !== false,
       });
 
+      if (accessRecord) {
+        await this.saveAccess(accessRecord);
+      }
       await this.saveStateAndSchedule(initial);
       return new Response(
         JSON.stringify({ ok: true, roomId: initial.roomId }),
         { status: 201, headers: { 'Content-Type': 'application/json' } }
       );
+    }
+
+    // Verify private room password via internal POST /unlock
+    if (request.method === 'POST' && url.pathname === '/unlock') {
+      const uid = request.headers.get('X-Auth-Uid') ?? '';
+      if (!uid) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      const state = await this.loadState();
+      if (!state) {
+        return new Response(
+          JSON.stringify({ error: 'Virtual Mahjong room not found.' }),
+          {
+            status: 404,
+            headers: { 'Content-Type': 'application/json' },
+          }
+        );
+      }
+
+      const access = await this.loadAccess();
+      if (isUidAuthorizedForRoom(state, access, uid)) {
+        return new Response(JSON.stringify({ ok: true, unlocked: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      const limit = checkUnlockRateLimit(this.failedUnlocks, uid);
+      if (!limit.allowed) {
+        return new Response(
+          JSON.stringify({
+            error: `Too many incorrect attempts. Try again in ${limit.retryAfterSec}s.`,
+            code: 'RATE_LIMITED',
+          }),
+          {
+            status: 429,
+            headers: { 'Content-Type': 'application/json' },
+          }
+        );
+      }
+
+      let body: { password?: string };
+      try {
+        body = (await request.json()) as { password?: string };
+      } catch {
+        return new Response(JSON.stringify({ error: 'Invalid JSON body.' }), {
+          status: 400,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      const candidate = typeof body.password === 'string' ? body.password : '';
+      const matched = access ? await verifyRoomPassword(access, candidate) : false;
+      if (!matched || !access) {
+        recordFailedUnlock(this.failedUnlocks, uid);
+        return new Response(
+          JSON.stringify({
+            error: 'Incorrect room password.',
+            code: 'INVALID_PASSWORD',
+          }),
+          {
+            status: 403,
+            headers: { 'Content-Type': 'application/json' },
+          }
+        );
+      }
+
+      clearFailedUnlocks(this.failedUnlocks, uid);
+      await this.saveAccess(addUnlockedUid(access, uid));
+      return new Response(JSON.stringify({ ok: true, unlocked: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
     }
 
     // Close / cancel room via internal POST /close
@@ -208,6 +331,15 @@ export class MahjongRoomDO extends DurableObject {
       const state = await this.loadState();
       if (!state) {
         return new Response('Virtual Mahjong room not found.', { status: 404 });
+      }
+
+      const access = await this.loadAccess();
+      if (!isUidAuthorizedForRoom(state, access, uid)) {
+        const pair = new WebSocketPair();
+        const [client, server] = Object.values(pair);
+        server.accept();
+        server.close(WS_CLOSE_PASSWORD_REQUIRED, 'PASSWORD_REQUIRED');
+        return new Response(null, { status: 101, webSocket: client });
       }
 
       const pair = new WebSocketPair();

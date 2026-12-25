@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -6,8 +6,11 @@ import {
   Clock,
   Eye,
   EyeOff,
+  Flame,
   Gamepad2,
+  Globe,
   KeyRound,
+  Lock,
   Play,
   Plus,
   Settings2,
@@ -22,9 +25,12 @@ import { MahjongConfigFields } from '../components/mahjong/MahjongConfigFields';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import {
+  ROOM_PASSWORD_MAX_LENGTH,
+  ROOM_PASSWORD_MIN_LENGTH,
   WIND_BY_ID,
-  getDefaultMahjongConfig,
+  getHotWeekStatus,
   getMahjongVariantLabel,
+  getScheduledMahjongConfig,
   getScoreUnitLabel,
 } from '../lib/mahjong';
 import {
@@ -64,13 +70,18 @@ export function VirtualMahjongLobbyPage() {
   const [joiningCode, setJoiningCode] = useState(false);
 
   // Create room panel
+  const hotWeek = useMemo(() => getHotWeekStatus(), []);
   const [showCreate, setShowCreate] = useState(false);
   const [practiceVariant, setPracticeVariant] =
     useState<MahjongVariant>('singapore');
   const [title, setTitle] = useState('');
-  const [config, setConfig] = useState<MahjongConfig>(() =>
-    getDefaultMahjongConfig('singapore')
+  const [isPrivate, setIsPrivate] = useState(false);
+  const [roomPassword, setRoomPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [config, setConfig] = useState<MahjongConfig>(
+    () => getScheduledMahjongConfig('singapore').config
   );
+  const capManuallyEditedRef = useRef(false);
   const [spectatorOpenHands, setSpectatorOpenHands] = useState(false);
   const [turnTimeLimitSec, setTurnTimeLimitSec] = useState(30);
   const [creating, setCreating] = useState(false);
@@ -93,9 +104,17 @@ export function VirtualMahjongLobbyPage() {
     return unsub;
   }, []);
 
+  function handleConfigChange(next: MahjongConfig) {
+    if (next.maxCap !== config.maxCap) {
+      capManuallyEditedRef.current = true;
+    }
+    setConfig(next);
+  }
+
   function handleVariantChange(variant: MahjongVariant) {
     if (config.variant === variant) return;
-    const defaults = getDefaultMahjongConfig(variant);
+    const defaults = getScheduledMahjongConfig(variant).config;
+    capManuallyEditedRef.current = false;
     setConfig({
       ...defaults,
       startingScore: config.startingScore,
@@ -131,6 +150,21 @@ export function VirtualMahjongLobbyPage() {
   async function handleCreateRoom(e: FormEvent) {
     e.preventDefault();
     if (!user || !profile) return;
+    const trimmedPassword = roomPassword.trim();
+    if (isPrivate) {
+      if (trimmedPassword.length < ROOM_PASSWORD_MIN_LENGTH) {
+        setCreateError(
+          `Private room password must be at least ${ROOM_PASSWORD_MIN_LENGTH} characters.`
+        );
+        return;
+      }
+      if (trimmedPassword.length > ROOM_PASSWORD_MAX_LENGTH) {
+        setCreateError(
+          `Private room password must be at most ${ROOM_PASSWORD_MAX_LENGTH} characters.`
+        );
+        return;
+      }
+    }
     setCreating(true);
     setCreateError(null);
     try {
@@ -139,9 +173,15 @@ export function VirtualMahjongLobbyPage() {
         config,
         spectatorOpenHands,
         turnTimeLimitSec,
+        isPrivate,
+        ...(isPrivate ? { password: trimmedPassword } : {}),
         host: { uid: user.uid, displayName: profile.displayName },
       });
-      toast.success(`Virtual room ${room.roomCode} created!`);
+      toast.success(
+        isPrivate
+          ? `Private room ${room.roomCode} created!`
+          : `Virtual room ${room.roomCode} created!`
+      );
       navigate(`/mahjong/rooms/${room.id}`);
     } catch (err) {
       setCreateError(
@@ -203,6 +243,26 @@ export function VirtualMahjongLobbyPage() {
           {showCreate ? 'Close' : 'New Room'}
         </button>
       </header>
+
+      {/* Hot Week Banner */}
+      {hotWeek.isHotWeek && (
+        <div className="flex items-start gap-2.5 rounded-2xl border border-amber-300/80 bg-gradient-to-r from-amber-50 via-orange-50 to-rose-50 px-3.5 py-2.5 text-xs shadow-2xs dark:border-amber-700/70 dark:from-amber-950/55 dark:via-orange-950/45 dark:to-rose-950/45">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-orange-500/15 text-orange-600 dark:bg-amber-400/20 dark:text-amber-300">
+            <Flame className="h-4 w-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5 font-black text-amber-950 dark:text-amber-200">
+              <span>Hot Week Active!</span>
+              <span className="rounded-md bg-orange-500/15 px-1.5 py-0.5 text-[10px] font-bold text-orange-700 dark:bg-amber-400/20 dark:text-amber-200">
+                {hotWeek.rangeLabel}
+              </span>
+            </div>
+            <p className="mt-0.5 text-[11px] font-medium text-amber-900/90 dark:text-amber-200/80">
+              New SG &amp; HK tables default to <strong>No Cap (13 Tai/Fan)</strong> this week unless manually adjusted.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Solo Practice vs Bots Card (Works Offline & Instant!) */}
       <section className="rounded-2xl border border-emerald-300/70 bg-gradient-to-br from-emerald-700 via-emerald-800 to-teal-900 p-4 text-white shadow-sm dark:border-emerald-700/70">
@@ -402,11 +462,98 @@ export function VirtualMahjongLobbyPage() {
             </div>
           </div>
 
+          {/* Room Access: Public vs Private (Password) */}
+          <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/50">
+            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Room Access
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={creating}
+                onClick={() => {
+                  setIsPrivate(false);
+                  setCreateError(null);
+                }}
+                className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition ${
+                  !isPrivate
+                    ? 'border-emerald-600 bg-emerald-600 text-white shadow-2xs'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                }`}
+              >
+                <Globe className="h-3.5 w-3.5" />
+                <span>Public Room</span>
+              </button>
+              <button
+                type="button"
+                disabled={creating}
+                onClick={() => {
+                  setIsPrivate(true);
+                  setCreateError(null);
+                }}
+                className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition ${
+                  isPrivate
+                    ? 'border-amber-500 bg-amber-500 text-slate-950 shadow-2xs'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                }`}
+              >
+                <Lock className="h-3.5 w-3.5" />
+                <span>Private (Password)</span>
+              </button>
+            </div>
+
+            {isPrivate && (
+              <div className="pt-1">
+                <label
+                  htmlFor="virtual-room-password"
+                  className="text-[11px] font-semibold text-slate-700 dark:text-slate-300"
+                >
+                  Room Password ({ROOM_PASSWORD_MIN_LENGTH}–{ROOM_PASSWORD_MAX_LENGTH} characters)
+                </label>
+                <div className="relative mt-1">
+                  <Lock className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    id="virtual-room-password"
+                    type={showPassword ? 'text' : 'password'}
+                    required={isPrivate}
+                    minLength={ROOM_PASSWORD_MIN_LENGTH}
+                    maxLength={ROOM_PASSWORD_MAX_LENGTH}
+                    autoComplete="new-password"
+                    disabled={creating}
+                    value={roomPassword}
+                    onChange={(e) => {
+                      setRoomPassword(e.target.value);
+                      if (createError) setCreateError(null);
+                    }}
+                    placeholder="Set a password for players & spectators"
+                    className="h-10 w-full rounded-xl border border-slate-300 bg-white pl-9 pr-10 text-sm font-medium text-slate-900 focus:border-amber-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((p) => !p)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+                <p className="mt-1 text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                  Listed in Live Virtual Tables with a lock badge. Both players and spectators need this password to enter.
+                </p>
+              </div>
+            )}
+          </div>
+
           {/* Full MatchUp Mahjong Rules Config (Chicken Hand / Min Tai / Max Cap / etc.) */}
           <MahjongConfigFields
             config={config}
-            onChange={setConfig}
+            onChange={handleConfigChange}
             disabled={creating}
+            hotWeek={hotWeek}
           />
 
           {/* Spectator Visibility & Turn Timer */}
@@ -546,6 +693,12 @@ export function VirtualMahjongLobbyPage() {
                         <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-black tracking-wider text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
                           {room.roomCode}
                         </span>
+                        {room.isPrivate && (
+                          <span className="inline-flex items-center gap-0.5 rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                            <Lock className="h-2.5 w-2.5" />
+                            Private
+                          </span>
+                        )}
                         <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
                           {getMahjongVariantLabel(room.variant)}
                         </span>
@@ -611,6 +764,9 @@ export function VirtualMahjongLobbyPage() {
                         to={`/mahjong/rooms/${room.id}`}
                         className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-xs font-extrabold text-white transition hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
                       >
+                        {room.isPrivate && !isSeated && user?.uid !== room.hostId && (
+                          <Lock className="h-3.5 w-3.5 text-amber-300" />
+                        )}
                         <span>
                           {isSeated
                             ? 'Rejoin Seat'

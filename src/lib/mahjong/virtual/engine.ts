@@ -77,6 +77,7 @@ export interface VirtualRoomServerState {
   roomId: string;
   roomCode: string;
   title: string;
+  isPrivate?: boolean;
   meetId: string | null;
   tableId: string;
   hostId: string;
@@ -138,6 +139,7 @@ export interface CreateServerRoomParams {
   roomId: string;
   roomCode: string;
   title: string;
+  isPrivate?: boolean;
   meetId: string | null;
   tableId: string;
   hostId: string;
@@ -199,6 +201,7 @@ export function createInitialVirtualRoomState(
     roomId: params.roomId,
     roomCode: params.roomCode,
     title: params.title,
+    isPrivate: Boolean(params.isPrivate),
     meetId: params.meetId,
     tableId: params.tableId || 'table-1',
     hostId: params.hostId,
@@ -2304,6 +2307,7 @@ export function projectRoomStateForClient(
     roomId: state.roomId,
     roomCode: state.roomCode,
     title: state.title,
+    isPrivate: Boolean(state.isPrivate),
     meetId: state.meetId,
     tableId: state.tableId,
     hostId: state.hostId,
