@@ -1,7 +1,9 @@
+import { WIND_BY_ID } from '../catalog';
 import { TILE_META_BY_CODE } from '../tileDetector';
 import type {
   MahjongTileCode,
   MahjongVariant,
+  MahjongWind,
   VirtualBonusTileCode,
   VirtualTile,
   VirtualTileCode,
@@ -192,4 +194,43 @@ export function splitBonusTiles(bonuses: readonly VirtualTile[]): {
   flowers.sort((a, b) => a - b);
   seasons.sort((a, b) => a - b);
   return { flowers, seasons };
+}
+
+/**
+ * Returns true when `code` is a flower or season tile whose number (1–4) matches
+ * the player's seat wind (East=#1, South=#2, West=#3, North=#4) under SG/HK rules.
+ * Always returns false for MCR, where every flower/season scores +1 Pt regardless of seat.
+ */
+export function isSeatMatchedBonusTile(
+  code: VirtualTileCode,
+  seatWind: MahjongWind,
+  variant: MahjongVariant = 'singapore'
+): boolean {
+  if (variant === 'mcr' || !isBonusTileCode(code)) return false;
+  return BONUS_TILE_META[code].number === WIND_BY_ID[seatWind].flowerNum;
+}
+
+/**
+ * Formats a concise human-readable tooltip explaining whether a bonus flower/season
+ * tile matches the owning player's seat wind.
+ */
+export function getBonusTileTooltip(
+  code: VirtualTileCode,
+  seatWind: MahjongWind,
+  variant: MahjongVariant,
+  unitLabel: string
+): string {
+  if (!isBonusTileCode(code)) {
+    return formatVirtualTileLabel(code);
+  }
+  const meta = BONUS_TILE_META[code];
+  const kindLabel = meta.kind === 'flower' ? 'Flower' : 'Season';
+  if (variant === 'mcr') {
+    return `${meta.zh} ${meta.label} — Bonus ${kindLabel} (+1 ${unitLabel})`;
+  }
+  const windMeta = WIND_BY_ID[seatWind];
+  if (meta.number === windMeta.flowerNum) {
+    return `${meta.zh} ${meta.label} — Matched ${windMeta.label} Seat ${kindLabel} (+1 ${unitLabel})`;
+  }
+  return `${meta.zh} ${meta.label} — Off-seat ${meta.kind} (${windMeta.label} = #${windMeta.flowerNum})`;
 }

@@ -29,10 +29,14 @@ import {
   getScoreUnitLabel,
 } from '../../../lib/mahjong';
 import {
+  BONUS_TILE_META,
   computeWaitingTiles,
   formatVirtualTileLabel,
   formatVirtualTileShortIndex,
+  getBonusTileTooltip,
   hasBotSeats,
+  isBonusTileCode,
+  isSeatMatchedBonusTile,
   isStandardTileCode,
   sortVirtualTiles,
   type VirtualChatMessage,
@@ -41,6 +45,7 @@ import {
 import type {
   MahjongSeatIndex,
   MahjongTileCode,
+  MahjongVariant,
   VirtualClaimType,
   VirtualClientViewState,
   VirtualDiscardPoolEntry,
@@ -160,6 +165,8 @@ function isWideLandscapeViewport(): boolean {
 
 function SeatMeldTray({
   seat,
+  variant,
+  unit,
   tileSize,
   showIndex,
   activeRadarCode,
@@ -168,6 +175,8 @@ function SeatMeldTray({
   onPinTile,
 }: {
   seat: VirtualSeatPublicView;
+  variant: MahjongVariant;
+  unit: string;
   tileSize: 'xs' | 'sm';
   showIndex: boolean;
   activeRadarCode: VirtualTileCode | null;
@@ -181,6 +190,11 @@ function SeatMeldTray({
 
   const seatName = seat.player?.displayName ?? `Seat ${seat.seatIndex + 1}`;
   const windZh = WIND_BY_ID[seat.seatWind].zh;
+  const matchedBonusCount = seat.bonuses.reduce(
+    (count, b) =>
+      count + (isSeatMatchedBonusTile(b.code, seat.seatWind, variant) ? 1 : 0),
+    0
+  );
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
@@ -239,20 +253,48 @@ function SeatMeldTray({
 
       {seat.bonuses.length > 0 && (
         <div
-          className="flex items-center gap-0.5 rounded-lg border border-rose-400/25 bg-rose-950/45 p-1"
-          title={`${seatName} (${windZh}) · Bonus Flowers/Seasons`}
+          className={`flex items-center gap-0.5 rounded-lg border p-1 ${
+            matchedBonusCount > 0
+              ? 'border-amber-400/45 bg-amber-950/35'
+              : 'border-rose-400/25 bg-rose-950/45'
+          }`}
+          title={`${seatName} (${windZh}) · Bonus Flowers/Seasons${
+            matchedBonusCount > 0
+              ? ` (+${matchedBonusCount} ${unit} matched)`
+              : ''
+          }`}
         >
-          <span className="mr-0.5 text-[9px] font-black leading-none text-rose-200">
+          <span
+            className={`mr-0.5 text-[9px] font-black leading-none ${
+              matchedBonusCount > 0 ? 'text-amber-200' : 'text-rose-200'
+            }`}
+          >
             花
           </span>
-          {seat.bonuses.map((b) => (
-            <MahjongTile
-              key={b.uid}
-              code={b.code}
-              size={tileSize}
-              showIndex={showIndex}
-            />
-          ))}
+          {matchedBonusCount > 0 && (
+            <span className="mr-0.5 rounded bg-amber-400/25 px-1 py-0.5 text-[8px] font-black leading-none text-amber-200">
+              +{matchedBonusCount}
+            </span>
+          )}
+          {seat.bonuses.map((b) => {
+            const isSeatMatch = isSeatMatchedBonusTile(
+              b.code,
+              seat.seatWind,
+              variant
+            );
+            const isOffSeat = variant !== 'mcr' && !isSeatMatch;
+            return (
+              <MahjongTile
+                key={b.uid}
+                code={b.code}
+                size={tileSize}
+                seatMatched={isSeatMatch}
+                dimmed={isOffSeat}
+                showIndex={showIndex}
+                title={getBonusTileTooltip(b.code, seat.seatWind, variant, unit)}
+              />
+            );
+          })}
         </div>
       )}
     </div>
@@ -261,6 +303,8 @@ function SeatMeldTray({
 
 function OpponentSeatPanel({
   seat,
+  variant,
+  unit,
   directionTag,
   isTurn,
   isSpectatorInteractive,
@@ -272,6 +316,8 @@ function OpponentSeatPanel({
   onPinTile,
 }: {
   seat: VirtualSeatPublicView;
+  variant: MahjongVariant;
+  unit: string;
   directionTag: string;
   isTurn: boolean;
   isSpectatorInteractive: boolean;
@@ -367,6 +413,8 @@ function OpponentSeatPanel({
         <div className="mt-2 border-t border-white/10 pt-1.5">
           <SeatMeldTray
             seat={seat}
+            variant={variant}
+            unit={unit}
             tileSize={tileSize}
             showIndex={showIndex}
             activeRadarCode={activeRadarCode}
@@ -1149,7 +1197,33 @@ export function VirtualTableBoard({
   const activeTenpaiList =
     postDiscardWaitingTiles.length > 0 ? postDiscardWaitingTiles : waitingTiles;
   const isPostDiscardPreview = postDiscardWaitingTiles.length > 0;
-  const calloutMeta = activeCallout ? CALLOUT_META[activeCallout.kind] : null;
+  const isMatchedCalloutFlower =
+    activeCallout?.kind === 'flower' &&
+    Boolean(activeCallout.tileCode) &&
+    isSeatMatchedBonusTile(
+      activeCallout.tileCode!,
+      state.seats[activeCallout.seat].seatWind,
+      state.config.variant
+    );
+  const calloutMeta = activeCallout
+    ? isMatchedCalloutFlower &&
+      activeCallout.tileCode &&
+      isBonusTileCode(activeCallout.tileCode)
+      ? BONUS_TILE_META[activeCallout.tileCode].kind === 'season'
+        ? {
+            zh: '正季',
+            label: `SEAT SEASON (+1 ${unit})`,
+            badgeCls:
+              'border-amber-200 bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 text-slate-950',
+          }
+        : {
+            zh: '正花',
+            label: `SEAT FLOWER (+1 ${unit})`,
+            badgeCls:
+              'border-amber-200 bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 text-slate-950',
+          }
+      : CALLOUT_META[activeCallout.kind] ?? null
+    : null;
 
   const mobileOpponents = [
     { seat: leftSeat, idx: leftSeatIdx, tag: '← Left' },
@@ -1433,6 +1507,7 @@ export function VirtualTableBoard({
               <MahjongTile
                 code={activeCallout.tileCode}
                 size="sm"
+                seatMatched={isMatchedCalloutFlower}
                 showIndex={showIndex}
               />
             )}
@@ -1497,6 +1572,8 @@ export function VirtualTableBoard({
                 <OpponentSeatPanel
                   key={idx}
                   seat={seat}
+                  variant={state.config.variant}
+                  unit={unit}
                   directionTag={tag}
                   isTurn={state.turnSeat === idx}
                   isSpectatorInteractive={isSpectator}
@@ -1537,6 +1614,8 @@ export function VirtualTableBoard({
             <div className="mx-auto w-full max-w-3xl">
               <OpponentSeatPanel
                 seat={topSeat}
+                variant={state.config.variant}
+                unit={unit}
                 directionTag="Across · 对家"
                 isTurn={state.turnSeat === topSeatIdx}
                 isSpectatorInteractive={isSpectator}
@@ -1553,6 +1632,8 @@ export function VirtualTableBoard({
             <div className="grid flex-1 grid-cols-[minmax(185px,230px)_minmax(0,1fr)_minmax(185px,230px)] items-stretch gap-2.5 lg:grid-cols-[245px_minmax(0,1fr)_245px] lg:gap-3">
               <OpponentSeatPanel
                 seat={leftSeat}
+                variant={state.config.variant}
+                unit={unit}
                 directionTag="Left · 上家 (Feeds Chow)"
                 isTurn={state.turnSeat === leftSeatIdx}
                 isSpectatorInteractive={isSpectator}
@@ -1581,6 +1662,8 @@ export function VirtualTableBoard({
 
               <OpponentSeatPanel
                 seat={rightSeat}
+                variant={state.config.variant}
+                unit={unit}
                 directionTag="Right · 下家"
                 isTurn={state.turnSeat === rightSeatIdx}
                 isSpectatorInteractive={isSpectator}
@@ -1755,6 +1838,8 @@ export function VirtualTableBoard({
               <div className="mb-2 border-b border-white/10 pb-2">
                 <SeatMeldTray
                   seat={bottomSeat}
+                  variant={state.config.variant}
+                  unit={unit}
                   tileSize="sm"
                   showIndex={showIndex}
                   activeRadarCode={activeRadarCode}

@@ -392,6 +392,8 @@ export const MahjongTile = memo(function MahjongTile({
   selected = false,
   highlighted = false,
   matched = false,
+  seatMatched = false,
+  dimmed = false,
   isLatestDiscard = false,
   animateDraw = false,
   freshDraw = false,
@@ -410,6 +412,8 @@ export const MahjongTile = memo(function MahjongTile({
   selected?: boolean;
   highlighted?: boolean;
   matched?: boolean;
+  seatMatched?: boolean;
+  dimmed?: boolean;
   isLatestDiscard?: boolean;
   animateDraw?: boolean;
   freshDraw?: boolean;
@@ -439,6 +443,11 @@ export const MahjongTile = memo(function MahjongTile({
   const Wrapper = interactive ? 'button' : 'div';
   const indexLabel = showIndex ? formatVirtualTileShortIndex(code) : null;
   const compactBadge = size === 'xs' || size === 'discard';
+  const effectiveCornerTag = cornerTag ?? (seatMatched ? '+1' : null);
+
+  const faceBgCls = seatMatched
+    ? 'bg-gradient-to-b from-[#fffdf0] via-[#fef3c7] to-[#fde68a]'
+    : 'bg-gradient-to-b from-[#ffffff] via-[#fcf8ee] to-[#ece3ce]';
 
   const stateCls = selected
     ? 'z-10 -translate-y-3 border-amber-400 ring-2 ring-amber-400 shadow-[0_8px_16px_rgba(0,0,0,0.45)]'
@@ -448,13 +457,22 @@ export const MahjongTile = memo(function MahjongTile({
     ? 'z-10 border-amber-400 ring-2 ring-amber-400 shadow-[0_0_14px_rgba(251,191,36,0.75),0_2.5px_0_#92400e]'
     : matched
     ? 'z-10 border-sky-400 ring-2 ring-sky-400 shadow-[0_0_12px_rgba(56,189,248,0.75),0_2.5px_0_#0369a1]'
+    : seatMatched
+    ? 'z-[5] border-amber-400 ring-1 ring-amber-300/90 shadow-[0_0_10px_rgba(251,191,36,0.65),0_2.5px_0_#b45309]'
     : 'border-[#d6ccb4] shadow-[0_2.5px_0_#065f46,0_3px_5px_rgba(0,0,0,0.3)]';
 
   const animCls = isLatestDiscard
     ? 'mj-discard-drop'
     : animateDraw
     ? 'mj-draw-in'
+    : seatMatched
+    ? 'mj-seat-flower-pop'
     : '';
+
+  const dimmedCls =
+    dimmed && !seatMatched && !selected && !highlighted && !matched
+      ? 'opacity-70 saturate-[0.75]'
+      : '';
 
   return (
     <Wrapper
@@ -463,8 +481,12 @@ export const MahjongTile = memo(function MahjongTile({
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
       title={title}
-      aria-label={formatVirtualTileShortIndex(code)}
-      className={`relative inline-flex shrink-0 select-none items-center justify-center border bg-gradient-to-b from-[#ffffff] via-[#fcf8ee] to-[#ece3ce] transition-transform duration-150 ${sizeCls} ${stateCls} ${animCls} ${
+      aria-label={
+        seatMatched
+          ? `${formatVirtualTileShortIndex(code)} seat bonus +1`
+          : formatVirtualTileShortIndex(code)
+      }
+      className={`relative inline-flex shrink-0 select-none items-center justify-center border transition-transform duration-150 ${faceBgCls} ${sizeCls} ${stateCls} ${animCls} ${dimmedCls} ${
         interactive
           ? 'cursor-pointer hover:-translate-y-1.5 active:translate-y-0'
           : ''
@@ -493,9 +515,17 @@ export const MahjongTile = memo(function MahjongTile({
         </span>
       )}
 
-      {cornerTag && (
-        <span className="pointer-events-none absolute bottom-[1px] right-[1px] rounded bg-amber-400/95 px-[3px] py-[0.5px] text-[8px] font-black leading-none text-slate-950 shadow-2xs">
-          {cornerTag}
+      {effectiveCornerTag && (
+        <span
+          className={`pointer-events-none absolute bottom-[1px] right-[1px] rounded font-black leading-none shadow-2xs ${
+            seatMatched && !cornerTag
+              ? compactBadge
+                ? 'bg-amber-400 px-[2.5px] py-[0.5px] text-[7px] text-slate-950 ring-1 ring-amber-950/35'
+                : 'bg-amber-400 px-[3px] py-[0.5px] text-[8px] text-slate-950 ring-1 ring-amber-950/35'
+              : 'bg-amber-400/95 px-[3px] py-[0.5px] text-[8px] text-slate-950'
+          }`}
+        >
+          {effectiveCornerTag}
         </span>
       )}
     </Wrapper>

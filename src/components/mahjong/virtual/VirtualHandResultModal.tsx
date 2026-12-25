@@ -5,7 +5,11 @@ import {
   getScoreUnitLabel,
   getSeatWind,
 } from '../../../lib/mahjong';
-import { hasBotSeats } from '../../../lib/mahjong/virtual';
+import {
+  getBonusTileTooltip,
+  hasBotSeats,
+  isSeatMatchedBonusTile,
+} from '../../../lib/mahjong/virtual';
 import type {
   MahjongSeatIndex,
   VirtualClientViewState,
@@ -37,6 +41,8 @@ export function VirtualHandResultModal({
 
   const isWin = result.outcome === 'win' && result.winnerSeat !== null && result.winnerSeat !== undefined;
   const winnerSeat = isWin ? (result.winnerSeat as MahjongSeatIndex) : null;
+  const winnerSeatWind =
+    winnerSeat !== null ? getSeatWind(winnerSeat, result.dealerSeat) : null;
   const winnerPlayer = winnerSeat !== null ? state.seats[winnerSeat].player : null;
   const shooterPlayer =
     result.winMethod === 'discard' &&
@@ -117,14 +123,33 @@ export function VirtualHandResultModal({
                 </div>
               ))}
             </div>
-            {result.revealedBonuses[winnerSeat].length > 0 && (
+            {result.revealedBonuses[winnerSeat].length > 0 && winnerSeatWind && (
               <div className="mt-2 flex flex-wrap items-center gap-1 border-t border-white/10 pt-2">
                 <span className="mr-1 text-[10px] font-bold uppercase text-emerald-300">
                   Flowers:
                 </span>
-                {result.revealedBonuses[winnerSeat].map((b) => (
-                  <MahjongTile key={b.uid} code={b.code} size="xs" />
-                ))}
+                {result.revealedBonuses[winnerSeat].map((b) => {
+                  const isSeatMatch = isSeatMatchedBonusTile(
+                    b.code,
+                    winnerSeatWind,
+                    state.config.variant
+                  );
+                  return (
+                    <MahjongTile
+                      key={b.uid}
+                      code={b.code}
+                      size="xs"
+                      seatMatched={isSeatMatch}
+                      dimmed={state.config.variant !== 'mcr' && !isSeatMatch}
+                      title={getBonusTileTooltip(
+                        b.code,
+                        winnerSeatWind,
+                        state.config.variant,
+                        unit
+                      )}
+                    />
+                  );
+                })}
               </div>
             )}
           </div>
@@ -218,31 +243,69 @@ export function VirtualHandResultModal({
 
         {showAllHands && (
           <div className="mt-2 space-y-2">
-            {state.seats.map((seat) => (
-              <div
-                key={seat.seatIndex}
-                className="rounded-xl border border-white/10 bg-black/25 p-2"
-              >
-                <div className="mb-1 text-[11px] font-bold text-slate-300">
-                  {seat.player?.displayName ?? `Seat ${seat.seatIndex + 1}`}
+            {state.seats.map((seat) => {
+              const seatWind = getSeatWind(seat.seatIndex, result.dealerSeat);
+              const seatBonuses = result.revealedBonuses[seat.seatIndex];
+              return (
+                <div
+                  key={seat.seatIndex}
+                  className="rounded-xl border border-white/10 bg-black/25 p-2"
+                >
+                  <div className="mb-1 text-[11px] font-bold text-slate-300">
+                    {seat.player?.displayName ?? `Seat ${seat.seatIndex + 1}`}{' '}
+                    <span className="text-slate-400">
+                      ({WIND_BY_ID[seatWind].zh})
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-0.5">
+                    {result.revealedHands[seat.seatIndex].map((t) => (
+                      <MahjongTile key={t.uid} code={t.code} size="xs" />
+                    ))}
+                    {result.revealedMelds[seat.seatIndex].map((m, idx) => (
+                      <div
+                        key={idx}
+                        className="ml-1 flex items-center gap-0.5 rounded bg-white/10 p-0.5"
+                      >
+                        {m.tiles.map((t) => (
+                          <MahjongTile key={t.uid} code={t.code} size="xs" />
+                        ))}
+                      </div>
+                    ))}
+                    {seatBonuses.length > 0 && (
+                      <div className="ml-1 flex items-center gap-0.5 rounded border border-rose-400/20 bg-rose-950/35 p-0.5">
+                        <span className="px-0.5 text-[8px] font-black text-rose-200">
+                          花
+                        </span>
+                        {seatBonuses.map((b) => {
+                          const isSeatMatch = isSeatMatchedBonusTile(
+                            b.code,
+                            seatWind,
+                            state.config.variant
+                          );
+                          return (
+                            <MahjongTile
+                              key={b.uid}
+                              code={b.code}
+                              size="xs"
+                              seatMatched={isSeatMatch}
+                              dimmed={
+                                state.config.variant !== 'mcr' && !isSeatMatch
+                              }
+                              title={getBonusTileTooltip(
+                                b.code,
+                                seatWind,
+                                state.config.variant,
+                                unit
+                              )}
+                            />
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-0.5">
-                  {result.revealedHands[seat.seatIndex].map((t) => (
-                    <MahjongTile key={t.uid} code={t.code} size="xs" />
-                  ))}
-                  {result.revealedMelds[seat.seatIndex].map((m, idx) => (
-                    <div
-                      key={idx}
-                      className="ml-1 flex items-center gap-0.5 rounded bg-white/10 p-0.5"
-                    >
-                      {m.tiles.map((t) => (
-                        <MahjongTile key={t.uid} code={t.code} size="xs" />
-                      ))}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
 
