@@ -7,6 +7,7 @@ import {
   isFlowerTileCode,
   isSeasonTileCode,
   isSeatMatchedBonusTile,
+  orderHandForDisplay,
   shuffleVirtualTiles,
   sortVirtualTiles,
   splitBonusTiles,
@@ -52,6 +53,27 @@ describe('virtual mahjong tiles (144-tile deck)', () => {
     ];
     const sorted = sortVirtualTiles(unsorted);
     expect(sorted.map((t) => t.code)).toEqual(['m1', 'p9', 's3', 'w1', 'd1']);
+  });
+
+  it('orders hand with newly drawn tile separated by default and merged when Sort is toggled', () => {
+    const hand = [
+      { uid: 10, code: 'p5' as const },
+      { uid: 11, code: 'm2' as const },
+      { uid: 12, code: 's8' as const },
+      { uid: 13, code: 'm4' as const }, // newly drawn tile
+    ];
+
+    // Default: drawn tile (m4) stays at far right while rest are sorted
+    const separated = orderHandForDisplay(hand, 13, false);
+    expect(separated.map((t) => t.code)).toEqual(['m2', 'p5', 's8', 'm4']);
+
+    // Sorted: drawn tile (m4) slots cleanly into its sorted position
+    const merged = orderHandForDisplay(hand, 13, true);
+    expect(merged.map((t) => t.code)).toEqual(['m2', 'm4', 'p5', 's8']);
+
+    // No drawn tile -> always sorted
+    const noDraw = orderHandForDisplay(hand, null, false);
+    expect(noDraw.map((t) => t.code)).toEqual(['m2', 'm4', 'p5', 's8']);
   });
 
   it('splits bonus tiles into sorted flower and season numbers', () => {

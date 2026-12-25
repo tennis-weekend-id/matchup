@@ -43,6 +43,7 @@ import {
   isBonusTileCode,
   isSeatMatchedBonusTile,
   isStandardTileCode,
+  orderHandForDisplay,
   sortVirtualTiles,
   type VirtualChatMessage,
   type VirtualEmoteEvent,
@@ -1053,8 +1054,7 @@ export function VirtualTableBoard({
   const [selectedTileUid, setSelectedTileUid] = useState<number | null>(null);
   const [showIndex, setShowIndex] = useState<boolean>(readInitialShowIndex);
   const [pondView, setPondView] = useState<PondViewMode>(readInitialPondView);
-  const [autoSort, setAutoSort] = useState(true);
-  const [customOrderUids, setCustomOrderUids] = useState<number[]>([]);
+  const [sortedDrawnKey, setSortedDrawnKey] = useState<string | null>(null);
   const [showEmotePicker, setShowEmotePicker] = useState(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [showTileTracker, setShowTileTracker] = useState(false);
@@ -1236,30 +1236,22 @@ export function VirtualTableBoard({
     return merged;
   }, [state.discardPool, state.seats, state.dealerSeat, state.lastDiscard]);
 
-  // Displayed bottom hand (separating newly drawn tile on the right)
+  const currentDrawnKey =
+    bottomSeat.drawnTileUid !== null
+      ? `${state.handNumber}-${bottomSeat.drawnTileUid}`
+      : null;
+  const isDrawnMerged =
+    currentDrawnKey !== null && sortedDrawnKey === currentDrawnKey;
+
+  // Displayed bottom hand (separates newly drawn tile on right until player clicks Sort)
   const displayedBottomHand = useMemo(() => {
-    const raw = bottomSeat.hand;
-    if (!raw) return null;
-
-    const drawn =
-      bottomSeat.drawnTileUid !== null
-        ? raw.find((t) => t.uid === bottomSeat.drawnTileUid) ?? null
-        : null;
-    const rest = drawn ? raw.filter((t) => t.uid !== drawn.uid) : [...raw];
-
-    let orderedRest: VirtualTile[];
-    if (autoSort) {
-      orderedRest = sortVirtualTiles(rest);
-    } else {
-      const orderPos = new Map(customOrderUids.map((uid, i) => [uid, i]));
-      orderedRest = [...rest].sort(
-        (a, b) =>
-          (orderPos.get(a.uid) ?? 999) - (orderPos.get(b.uid) ?? 999)
-      );
-    }
-
-    return drawn ? [...orderedRest, drawn] : orderedRest;
-  }, [bottomSeat.hand, bottomSeat.drawnTileUid, autoSort, customOrderUids]);
+    if (!bottomSeat.hand) return null;
+    return orderHandForDisplay(
+      bottomSeat.hand,
+      bottomSeat.drawnTileUid,
+      isDrawnMerged
+    );
+  }, [bottomSeat.hand, bottomSeat.drawnTileUid, isDrawnMerged]);
 
   // Keyboard shortcuts on desktop: Left/Right selects hand tiles, Enter discards, Escape clears overlays
   useEffect(() => {
@@ -1474,10 +1466,10 @@ export function VirtualTableBoard({
   }
 
   function handleSortClick() {
-    setAutoSort(true);
-    if (bottomSeat.hand) {
-      setCustomOrderUids(sortVirtualTiles(bottomSeat.hand).map((t) => t.uid));
-    }
+    if (!currentDrawnKey) return;
+    setSortedDrawnKey((prev) =>
+      prev === currentDrawnKey ? null : currentDrawnKey
+    );
   }
 
   const unit = getScoreUnitLabel(state.config.variant);
@@ -2466,10 +2458,25 @@ export function VirtualTableBoard({
                     <button
                       type="button"
                       onClick={handleSortClick}
-                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-white/15 bg-white/10 px-2.5 text-[11px] font-bold text-slate-200 hover:bg-white/20"
+                      disabled={!currentDrawnKey}
+                      aria-pressed={isDrawnMerged}
+                      title={
+                        !currentDrawnKey
+                          ? 'Hand is already sorted'
+                          : isDrawnMerged
+                          ? 'Sorted — tap to separate newly drawn tile to the right'
+                          : 'Sort newly drawn tile into your hand'
+                      }
+                      className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-bold transition ${
+                        isDrawnMerged
+                          ? 'border-emerald-400/60 bg-emerald-500/25 text-emerald-200 hover:bg-emerald-500/35'
+                          : currentDrawnKey
+                          ? 'border-amber-400/45 bg-amber-500/15 text-amber-100 hover:bg-amber-500/25'
+                          : 'border-white/10 bg-white/5 text-slate-400 opacity-60'
+                      }`}
                     >
                       <ArrowUpDown className="h-3 w-3" />
-                      Sort
+                      {isDrawnMerged ? 'Sorted' : 'Sort'}
                     </button>
                   )}
 
@@ -2538,7 +2545,7 @@ export function VirtualTableBoard({
                                 matched={isMatched}
                                 readyDiscard={isReadyDiscard}
                                 freshDot={isFresh}
-                                animateDraw={isFresh}
+                                animateDraw={isFresh && !isDrawnMerged}
                                 showIndex={showIndex}
                                 onClick={() => handleTileTap(tile)}
                                 onMouseEnter={() =>
@@ -2582,8 +2589,9 @@ export function VirtualTableBoard({
                           selected={isSelected}
                           matched={isMatched}
                           readyDiscard={isReadyDiscard}
-                          freshDraw={isFresh}
-                          animateDraw={isFresh}
+                          freshDraw={isFresh && !isDrawnMerged}
+                          freshDot={isFresh && isDrawnMerged}
+                          animateDraw={isFresh && !isDrawnMerged}
                           showIndex={showIndex}
                           onClick={() => handleTileTap(tile)}
                           onMouseEnter={() =>

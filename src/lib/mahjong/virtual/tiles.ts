@@ -92,6 +92,29 @@ export function sortVirtualTiles(tiles: readonly VirtualTile[]): VirtualTile[] {
   );
 }
 
+/**
+ * Orders a player's concealed hand for display:
+ * - When `mergeDrawnIntoSort` is false (default on draw), sorts the existing tiles
+ *   and keeps the newly drawn tile separated at the far right.
+ * - When `mergeDrawnIntoSort` is true (user clicked Sort), slots the newly drawn
+ *   tile directly into its sorted position for easier hand planning.
+ */
+export function orderHandForDisplay(
+  hand: readonly VirtualTile[],
+  drawnTileUid: number | null,
+  mergeDrawnIntoSort: boolean
+): VirtualTile[] {
+  if (mergeDrawnIntoSort || drawnTileUid === null) {
+    return sortVirtualTiles(hand);
+  }
+  const drawn = hand.find((t) => t.uid === drawnTileUid);
+  if (!drawn) {
+    return sortVirtualTiles(hand);
+  }
+  const rest = hand.filter((t) => t.uid !== drawn.uid);
+  return [...sortVirtualTiles(rest), drawn];
+}
+
 export function formatVirtualTileLabel(code: VirtualTileCode): string {
   if (isBonusTileCode(code)) {
     return BONUS_TILE_META[code].zh;
