@@ -326,7 +326,7 @@ export function CreateMeetPage() {
           </div>
         </section>
 
-        {/* Direct Virtual Mahjong Shortcut (No Meet Needed) */}
+        {/* Direct Virtual Mahjong Shortcut */}
         {sport === 'mahjong' && (
           <Link
             to="/mahjong/virtual"

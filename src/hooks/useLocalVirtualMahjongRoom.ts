@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { getDefaultMahjongConfig } from '../lib/mahjong';
+import { getScheduledMahjongConfig } from '../lib/mahjong';
 import {
   applyVirtualAction,
   createInitialVirtualRoomState,
@@ -29,13 +29,14 @@ const BOT_CLAIM_DELAY_MS: Record<BotSpeedMode, number> = {
   fast: 200,
 };
 
-function buildInitialPracticeState(params: {
+export function buildInitialPracticeState(params: {
   uid: string;
   displayName: string;
   variant: MahjongVariant;
   autoDeal: boolean;
+  now?: number;
 }): VirtualRoomServerState {
-  const now = Date.now();
+  const now = params.now ?? Date.now();
   let state = createInitialVirtualRoomState({
     roomId: 'local-practice',
     roomCode: 'SOLO',
@@ -44,7 +45,7 @@ function buildInitialPracticeState(params: {
     tableId: 'practice-1',
     hostId: params.uid,
     hostName: params.displayName,
-    config: getDefaultMahjongConfig(params.variant),
+    config: getScheduledMahjongConfig(params.variant, now).config,
     spectatorOpenHands: false,
     turnTimeLimitSec: 0,
     claimTimeLimitSec: 12,

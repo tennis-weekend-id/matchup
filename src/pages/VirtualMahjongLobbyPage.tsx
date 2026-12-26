@@ -240,7 +240,7 @@ export function VirtualMahjongLobbyPage() {
               <span>Virtual Mahjong</span>
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              No Meet needed · 4-player games auto-save to Leaderboard
+              4-player games auto-save to Leaderboard
             </p>
           </div>
         </div>
@@ -411,7 +411,7 @@ export function VirtualMahjongLobbyPage() {
               Create Virtual Mahjong Room
             </h2>
             <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
-              No Meet Needed · Auto-Saves Ranked
+              Auto-Saves Ranked
             </span>
           </div>
 

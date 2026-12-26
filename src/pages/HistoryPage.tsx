@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Calendar,
+  ChevronDown,
   History,
   MapPin,
   MessageCircle,
@@ -20,9 +21,14 @@ import { getMahjongEvents } from '../lib/mahjongService';
 import { filterMeets } from '../lib/meetFilters';
 import { exportMeetScorePdfWithAnalytics } from '../lib/pdfExport';
 import {
-  computeUserMeetRecord,
+  HISTORY_PAGE_SIZE,
+  HISTORY_RECENT_DAYS,
+  buildUserMeetRecordMap,
+  countRecentPastMeets,
+  getInitialHistoryVisibleCount,
   hasUserJoinedMeet,
   isMeetPast,
+  type UserMeetRecord,
 } from '../lib/meetHistory';
 import { splitRoster } from '../lib/meetService';
 import { getEffectiveMeetStatus } from '../lib/meetStatus';
@@ -40,6 +46,8 @@ import {
 } from '../lib/whatsappExport';
 import type { Sport } from '../types';
 
+const EMPTY_RECORD: UserMeetRecord = { mp: 0, wins: 0, losses: 0, draws: 0 };
+
 export function HistoryPage() {
   const { user } = useAuth();
   const {
@@ -56,6 +64,7 @@ export function HistoryPage() {
   const [search, setSearch] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [extraLoadedCount, setExtraLoadedCount] = useState(0);
   const [exportingMeetId, setExportingMeetId] = useState<string | null>(null);
   const nowMs = useCurrentTimeMs(meets);
 
@@ -172,6 +181,63 @@ export function HistoryPage() {
     [scopedMeets, sportFilter, search, dateFrom, dateTo]
   );
 
+  // Reset incremental pagination whenever filters change
+  useEffect(() => {
+    setExtraLoadedCount(0);
+  }, [sportFilter, search, dateFrom, dateTo]);
+
+  const userRecordByMeetId = useMemo(
+    () =>
+      user?.uid
+        ? buildUserMeetRecordMap(matches, user.uid, guestLinks)
+        : new Map<string, UserMeetRecord>(),
+    [matches, user?.uid, guestLinks]
+  );
+
+  const recentWeekCount = useMemo(
+    () =>
+      hasActiveFilters
+        ? 0
+        : countRecentPastMeets(filteredMeets, nowMs, HISTORY_RECENT_DAYS),
+    [filteredMeets, nowMs, hasActiveFilters]
+  );
+
+  const baseVisibleCount = useMemo(
+    () =>
+      getInitialHistoryVisibleCount(filteredMeets, nowMs, {
+        hasActiveFilters,
+      }),
+    [filteredMeets, nowMs, hasActiveFilters]
+  );
+
+  const visibleCount = Math.min(
+    filteredMeets.length,
+    baseVisibleCount + extraLoadedCount
+  );
+
+  const visibleMeets = useMemo(
+    () => filteredMeets.slice(0, visibleCount),
+    [filteredMeets, visibleCount]
+  );
+
+  const remainingCount = filteredMeets.length - visibleMeets.length;
+
+  const hiddenUnreadCount = useMemo(() => {
+    if (remainingCount <= 0) return 0;
+    let count = 0;
+    for (let i = visibleCount; i < filteredMeets.length; i += 1) {
+      if (isMeetUnread(filteredMeets[i])) count += 1;
+    }
+    return count;
+  }, [filteredMeets, visibleCount, remainingCount, isMeetUnread]);
+
+  const showingLastWeekOnly =
+    !hasActiveFilters &&
+    extraLoadedCount === 0 &&
+    remainingCount > 0 &&
+    recentWeekCount > 0 &&
+    recentWeekCount <= HISTORY_PAGE_SIZE;
+
   return (
     <div className="mx-auto max-w-lg space-y-4 px-4 pb-24 pt-4">
       <header className="flex items-center justify-between gap-2">
@@ -257,13 +323,11 @@ export function HistoryPage() {
         </div>
       ) : (
         <div className="space-y-3">
-          {filteredMeets.map((meet) => {
+          {visibleMeets.map((meet) => {
             const meta = SPORT_META[meet.sport];
             const preset = getScoringPreset(meet.scoringPresetId);
             const { joined } = splitRoster(meet);
-            const record = user?.uid
-              ? computeUserMeetRecord(matches, meet.id, user.uid, guestLinks)
-              : { mp: 0, wins: 0, losses: 0, draws: 0 };
+            const record = userRecordByMeetId.get(meet.id) ?? EMPTY_RECORD;
             const hasUnread = isMeetUnread(meet);
             const effectiveStatus = getEffectiveMeetStatus(meet, nowMs);
             const isPastMeet = isMeetPast(meet, nowMs);
@@ -394,6 +458,48 @@ export function HistoryPage() {
               </article>
             );
           })}
+
+          {(remainingCount > 0 || extraLoadedCount > 0) && (
+            <div className="flex flex-col items-center gap-2.5 pt-1">
+              <p className="text-center text-xs font-medium text-slate-500 dark:text-slate-400">
+                Showing{' '}
+                <span className="font-bold text-slate-700 dark:text-slate-200">
+                  {visibleMeets.length}
+                </span>{' '}
+                of{' '}
+                <span className="font-bold text-slate-700 dark:text-slate-200">
+                  {filteredMeets.length}
+                </span>{' '}
+                past meet{filteredMeets.length === 1 ? '' : 's'}
+                {showingLastWeekOnly ? ` · Last ${HISTORY_RECENT_DAYS} days` : ''}
+              </p>
+
+              {remainingCount > 0 && (
+                <>
+                  {hiddenUnreadCount > 0 && (
+                    <p className="inline-flex items-center gap-1.5 rounded-full bg-rose-50 px-3 py-1 text-[11px] font-bold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                      <span className="h-2 w-2 rounded-full bg-rose-500" />
+                      {hiddenUnreadCount} unread chat
+                      {hiddenUnreadCount === 1 ? '' : 's'} in older meets
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExtraLoadedCount((prev) => prev + HISTORY_PAGE_SIZE)
+                    }
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 text-xs font-extrabold text-slate-800 shadow-2xs transition hover:border-emerald-400 hover:bg-emerald-50/60 hover:text-emerald-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:border-emerald-600 dark:hover:bg-emerald-950/40 dark:hover:text-emerald-300"
+                  >
+                    <ChevronDown className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                    <span>
+                      Load More ({Math.min(HISTORY_PAGE_SIZE, remainingCount)}{' '}
+                      more)
+                    </span>
+                  </button>
+                </>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  HISTORY_FALLBACK_COUNT,
+  HISTORY_PAGE_SIZE,
+  buildUserMeetRecordMap,
   computeUserMeetRecord,
+  countRecentPastMeets,
+  getInitialHistoryVisibleCount,
   hasUserJoinedMeet,
   isMeetPast,
 } from '../meetHistory';
@@ -120,5 +125,63 @@ describe('meetHistory utilities', () => {
       losses: 1,
       draws: 0,
     });
+
+    const recordMap = buildUserMeetRecordMap(matches, 'u1', guestLinks);
+    expect(recordMap.get('meet-1')).toEqual({
+      mp: 2,
+      wins: 1,
+      losses: 1,
+      draws: 0,
+    });
+    expect(recordMap.get('meet-missing')).toBeUndefined();
+  });
+
+  it('paginates History using last 7 days (capped at 10) with a fallback of 5 when none in last week', () => {
+    const dayMs = 24 * 60 * 60 * 1000;
+    const now = Date.parse('2026-12-27T12:00:00.000Z');
+    const makePastMeet = (daysAgo: number) => ({
+      startsAtMs: now - daysAgo * dayMs - 2 * 3_600_000,
+      durationHours: 2 as const,
+    });
+
+    expect(getInitialHistoryVisibleCount([], now)).toBe(0);
+
+    // 3 meets in last 7 days + 10 older meets -> initially shows the 3 recent meets
+    const threeRecent = [
+      makePastMeet(1),
+      makePastMeet(3),
+      makePastMeet(6),
+      ...Array.from({ length: 10 }, (_, i) => makePastMeet(10 + i)),
+    ];
+    expect(countRecentPastMeets(threeRecent, now)).toBe(3);
+    expect(getInitialHistoryVisibleCount(threeRecent, now)).toBe(3);
+
+    // 14 meets in last 7 days -> capped at HISTORY_PAGE_SIZE (10)
+    const fourteenRecent = Array.from({ length: 14 }, (_, i) =>
+      makePastMeet(i * 0.4)
+    );
+    expect(countRecentPastMeets(fourteenRecent, now)).toBe(14);
+    expect(getInitialHistoryVisibleCount(fourteenRecent, now)).toBe(
+      HISTORY_PAGE_SIZE
+    );
+
+    // 0 meets in last 7 days, 12 older meets -> falls back to HISTORY_FALLBACK_COUNT (5)
+    const onlyOlder = Array.from({ length: 12 }, (_, i) =>
+      makePastMeet(10 + i)
+    );
+    expect(countRecentPastMeets(onlyOlder, now)).toBe(0);
+    expect(getInitialHistoryVisibleCount(onlyOlder, now)).toBe(
+      HISTORY_FALLBACK_COUNT
+    );
+
+    // 0 meets in last 7 days, only 3 older meets -> shows all 3
+    expect(getInitialHistoryVisibleCount(onlyOlder.slice(0, 3), now)).toBe(3);
+
+    // Active filters paginate strictly by HISTORY_PAGE_SIZE (10)
+    expect(
+      getInitialHistoryVisibleCount(threeRecent, now, {
+        hasActiveFilters: true,
+      })
+    ).toBe(HISTORY_PAGE_SIZE);
   });
 });

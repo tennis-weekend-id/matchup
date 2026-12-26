@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { buildInitialPracticeState } from '../../../hooks/useLocalVirtualMahjongRoom';
 import {
   getDefaultMahjongConfig,
   getHotWeekRangeForMonth,
@@ -98,5 +99,59 @@ describe('Hot Week scheduling (last full week Monday through month end)', () => 
     // MCR stays uncapped (0)
     const mcrHot = getScheduledMahjongConfig('mcr', '2026-12-25');
     expect(mcrHot.config.maxCap).toBe(0);
+  });
+
+  it('applies Hot Week auto-uncap to Deal Instant and Custom Rules practice tables vs bots', () => {
+    // 2026-12-27 12:00 GMT+7 (inside Dec 21–31 Hot Week)
+    const hotWeekMs = Date.parse('2026-12-27T05:00:00.000Z');
+    // 2026-12-10 12:00 GMT+7 (normal week)
+    const normalWeekMs = Date.parse('2026-12-10T05:00:00.000Z');
+
+    const sgInstantHot = buildInitialPracticeState({
+      uid: 'u1',
+      displayName: 'Steven',
+      variant: 'singapore',
+      autoDeal: true,
+      now: hotWeekMs,
+    });
+    expect(sgInstantHot.status).toBe('playing');
+    expect(sgInstantHot.config.maxCap).toBe(13);
+
+    const hkCustomHot = buildInitialPracticeState({
+      uid: 'u1',
+      displayName: 'Steven',
+      variant: 'hongkong',
+      autoDeal: false,
+      now: hotWeekMs,
+    });
+    expect(hkCustomHot.status).toBe('lobby');
+    expect(hkCustomHot.config.maxCap).toBe(13);
+
+    const mcrInstantHot = buildInitialPracticeState({
+      uid: 'u1',
+      displayName: 'Steven',
+      variant: 'mcr',
+      autoDeal: true,
+      now: hotWeekMs,
+    });
+    expect(mcrInstantHot.config.maxCap).toBe(0);
+
+    const sgInstantNormal = buildInitialPracticeState({
+      uid: 'u1',
+      displayName: 'Steven',
+      variant: 'singapore',
+      autoDeal: true,
+      now: normalWeekMs,
+    });
+    expect(sgInstantNormal.config.maxCap).toBe(5);
+
+    const hkInstantNormal = buildInitialPracticeState({
+      uid: 'u1',
+      displayName: 'Steven',
+      variant: 'hongkong',
+      autoDeal: true,
+      now: normalWeekMs,
+    });
+    expect(hkInstantNormal.config.maxCap).toBe(8);
   });
 });

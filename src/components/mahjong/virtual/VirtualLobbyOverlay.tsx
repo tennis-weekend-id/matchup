@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bot,
   Check,
@@ -21,8 +21,9 @@ import {
 import { MahjongConfigFields } from '../MahjongConfigFields';
 import {
   MAHJONG_WINDS,
-  getDefaultMahjongConfig,
+  getHotWeekStatus,
   getMahjongVariantLabel,
+  getScheduledMahjongConfig,
   getScoreUnitLabel,
 } from '../../../lib/mahjong';
 import type { VirtualChatMessage } from '../../../lib/mahjong/virtual';
@@ -80,6 +81,7 @@ export function VirtualLobbyOverlay({
   chatMessages?: VirtualChatMessage[];
   onSendChat?: (text: string) => void;
 }) {
+  const hotWeek = useMemo(() => getHotWeekStatus(), []);
   const [showRulesEditor, setShowRulesEditor] = useState(practiceMode);
   const [countdownSec, setCountdownSec] = useState<number | null>(null);
   const [mobileUnreadCount, setMobileUnreadCount] = useState(0);
@@ -134,7 +136,7 @@ export function VirtualLobbyOverlay({
 
   function handleVariantChange(variant: MahjongVariant) {
     if (state.config.variant === variant) return;
-    const defaults = getDefaultMahjongConfig(variant);
+    const defaults = getScheduledMahjongConfig(variant).config;
     onUpdateConfig({
       ...defaults,
       startingScore: state.config.startingScore,
@@ -569,6 +571,7 @@ export function VirtualLobbyOverlay({
             <MahjongConfigFields
               config={state.config}
               onChange={onUpdateConfig}
+              hotWeek={hotWeek}
             />
           </div>
         )}
