@@ -432,7 +432,9 @@ export function MahjongTileScannerCard({
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 font-extrabold underline hover:opacity-80"
                 >
-                  Open Firebase AI Logic Console
+                  {errorState.consoleUrl.includes('/appcheck/')
+                    ? 'Open Firebase App Check Console'
+                    : 'Open Firebase AI Logic Console'}
                   <ExternalLink className="h-3 w-3" />
                 </a>
               )}

@@ -31,6 +31,7 @@ let app: FirebaseApp | null = null;
 let auth: Auth | null = null;
 let db: Firestore | null = null;
 let analytics: Analytics | null = null;
+let appCheckReady: Promise<void> = Promise.resolve();
 let firebaseInitError: string | null = null;
 
 if (isFirebaseConfigured) {
@@ -60,18 +61,29 @@ if (isFirebaseConfigured) {
         .catch(() => {});
     }
 
-    if (
-      env.VITE_FIREBASE_RECAPTCHA_SITE_KEY &&
-      typeof window !== 'undefined' &&
-      app
-    ) {
+    if (typeof window !== 'undefined' && app) {
       const firebaseApp = app;
-      const recaptchaSiteKey = env.VITE_FIREBASE_RECAPTCHA_SITE_KEY.trim();
-      if (recaptchaSiteKey) {
-        import('firebase/app-check')
+      const recaptchaSiteKey = env.VITE_FIREBASE_RECAPTCHA_SITE_KEY?.trim() || '';
+      const debugTokenEnv = env.DEV
+        ? env.VITE_FIREBASE_APPCHECK_DEBUG_TOKEN?.trim() || ''
+        : '';
+
+      if (recaptchaSiteKey || debugTokenEnv) {
+        if (debugTokenEnv) {
+          (
+            globalThis as typeof globalThis & {
+              FIREBASE_APPCHECK_DEBUG_TOKEN?: string | boolean;
+            }
+          ).FIREBASE_APPCHECK_DEBUG_TOKEN =
+            debugTokenEnv === 'true' ? true : debugTokenEnv;
+        }
+
+        appCheckReady = import('firebase/app-check')
           .then(({ initializeAppCheck, ReCaptchaV3Provider }) => {
             initializeAppCheck(firebaseApp, {
-              provider: new ReCaptchaV3Provider(recaptchaSiteKey),
+              provider: new ReCaptchaV3Provider(
+                recaptchaSiteKey || 'debug-placeholder-site-key'
+              ),
               isTokenAutoRefreshEnabled: true,
             });
           })
@@ -94,4 +106,4 @@ if (isFirebaseConfigured) {
   }
 }
 
-export { app, auth, db, analytics, firebaseInitError };
+export { app, auth, db, analytics, appCheckReady, firebaseInitError };

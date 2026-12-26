@@ -1,5 +1,5 @@
 import type { AI } from 'firebase/ai';
-import { app, isFirebaseConfigured } from '../firebase';
+import { app, appCheckReady, isFirebaseConfigured } from '../firebase';
 import type { EncodedVisionImage } from '../imageUpload';
 import {
   parseTileVisionResponse,
@@ -48,7 +48,15 @@ let lastSuccessfulScanAt = 0;
 export function getFirebaseAiLogicConsoleUrl(): string {
   const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID?.trim();
   if (projectId && !projectId.startsWith('your-')) {
-    return `https://console.firebase.google.com/project/${projectId}/genai/`;
+    return `https://console.firebase.google.com/project/${projectId}/ailogic/`;
+  }
+  return 'https://console.firebase.google.com/';
+}
+
+export function getFirebaseAppCheckConsoleUrl(): string {
+  const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID?.trim();
+  if (projectId && !projectId.startsWith('your-')) {
+    return `https://console.firebase.google.com/project/${projectId}/appcheck/apps`;
   }
   return 'https://console.firebase.google.com/';
 }
@@ -110,14 +118,22 @@ function getHttpStatus(err: unknown): number | null {
   return match ? Number(match[1]) : null;
 }
 
-function mapAiError(err: unknown): TileScanError {
+export function mapAiError(err: unknown): TileScanError {
   if (err instanceof TileScanError) return err;
 
   const code =
     err && typeof err === 'object' && 'code' in err
       ? String((err as { code?: unknown }).code)
       : '';
-  const message = err instanceof Error ? err.message : String(err ?? '');
+  const message =
+    err instanceof Error
+      ? err.message
+      : err &&
+        typeof err === 'object' &&
+        'message' in err &&
+        typeof (err as { message?: unknown }).message === 'string'
+      ? (err as { message: string }).message
+      : String(err ?? '');
   const lower = message.toLowerCase();
   const status = getHttpStatus(err);
 
@@ -126,6 +142,8 @@ function mapAiError(err: unknown): TileScanError {
     code === 'ai/api-not-enabled' ||
     lower.includes('service_disabled') ||
     lower.includes('firebasevertexai.googleapis.com') ||
+    (lower.includes('generativelanguage.googleapis.com') &&
+      (lower.includes('disabled') || lower.includes('not enabled'))) ||
     lower.includes('api not enabled')
   ) {
     return new TileScanError(
@@ -168,12 +186,17 @@ function mapAiError(err: unknown): TileScanError {
   }
 
   if (
-    status === 403 &&
-    (lower.includes('app check') || lower.includes('appcheck'))
+    (status === 401 || status === 403 || code.toLowerCase().includes('app-check')) &&
+    (lower.includes('app check') ||
+      lower.includes('appcheck') ||
+      lower.includes('app-check') ||
+      lower.includes('attestation') ||
+      lower.includes('recaptcha'))
   ) {
     return new TileScanError(
       'unknown',
-      'Firebase App Check rejected this request. Verify App Check configuration in Firebase Console.'
+      'Firebase App Check rejected this request. Verify reCAPTCHA v3 is registered in Firebase Console → App Check and VITE_FIREBASE_RECAPTCHA_SITE_KEY is set for this build.',
+      getFirebaseAppCheckConsoleUrl()
     );
   }
 
@@ -217,6 +240,11 @@ export async function scanMahjongTilesWithGemini(params: {
       'cooldown',
       'Please wait a moment before scanning again to protect free-tier quota.'
     );
+  }
+
+  await appCheckReady;
+  if (signal?.aborted) {
+    throw new TileScanError('aborted', 'Tile scan cancelled.');
   }
 
   const firebaseAi = await import('firebase/ai');
