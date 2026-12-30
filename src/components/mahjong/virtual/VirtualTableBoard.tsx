@@ -1695,8 +1695,8 @@ export function VirtualTableBoard({
           <button
             type="button"
             onClick={() => setShowQuickRules(true)}
-            title="Table Rules, Seat Flowers & Shortcuts"
-            aria-label="Table Rules & Quick Guide"
+            title="Table Rules & Winning Hand Guide"
+            aria-label="Table Rules & Winning Hand Guide"
             className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/10 text-emerald-200 hover:bg-white/20"
           >
             <HelpCircle className="h-3.5 w-3.5" />
@@ -2683,6 +2683,7 @@ export function VirtualTableBoard({
         seatWind={bottomSeat.seatWind}
         deadWallCount={state.deadWallCount}
         turnTimeLimitSec={state.turnTimeLimitSec}
+        showIndex={showIndex}
         onClose={() => setShowQuickRules(false)}
       />
 

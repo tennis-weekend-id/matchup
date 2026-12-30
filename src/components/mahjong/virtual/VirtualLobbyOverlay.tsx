@@ -7,6 +7,7 @@ import {
   Crown,
   Eye,
   EyeOff,
+  HelpCircle,
   Lock,
   MessageCircle,
   Play,
@@ -19,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { MahjongConfigFields } from '../MahjongConfigFields';
+import { MahjongHandGuideModal } from '../MahjongHandGuideModal';
 import {
   MAHJONG_WINDS,
   getHotWeekStatus,
@@ -83,6 +85,7 @@ export function VirtualLobbyOverlay({
 }) {
   const hotWeek = useMemo(() => getHotWeekStatus(), []);
   const [showRulesEditor, setShowRulesEditor] = useState(practiceMode);
+  const [showHandGuide, setShowHandGuide] = useState(false);
   const [countdownSec, setCountdownSec] = useState<number | null>(null);
   const [mobileUnreadCount, setMobileUnreadCount] = useState(0);
   const [latestIncomingMsg, setLatestIncomingMsg] =
@@ -220,38 +223,50 @@ export function VirtualLobbyOverlay({
             </p>
           </div>
 
-          {!practiceMode && (
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => onCopyInvite('code')}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 text-xs font-black tracking-widest text-amber-200 transition hover:bg-amber-500/25"
-                title="Copy room code"
-              >
-                <span>{state.roomCode}</span>
-                <Copy className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onCopyInvite('link')}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-emerald-500 px-3 text-xs font-extrabold text-slate-950 transition hover:bg-emerald-400"
-              >
-                <Share2 className="h-3.5 w-3.5" />
-                <span>Share</span>
-              </button>
-              {isHost && onCancelLobby && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowHandGuide(true)}
+              title="Winning Hands Guide (SG / HK / MCR)"
+              aria-label="Winning Hands Guide"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3 text-xs font-extrabold text-emerald-200 transition hover:bg-emerald-500/25"
+            >
+              <HelpCircle className="h-3.5 w-3.5" />
+              <span>Guide</span>
+            </button>
+            {!practiceMode && (
+              <>
                 <button
                   type="button"
-                  onClick={onCancelLobby}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-rose-400/40 bg-rose-500/15 px-3 text-xs font-extrabold text-rose-200 transition hover:bg-rose-500/30"
-                  title="Cancel and delete this lobby"
+                  onClick={() => onCopyInvite('code')}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 text-xs font-black tracking-widest text-amber-200 transition hover:bg-amber-500/25"
+                  title="Copy room code"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>Cancel Lobby</span>
+                  <span>{state.roomCode}</span>
+                  <Copy className="h-3.5 w-3.5" />
                 </button>
-              )}
-            </div>
-          )}
+                <button
+                  type="button"
+                  onClick={() => onCopyInvite('link')}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-emerald-500 px-3 text-xs font-extrabold text-slate-950 transition hover:bg-emerald-400"
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                  <span>Share</span>
+                </button>
+                {isHost && onCancelLobby && (
+                  <button
+                    type="button"
+                    onClick={onCancelLobby}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-rose-400/40 bg-rose-500/15 px-3 text-xs font-extrabold text-rose-200 transition hover:bg-rose-500/30"
+                    title="Cancel and delete this lobby"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Cancel Lobby</span>
+                  </button>
+                )}
+              </>
+            )}
+          </div>
         </div>
 
         {state.status === 'countdown' && countdownSec !== null && (
@@ -610,6 +625,12 @@ export function VirtualLobbyOverlay({
           </div>
         </aside>
       )}
+
+      <MahjongHandGuideModal
+        open={showHandGuide}
+        initialVariant={state.config.variant}
+        onClose={() => setShowHandGuide(false)}
+      />
     </div>
   );
 }

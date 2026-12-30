@@ -9,6 +9,7 @@ import {
   Flame,
   Gamepad2,
   Globe,
+  HelpCircle,
   KeyRound,
   Lock,
   Play,
@@ -23,6 +24,7 @@ import {
 import { Link, useNavigate } from 'react-router-dom';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { MahjongConfigFields } from '../components/mahjong/MahjongConfigFields';
+import { MahjongHandGuideModal } from '../components/mahjong/MahjongHandGuideModal';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import {
@@ -75,6 +77,7 @@ export function VirtualMahjongLobbyPage() {
   // Create room panel
   const hotWeek = useMemo(() => getHotWeekStatus(), []);
   const [showCreate, setShowCreate] = useState(false);
+  const [showHandGuide, setShowHandGuide] = useState(false);
   const [practiceVariant, setPracticeVariant] =
     useState<MahjongVariant>('singapore');
   const [title, setTitle] = useState('');
@@ -245,14 +248,25 @@ export function VirtualMahjongLobbyPage() {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowCreate((p) => !p)}
-          className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-emerald-700"
-        >
-          <Plus className="h-4 w-4" />
-          {showCreate ? 'Close' : 'New Room'}
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setShowHandGuide(true)}
+            title="Winning Hands Guide (SG / HK / MCR)"
+            aria-label="Winning Hands Guide"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <HelpCircle className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowCreate((p) => !p)}
+            className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-emerald-700"
+          >
+            <Plus className="h-4 w-4" />
+            {showCreate ? 'Close' : 'New Room'}
+          </button>
+        </div>
       </header>
 
       {/* Hot Week Banner */}
@@ -877,6 +891,12 @@ export function VirtualMahjongLobbyPage() {
         busy={cancellingRoom}
         onConfirm={() => void handleConfirmCancelRoom()}
         onCancel={() => setCancelTarget(null)}
+      />
+
+      <MahjongHandGuideModal
+        open={showHandGuide}
+        initialVariant={showCreate ? config.variant : practiceVariant}
+        onClose={() => setShowHandGuide(false)}
       />
     </div>
   );

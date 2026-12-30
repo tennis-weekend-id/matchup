@@ -5,6 +5,7 @@ import {
   Compass,
   Crown,
   Gamepad2,
+  HelpCircle,
   MinusCircle,
   Pencil,
   Plus,
@@ -24,6 +25,7 @@ import {
 import { isTileScannerAvailable } from '../../lib/mahjong/tileVisionService';
 import { ConfirmModal } from '../ConfirmModal';
 import { MahjongInstantModal } from '../mahjong/MahjongInstantModal';
+import { MahjongHandGuideModal } from '../mahjong/MahjongHandGuideModal';
 import { MahjongReplacePlayerModal } from '../mahjong/MahjongReplacePlayerModal';
 import { MahjongSeatSetupCard } from '../mahjong/MahjongSeatSetupCard';
 import { MahjongWinModal } from '../mahjong/MahjongWinModal';
@@ -185,6 +187,7 @@ export function MeetMahjongTab({
   const quickScanInputRef = useRef<HTMLInputElement | null>(null);
   const tileScannerAvailable = isTileScannerAvailable();
   const [showInstantModal, setShowInstantModal] = useState(false);
+  const [showHandGuide, setShowHandGuide] = useState(false);
   const [confirmDraw, setConfirmDraw] = useState(false);
   const [voidTarget, setVoidTarget] = useState<MahjongEvent | null>(null);
   const [showVoided, setShowVoided] = useState(false);
@@ -595,29 +598,40 @@ export function MeetMahjongTab({
             </div>
           </div>
 
-          {canEditSeats ? (
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setEditingSeats(true)}
-              aria-label="Edit seats"
-              title="Edit seats"
+              onClick={() => setShowHandGuide(true)}
+              aria-label="Winning Hand Guide"
+              title="Winning Hand Guide (SG / HK / MCR)"
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
             >
-              <Settings2 className="h-3.5 w-3.5" />
+              <HelpCircle className="h-3.5 w-3.5" />
             </button>
-          ) : canAct ? (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => setReplaceSeatTarget(tableState.dealerSeat)}
-              aria-label="Replace seated player"
-              title="Replace seated player"
-              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl border border-sky-200 bg-white px-2.5 text-[11px] font-bold text-sky-700 hover:bg-sky-50 disabled:opacity-50 dark:border-sky-800 dark:bg-slate-800 dark:text-sky-300 dark:hover:bg-sky-950/50"
-            >
-              <ArrowLeftRight className="h-3.5 w-3.5" />
-              Replace
-            </button>
-          ) : null}
+            {canEditSeats ? (
+              <button
+                type="button"
+                onClick={() => setEditingSeats(true)}
+                aria-label="Edit seats"
+                title="Edit seats"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              >
+                <Settings2 className="h-3.5 w-3.5" />
+              </button>
+            ) : canAct ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setReplaceSeatTarget(tableState.dealerSeat)}
+                aria-label="Replace seated player"
+                title="Replace seated player"
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl border border-sky-200 bg-white px-2.5 text-[11px] font-bold text-sky-700 hover:bg-sky-50 disabled:opacity-50 dark:border-sky-800 dark:bg-slate-800 dark:text-sky-300 dark:hover:bg-sky-950/50"
+              >
+                <ArrowLeftRight className="h-3.5 w-3.5" />
+                Replace
+              </button>
+            ) : null}
+          </div>
         </div>
 
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-emerald-100 pt-2 text-[10px] font-bold text-slate-600 dark:border-emerald-900/50 dark:text-slate-400">
@@ -1263,6 +1277,12 @@ export function MeetMahjongTab({
           setVoidTarget(null);
           await onVoidEvent(id);
         }}
+      />
+
+      <MahjongHandGuideModal
+        open={showHandGuide}
+        initialVariant={config.variant}
+        onClose={() => setShowHandGuide(false)}
       />
     </div>
   );

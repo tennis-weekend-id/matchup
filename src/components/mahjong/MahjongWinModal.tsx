@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronUp,
+  HelpCircle,
   Minus,
   Pencil,
   Plus,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useDialogA11y } from '../../hooks/useDialogA11y';
 import { MahjongTileScannerCard } from './MahjongTileScannerCard';
+import { MahjongHandGuideModal } from './MahjongHandGuideModal';
 import {
   ALL_TILES,
   ANIMAL_TILES,
@@ -227,9 +229,10 @@ export function MahjongWinModal({
   const [overrideNote, setOverrideNote] = useState(initial.overrideNote);
 
   const [saving, setSaving] = useState(false);
+  const [showHandGuide, setShowHandGuide] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { ref: dialogRef, dialogProps } = useDialogA11y(onClose, {
-    disableClose: saving,
+    disableClose: saving || showHandGuide,
   });
 
   const winnerSeatWind = getSeatWind(winnerSeat, dealerSeat);
@@ -521,6 +524,7 @@ export function MahjongWinModal({
   }
 
   return (
+    <>
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 px-0 pb-0 pt-[env(safe-area-inset-top)] sm:items-center sm:px-4 sm:pb-4 sm:pt-[max(1rem,env(safe-area-inset-top))] dark:bg-black/75">
       <div
         aria-label={isEditMode ? 'Edit winning hand' : 'Record winning hand'}
@@ -548,14 +552,25 @@ export function MahjongWinModal({
               · {config.maxCap > 0 ? `Cap ${config.maxCap}` : 'No Cap'}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={isEditMode ? 'Close edit win' : 'Close record win'}
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setShowHandGuide(true)}
+              aria-label="Open winning hands guide"
+              title="Winning Hands Guide (SG / HK / MCR)"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/70"
+            >
+              <HelpCircle className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={isEditMode ? 'Close edit win' : 'Close record win'}
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
@@ -1629,5 +1644,11 @@ export function MahjongWinModal({
         </div>
       </div>
     </div>
+    <MahjongHandGuideModal
+      open={showHandGuide}
+      initialVariant={config.variant}
+      onClose={() => setShowHandGuide(false)}
+    />
+    </>
   );
 }
