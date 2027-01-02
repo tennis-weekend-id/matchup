@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Award, ChevronRight, RefreshCw, Search, Zap } from 'lucide-react';
+import { Award, ChevronDown, ChevronRight, RefreshCw, Search, Zap } from 'lucide-react';
 import { CollapsibleSection } from '../components/CollapsibleSection';
 import { LeaderboardPodium } from '../components/LeaderboardPodium';
 import { LeaderboardTable } from '../components/LeaderboardTable';
@@ -336,23 +336,29 @@ export function LeaderboardPage() {
           </h1>
         </div>
 
-        <select
-          aria-label="Season filter"
-          value={selectedSeason === 'all' ? 'all' : String(selectedSeason)}
-          onChange={(e) =>
-            setSelectedSeason(
-              e.target.value === 'all' ? 'all' : Number(e.target.value)
-            )
-          }
-          className="shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-700 focus:outline-none dark:border-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300"
-        >
-          {availableSeasons.map((yr) => (
-            <option key={yr} value={yr}>
-              {yr}
-            </option>
-          ))}
-          <option value="all">All-Time</option>
-        </select>
+        <div className="relative shrink-0">
+          <select
+            aria-label="Season filter"
+            value={selectedSeason === 'all' ? 'all' : String(selectedSeason)}
+            onChange={(e) =>
+              setSelectedSeason(
+                e.target.value === 'all' ? 'all' : Number(e.target.value)
+              )
+            }
+            className="h-9 cursor-pointer appearance-none rounded-full border border-emerald-200 bg-emerald-50 pl-3.5 pr-8 text-xs font-extrabold text-emerald-700 transition hover:bg-emerald-100/80 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200 dark:border-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300 dark:hover:bg-emerald-900/60 dark:focus:ring-emerald-900/60"
+          >
+            {availableSeasons.map((yr) => (
+              <option key={yr} value={yr}>
+                {yr}
+              </option>
+            ))}
+            <option value="all">All-Time</option>
+          </select>
+          <ChevronDown
+            aria-hidden="true"
+            className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-emerald-600 dark:text-emerald-400"
+          />
+        </div>
       </header>
 
       {/* Compact Controls Card */}
