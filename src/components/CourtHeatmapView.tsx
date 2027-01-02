@@ -5,7 +5,7 @@ import {
   computeEventDensityGrid,
   getSideTeamLabel,
   intensityToInfernoRgba,
-  resolveTeamAtTime,
+  resolveEventHitterTeam,
 } from '../lib/courtHeatmapMath';
 import { ITF_COURT } from '../lib/courtSightSchema';
 import type {
@@ -112,9 +112,8 @@ export function CourtHeatmapView({
         if (pt.type !== 'HIT') return false;
       }
       if (sideFilter !== 'all') {
-        const ptTeam = resolveTeamAtTime(
-          pt.side,
-          pt.t,
+        const ptTeam = resolveEventHitterTeam(
+          pt,
           analytics.nearSideTeam,
           analytics.changeoverTimesSec
         );
@@ -707,13 +706,17 @@ export function CourtHeatmapView({
                 </div>
                 <p className="text-[11px] text-slate-600 dark:text-slate-300">
                   {formatTimestamp(selectedEvent.t)} ·{' '}
-                  {selectedEvent.side === 'near' ? 'Near' : 'Far'} end · Team{' '}
-                  {resolveTeamAtTime(
-                    selectedEvent.side,
-                    selectedEvent.t,
-                    analytics.nearSideTeam,
-                    analytics.changeoverTimesSec
-                  )}{' '}
+                  {selectedEvent.type === 'BOUNCE'
+                    ? `Landed ${selectedEvent.side === 'near' ? 'Near' : 'Far'} end · Hit by Team ${resolveEventHitterTeam(
+                        selectedEvent,
+                        analytics.nearSideTeam,
+                        analytics.changeoverTimesSec
+                      )}`
+                    : `${selectedEvent.side === 'near' ? 'Near' : 'Far'} end · Team ${resolveEventHitterTeam(
+                        selectedEvent,
+                        analytics.nearSideTeam,
+                        analytics.changeoverTimesSec
+                      )}`}{' '}
                   · ({selectedEvent.x.toFixed(2)}m, {selectedEvent.y.toFixed(2)}m)
                   {selectedEvent.marginCm !== undefined
                     ? ` · Margin ${selectedEvent.marginCm >= 0 ? '+' : ''}${selectedEvent.marginCm.toFixed(1)} cm`

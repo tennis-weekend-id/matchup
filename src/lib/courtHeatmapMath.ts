@@ -143,6 +143,25 @@ export function resolveTeamAtTime(
 }
 
 /**
+ * Resolves which team ('A' | 'B') struck `event`.
+ * For `BOUNCE` events, `event.side` is the landing court half, so the hitter is
+ * attributed to the opposite half; for `HIT` events, `event.side` is the hitter's half.
+ */
+export function resolveEventHitterTeam(
+  event: Pick<CourtPointEvent, 'type' | 'side' | 't'>,
+  baseNearSideTeam: 'A' | 'B',
+  changeoverTimesSec?: readonly number[]
+): 'A' | 'B' {
+  const hitterSide: CourtSide =
+    event.type === 'BOUNCE'
+      ? event.side === 'near'
+        ? 'far'
+        : 'near'
+      : event.side;
+  return resolveTeamAtTime(hitterSide, event.t, baseNearSideTeam, changeoverTimesSec);
+}
+
+/**
  * Parses a comma-separated list of `MM:SS` or seconds strings into sorted finite changeover timestamps.
  */
 export function parseChangeoverTimestamps(input: string): number[] {
